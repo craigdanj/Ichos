@@ -1,0 +1,192 @@
+//! A stereo delay with feedback, ping-pong and a dry/wet mix.
+//!
+//! Shows what effects typically need: memory allocated in `prepare`, smoothed
+//! parameters (the delay time glides instead of clicking), a declared tail so
+//! hosts keep processing while echoes ring out, and a generic editor.
+
+use ichos::dsp::Smoother;
+use ichos::gui::{create_editor, generic_ui};
+use ichos::prelude::*;
+
+/// Longest delay time, in seconds.
+const MAX_SECONDS: f64 = 2.0;
+
+#[derive(Debug, Params)]
+pub struct DelayParams {
+    pub time: FloatParam,
+    pub feedback: FloatParam,
+    pub mix: FloatParam,
+    pub ping_pong: BoolParam,
+}
+
+impl Default for DelayParams {
+    fn default() -> Self {
+        Self {
+            time: FloatParam::new(
+                "time",
+                "Time",
+                350.0,
+                FloatRange::skewed_around(1.0, 2000.0, 300.0),
+            )
+            .with_unit(" ms")
+            .with_decimals(1),
+            feedback: FloatParam::new(
+                "feedback",
+                "Feedback",
+                0.45,
+                FloatRange::Linear {
+                    min: 0.0,
+                    max: 0.95,
+                },
+            ),
+            mix: FloatParam::new(
+                "mix",
+                "Mix",
+                0.35,
+                FloatRange::Linear { min: 0.0, max: 1.0 },
+            ),
+            ping_pong: BoolParam::new("ping_pong", "Ping-pong", false),
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct Delay {
+    params: Arc<DelayParams>,
+    lines: [Vec<f32>; 2],
+    write: usize,
+    sample_rate: f64,
+    time: Smoother,
+    feedback: Smoother,
+    mix: Smoother,
+    /// Set by `reset`: the next block starts at the parameter values instead of
+    /// gliding to them (hosts often set parameters just before playback).
+    snap: bool,
+}
+
+impl Default for Delay {
+    fn default() -> Self {
+        Self {
+            params: Arc::new(DelayParams::default()),
+            lines: [Vec::new(), Vec::new()],
+            write: 0,
+            sample_rate: 48_000.0,
+            time: Smoother::new(80.0),
+            feedback: Smoother::new(20.0),
+            mix: Smoother::new(20.0),
+            snap: true,
+        }
+    }
+}
+
+impl Delay {
+    /// Reads `delay` samples back from the write head, interpolating between samples.
+    fn read(line: &[f32], write: usize, delay: f32) -> f32 {
+        let len = line.len();
+        let pos = write as f32 - delay;
+        let pos = if pos < 0.0 { pos + len as f32 } else { pos };
+        let i = pos.floor() as usize % len;
+        let frac = pos - pos.floor();
+        line[i] + (line[(i + 1) % len] - line[i]) * frac
+    }
+}
+
+impl Plugin for Delay {
+    const INFO: PluginInfo = PluginInfo {
+        name: "Ichos Delay",
+        vendor: "Ichos",
+        id: "dev.ichos.delay",
+        version: env!("CARGO_PKG_VERSION"),
+        ..PluginInfo::effect()
+    };
+    type Params = DelayParams;
+
+    fn params(&self) -> Arc<DelayParams> {
+        self.params.clone()
+    }
+
+    fn prepare(&mut self, config: &ProcessConfig) -> bool {
+        self.sample_rate = config.sample_rate;
+        let len = (MAX_SECONDS * config.sample_rate) as usize + 2;
+        self.lines = [vec![0.0; len], vec![0.0; len]];
+        for s in [&mut self.time, &mut self.feedback, &mut self.mix] {
+            s.prepare(config.sample_rate);
+        }
+        true
+    }
+
+    fn reset(&mut self) {
+        self.lines.iter_mut().for_each(|l| l.fill(0.0));
+        self.write = 0;
+        self.snap = true;
+    }
+
+    fn process(
+        &mut self,
+        buffer: &mut Buffer<'_, '_>,
+        _: &mut ProcessContext<'_>,
+    ) -> ProcessStatus {
+        if self.lines[0].is_empty() || buffer.channel_count() < 2 {
+            return ProcessStatus::Error("not prepared for stereo");
+        }
+        let p = &self.params;
+        if std::mem::take(&mut self.snap) {
+            self.time.reset(p.time.value());
+            self.feedback.reset(p.feedback.value());
+            self.mix.reset(p.mix.value());
+        }
+        self.time.set_target(p.time.value());
+        self.feedback.set_target(p.feedback.value());
+        self.mix.set_target(p.mix.value());
+        let ping_pong = self.params.ping_pong.value();
+        let max_delay = (self.lines[0].len() - 2) as f32;
+        let len = self.lines[0].len();
+
+        for i in 0..buffer.frames() {
+            let delay =
+                (self.time.next_sample() * 0.001 * self.sample_rate as f32).clamp(1.0, max_delay);
+            let (feedback, mix) = (self.feedback.next_sample(), self.mix.next_sample());
+            let dry = [buffer.channel(0)[i], buffer.channel(1)[i]];
+            let wet = [
+                Self::read(&self.lines[0], self.write, delay),
+                Self::read(&self.lines[1], self.write, delay),
+            ];
+            if ping_pong {
+                // Input enters on the left; each echo crosses to the other side.
+                self.lines[0][self.write] = (dry[0] + dry[1]) * 0.5 + wet[1] * feedback;
+                self.lines[1][self.write] = wet[0] * feedback;
+            } else {
+                for c in 0..2 {
+                    self.lines[c][self.write] = dry[c] + wet[c] * feedback;
+                }
+            }
+            for c in 0..2 {
+                buffer.channel_mut(c)[i] = dry[c] * (1.0 - mix) + wet[c] * mix;
+            }
+            self.write = (self.write + 1) % len;
+        }
+        ProcessStatus::Normal
+    }
+
+    /// Echoes fade below -60 dB after time × ln(0.001) / ln(feedback); use the
+    /// longest possible case so hosts never cut a tail short.
+    fn tail(&self) -> Tail {
+        let echoes = (0.001f64).ln() / (0.95f64).ln();
+        Tail::Samples((MAX_SECONDS * echoes * self.sample_rate) as u32)
+    }
+
+    fn editor(&mut self) -> Option<Box<dyn Editor>> {
+        Some(create_editor(
+            (380, 170),
+            self.params.clone(),
+            |ui, params| {
+                ui.heading("Ichos Delay");
+                generic_ui(ui, &**params);
+            },
+        ))
+    }
+}
+
+ichos::clap::export_clap!(Delay);
+ichos::vst3::export_vst3!(Delay);
+ichos::lv2::export_lv2!(Delay);
