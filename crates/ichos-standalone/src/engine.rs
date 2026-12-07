@@ -23,6 +23,10 @@ pub(crate) struct Engine<P: Plugin> {
     midi: Vec<EventReceiver>,
     input: Option<InputAudio>,
     plugin_inputs: usize,
+    sidechain: OwnedBuffer,
+    /// Every device input channel, before routing.
+    raw_input: OwnedBuffer,
+    taps: Taps,
     sample_rate: f64,
     position: i64,
     failed: Arc<AtomicBool>,
@@ -34,7 +38,11 @@ impl<P: Plugin> Engine<P> {
         config: ProcessConfig,
         midi: Vec<EventReceiver>,
         input: Option<InputAudio>,
+        taps: Taps,
     ) -> Self {
+        let input_channels = input
+            .as_ref()
+            .map_or(0, |i| i.channels.min(ichos_core::MAX_CHANNELS));
         Self {
             plugin,
             scratch: OwnedBuffer::new(config.output_channels, MAX_BLOCK_FRAMES),
@@ -43,6 +51,9 @@ impl<P: Plugin> Engine<P> {
             midi,
             input,
             plugin_inputs: config.input_channels.min(config.output_channels),
+            sidechain: OwnedBuffer::new(P::INFO.sidechain_channels as usize, MAX_BLOCK_FRAMES),
+            raw_input: OwnedBuffer::new(input_channels, MAX_BLOCK_FRAMES),
+            taps,
             sample_rate: config.sample_rate,
             position: 0,
             failed: Arc::new(AtomicBool::new(false)),
@@ -72,6 +83,9 @@ impl<P: Plugin> Engine<P> {
             output_events,
             input,
             plugin_inputs,
+            sidechain,
+            raw_input,
+            taps,
             sample_rate,
             position,
             failed,
@@ -81,17 +95,36 @@ impl<P: Plugin> Engine<P> {
         while done < total_frames {
             let frames = (total_frames - done).min(MAX_BLOCK_FRAMES);
             let block_events = if done == 0 { &events[..] } else { &[] };
-            scratch.with_buffer(frames, |buffer| {
-                buffer.clear();
-                if let Some(input) = input.as_mut() {
-                    read_input(input, buffer, *plugin_inputs);
+            let side_count = sidechain.channel_count();
+            if let Some(input) = input.as_mut() {
+                // Main input goes straight into the in-place buffer; the
+                // device channels after it feed the sidechain.
+                read_input(input, raw_input, frames);
+            } else {
+                for c in 0..raw_input.channel_count() {
+                    raw_input.channel_mut(c)[..frames].fill(0.0);
                 }
+            }
+            route_input(raw_input, scratch, *plugin_inputs, sidechain, frames);
+            if let Some(tap) = taps.input.as_mut() {
+                let n = raw_input.channel_count();
+                let mut table: [&[f32]; ichos_core::MAX_CHANNELS] = [&[]; ichos_core::MAX_CHANNELS];
+                for (c, slot) in table.iter_mut().enumerate().take(n) {
+                    *slot = &raw_input.channel(c)[..frames];
+                }
+                tap.push(&table[..n]);
+            }
+            let mut side: [&[f32]; ichos_core::MAX_CHANNELS] = [&[]; ichos_core::MAX_CHANNELS];
+            for (c, slot) in side.iter_mut().enumerate().take(side_count) {
+                *slot = &sidechain.channel(c)[..frames];
+            }
+            scratch.with_buffer(frames, |buffer| {
                 if !failed.load(Ordering::Relaxed) {
                     output_events.clear();
                     let mut context = ProcessContext {
                         events: block_events,
                         output_events: &mut *output_events,
-                        sidechain: &[],
+                        sidechain: &side[..side_count],
                         transport: Transport {
                             position_samples: Some(*position),
                             ..Transport::default()
@@ -108,6 +141,16 @@ impl<P: Plugin> Engine<P> {
                     }
                 } else {
                     buffer.clear();
+                }
+                sanitize(buffer);
+                if let Some(tap) = taps.output.as_mut() {
+                    let mut table: [&[f32]; ichos_core::MAX_CHANNELS] =
+                        [&[]; ichos_core::MAX_CHANNELS];
+                    let n = buffer.channel_count();
+                    for (c, slot) in table.iter_mut().enumerate().take(n) {
+                        *slot = buffer.channel(c);
+                    }
+                    tap.push(&table[..n]);
                 }
                 write_interleaved(buffer, &mut out[done * device_channels..], device_channels);
             });
@@ -149,23 +192,76 @@ impl<P: Plugin> Engine<P> {
     }
 }
 
-fn read_input(
-    input: &mut InputAudio,
-    buffer: &mut ichos_core::Buffer<'_, '_>,
-    plugin_inputs: usize,
-) {
+fn read_input(input: &mut InputAudio, raw: &mut OwnedBuffer, frames: usize) {
+    for c in 0..raw.channel_count() {
+        raw.channel_mut(c)[..frames].fill(0.0);
+    }
     let channels = input.channels.max(1);
-    for frame in 0..buffer.frames() {
+    for frame in 0..frames {
         if input.samples.slots() < channels {
             break; // underrun: the rest of the block stays silent
         }
         for c in 0..channels {
             let sample = input.samples.pop().unwrap_or(0.0);
-            if c < plugin_inputs {
-                buffer.channel_mut(c)[frame] = sample;
+            if c < raw.channel_count() {
+                raw.channel_mut(c)[frame] = sample;
             }
         }
     }
+}
+
+/// Device input channels 0.. feed the plugin's main input; the ones after
+/// that feed its sidechain. Everything else in `main` is cleared.
+fn route_input(
+    raw: &OwnedBuffer,
+    main: &mut OwnedBuffer,
+    main_channels: usize,
+    side: &mut OwnedBuffer,
+    frames: usize,
+) {
+    for c in 0..main.channel_count() {
+        let dst = &mut main.channel_mut(c)[..frames];
+        match (c < main_channels)
+            .then_some(c)
+            .filter(|c| *c < raw.channel_count())
+        {
+            Some(src) => dst.copy_from_slice(&raw.channel(src)[..frames]),
+            None => dst.fill(0.0),
+        }
+    }
+    for c in 0..side.channel_count() {
+        let dst = &mut side.channel_mut(c)[..frames];
+        match raw
+            .channel_count()
+            .checked_sub(main_channels)
+            .filter(|n| c < *n)
+        {
+            Some(_) => dst.copy_from_slice(&raw.channel(main_channels + c)[..frames]),
+            None => dst.fill(0.0),
+        }
+    }
+}
+
+/// Clamps output before it's recorded or sent to the device.
+fn sanitize(buffer: &mut ichos_core::Buffer<'_, '_>) {
+    for c in buffer.channels_mut() {
+        for s in c {
+            *s = if s.is_finite() {
+                s.clamp(-2.0, 2.0)
+            } else {
+                0.0
+            };
+        }
+    }
+}
+
+/// Where the engine copies audio for recording. Each tap is real-time safe.
+#[derive(Default)]
+pub(crate) struct Taps {
+    /// The plugin's output.
+    pub output: Option<ichos_io::RecordInput>,
+    /// The device input, before the plugin.
+    pub input: Option<ichos_io::RecordInput>,
 }
 
 /// Copies planar plugin output into an interleaved device buffer. A mono plugin
@@ -252,9 +348,94 @@ mod tests {
         }
     }
 
+    /// Output = main input + 10 × sidechain.
+    #[derive(Default)]
+    struct Router;
+
+    impl Plugin for Router {
+        const INFO: PluginInfo = PluginInfo {
+            name: "Router",
+            vendor: "t",
+            id: "t.router",
+            input_channels: 1,
+            output_channels: 1,
+            sidechain_channels: 1,
+            ..PluginInfo::effect()
+        };
+        type Params = NoParams;
+        fn params(&self) -> Arc<NoParams> {
+            Arc::new(NoParams)
+        }
+        fn process(
+            &mut self,
+            buffer: &mut Buffer<'_, '_>,
+            ctx: &mut ProcessContext<'_>,
+        ) -> ProcessStatus {
+            for (s, side) in buffer.channel_mut(0).iter_mut().zip(ctx.sidechain[0]) {
+                *s += 10.0 * side;
+            }
+            ProcessStatus::Normal
+        }
+    }
+
+    #[test]
+    fn routes_device_input_and_records_both_taps() {
+        let dir = std::env::temp_dir().join(format!("ichos-engine-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (mut tx, rx) = rtrb::RingBuffer::new(64);
+        // Three device input channels: main, sidechain, and one the plugin ignores.
+        for frame in 0..8 {
+            for value in [frame as f32 * 0.01, 0.001, 0.5] {
+                tx.push(value).unwrap();
+            }
+        }
+        let input = crate::devices::InputAudio {
+            samples: rx,
+            channels: 3,
+        };
+        let (out_tap, out_rec) = ichos_io::start_recording(ichos_io::RecorderConfig::new(
+            dir.join("out.wav"),
+            48_000,
+            1,
+        ))
+        .unwrap();
+        let (in_tap, in_rec) =
+            ichos_io::start_recording(ichos_io::RecorderConfig::new(dir.join("in.wav"), 48_000, 3))
+                .unwrap();
+        let config = ProcessConfig {
+            input_channels: 1,
+            output_channels: 1,
+            ..config()
+        };
+        let taps = Taps {
+            output: Some(out_tap),
+            input: Some(in_tap),
+        };
+        let mut engine = Engine::new(Router, config, Vec::new(), Some(input), taps);
+        let mut out = vec![0.0f32; 8];
+        engine.render(&mut out, 1);
+        assert!((out[3] - (0.03 + 0.01)).abs() < 1e-6, "{out:?}");
+        drop(engine); // closes the taps
+
+        assert_eq!(out_rec.stop().unwrap().frames, 8);
+        assert_eq!(in_rec.stop().unwrap().frames, 8);
+        let recorded = ichos_io::read_file(dir.join("out.wav")).unwrap();
+        assert_eq!(recorded.channels[0], out);
+        let raw = ichos_io::read_file(dir.join("in.wav")).unwrap();
+        assert_eq!(raw.channels.len(), 3);
+        assert_eq!(raw.channels[2], vec![0.5; 8]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     #[test]
     fn interleaves_sanitizes_and_splits_large_callbacks() {
-        let mut engine = Engine::new(Probe::default(), config(), Vec::new(), None);
+        let mut engine = Engine::new(
+            Probe::default(),
+            config(),
+            Vec::new(),
+            None,
+            Taps::default(),
+        );
         let mut out = vec![1.0f32; (MAX_BLOCK_FRAMES * 2 + 10) * 3]; // 3-channel device
         engine.render(&mut out, 3);
         for frame in out.chunks(3) {
@@ -270,7 +451,7 @@ mod tests {
             panic_on_note: true,
             ..Probe::default()
         };
-        let mut engine = Engine::new(plugin, config(), vec![rx], None);
+        let mut engine = Engine::new(plugin, config(), vec![rx], None, Taps::default());
         let mut out = vec![0.0f32; 64 * 2];
         engine.render(&mut out, 2);
         assert!(out.iter().step_by(2).all(|s| *s == 0.5));

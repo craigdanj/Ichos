@@ -12,6 +12,7 @@ ichos-core.workspace = true
 cpal.workspace = true
 midir.workspace = true
 rtrb.workspace = true
+ichos-io.workspace = true
 
 [lints]
 workspace = true

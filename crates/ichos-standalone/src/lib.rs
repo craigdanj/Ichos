@@ -104,7 +104,10 @@ pub fn run_with<P: Plugin>(mut plugin: P, options: Options) -> Result<(), Standa
         (Vec::new(), Vec::new())
     };
 
-    let input = if P::INFO.input_channels > 0 {
+    let wants_input = P::INFO.input_channels > 0
+        || P::INFO.sidechain_channels > 0
+        || options.record_input.is_some();
+    let input = if wants_input {
         match devices::open_input(&host, options.input_device.as_deref(), sample_rate) {
             Ok(input) => Some(input),
             Err(e) => {
@@ -120,7 +123,28 @@ pub fn run_with<P: Plugin>(mut plugin: P, options: Options) -> Result<(), Standa
         None => (None, None),
     };
 
-    let engine = engine::Engine::new(plugin, process_config, midi_receivers, input_audio);
+    let mut taps = engine::Taps::default();
+    let mut recordings = Vec::new();
+    if let Some(path) = &options.record {
+        let mut config =
+            ichos_io::RecorderConfig::new(path, sample_rate, P::INFO.output_channels.max(1) as u16);
+        config.format = options.record_format;
+        let (tap, recording) = ichos_io::start_recording(config)
+            .map_err(|e| fail(format!("{}: {e}", path.display())))?;
+        taps.output = Some(tap);
+        recordings.push(recording);
+    }
+    if let (Some(path), Some(audio)) = (&options.record_input, &input_audio) {
+        let mut config =
+            ichos_io::RecorderConfig::new(path, sample_rate, audio.channels.max(1) as u16);
+        config.format = options.record_format;
+        let (tap, recording) = ichos_io::start_recording(config)
+            .map_err(|e| fail(format!("{}: {e}", path.display())))?;
+        taps.input = Some(tap);
+        recordings.push(recording);
+    }
+
+    let engine = engine::Engine::new(plugin, process_config, midi_receivers, input_audio, taps);
     let failed = engine.failed_flag();
     let stream =
         devices::build_output_stream(&output, &stream_config, supported.sample_format(), engine)?;
@@ -148,6 +172,18 @@ pub fn run_with<P: Plugin>(mut plugin: P, options: Options) -> Result<(), Standa
 
     drop(stream);
     report_failure(&failed);
+    for recording in recordings {
+        match recording.stop() {
+            Ok(s) if s.dropped_frames > 0 => eprintln!(
+                "recorded {} frames to {} ({} frames lost: the disk couldn't keep up)",
+                s.frames,
+                s.path.display(),
+                s.dropped_frames
+            ),
+            Ok(s) => println!("recorded {} frames to {}", s.frames, s.path.display()),
+            Err(e) => eprintln!("error finishing a recording: {e}"),
+        }
+    }
     result
 }
 
