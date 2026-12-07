@@ -1,0 +1,386 @@
+//! A 16-voice subtractive synth: oscillator → low-pass filter → amp envelope.
+//!
+//! Shows the pieces most Ichos plugins use: parameters, smoothing,
+//! sample-accurate events, voice allocation without allocating, and an egui
+//! editor with an on-screen keyboard.
+
+use ichos::dsp::{
+    Adsr, AdsrSettings, FilterMode, Oscillator, Smoother, Svf, Waveform, db_to_gain, note_to_hz,
+};
+use ichos::gui::{Keyboard, create_editor, param_choice, param_slider};
+use ichos::prelude::*;
+use ichos::{EventReceiver, EventSender, event_queue};
+use std::sync::Mutex;
+
+const VOICES: usize = 16;
+/// Filter coefficients are recalculated this often (samples).
+const CONTROL_RATE: usize = 32;
+const PITCH_BEND_SEMITONES: f32 = 2.0;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Wave {
+    Sine,
+    Triangle,
+    Saw,
+    Square,
+}
+
+impl ParamEnum for Wave {
+    const NAMES: &'static [&'static str] = &["Sine", "Triangle", "Saw", "Square"];
+    fn from_index(index: usize) -> Self {
+        [Wave::Sine, Wave::Triangle, Wave::Saw, Wave::Square][index]
+    }
+    fn index(self) -> usize {
+        self as usize
+    }
+}
+
+impl From<Wave> for Waveform {
+    fn from(wave: Wave) -> Self {
+        match wave {
+            Wave::Sine => Waveform::Sine,
+            Wave::Triangle => Waveform::Triangle,
+            Wave::Saw => Waveform::Saw,
+            Wave::Square => Waveform::Square,
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct SynthParams {
+    pub wave: EnumParam<Wave>,
+    pub cutoff: FloatParam,
+    pub resonance: FloatParam,
+    pub attack: FloatParam,
+    pub decay: FloatParam,
+    pub sustain: FloatParam,
+    pub release: FloatParam,
+    pub gain: FloatParam,
+}
+
+impl Default for SynthParams {
+    fn default() -> Self {
+        let time = |id, name, default| {
+            FloatParam::new(
+                id,
+                name,
+                default,
+                FloatRange::skewed_around(0.001, 5.0, 0.3),
+            )
+            .with_unit(" s")
+            .with_decimals(3)
+        };
+        Self {
+            wave: EnumParam::new("wave", "Wave", Wave::Saw),
+            cutoff: FloatParam::new(
+                "cutoff",
+                "Cutoff",
+                2_000.0,
+                FloatRange::skewed_around(20.0, 20_000.0, 1_000.0),
+            )
+            .with_unit(" Hz")
+            .with_decimals(0),
+            resonance: FloatParam::new(
+                "resonance",
+                "Resonance",
+                0.9,
+                FloatRange::Linear {
+                    min: 0.5,
+                    max: 12.0,
+                },
+            ),
+            attack: time("attack", "Attack", 0.005),
+            decay: time("decay", "Decay", 0.25),
+            sustain: FloatParam::new(
+                "sustain",
+                "Sustain",
+                0.7,
+                FloatRange::Linear { min: 0.0, max: 1.0 },
+            ),
+            release: time("release", "Release", 0.4),
+            gain: FloatParam::new(
+                "gain",
+                "Gain",
+                -12.0,
+                FloatRange::Linear {
+                    min: -60.0,
+                    max: 6.0,
+                },
+            )
+            .with_unit(" dB"),
+        }
+    }
+}
+
+impl Params for SynthParams {
+    fn list(&self) -> Vec<&dyn Param> {
+        vec![
+            &self.wave,
+            &self.cutoff,
+            &self.resonance,
+            &self.attack,
+            &self.decay,
+            &self.sustain,
+            &self.release,
+            &self.gain,
+        ]
+    }
+}
+
+#[derive(Debug, Clone)]
+struct Voice {
+    note: u8,
+    channel: u8,
+    velocity: f32,
+    /// Higher is newer. Used to steal the oldest voice.
+    started: u64,
+    osc: Oscillator,
+    filter: Svf,
+    env: Adsr,
+}
+
+impl Voice {
+    fn new() -> Self {
+        Self {
+            note: 0,
+            channel: 0,
+            velocity: 0.0,
+            started: 0,
+            osc: Oscillator::default(),
+            filter: Svf::new(FilterMode::LowPass),
+            env: Adsr::new(48_000.0),
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct PolySynth {
+    params: Arc<SynthParams>,
+    voices: [Voice; VOICES],
+    sample_rate: f32,
+    note_counter: u64,
+    pitch_bend: f32,
+    gain: Smoother,
+    cutoff: Smoother,
+    /// Notes from the on-screen keyboard. The GUI end is shared because hosts
+    /// may close and reopen the editor; only the GUI thread ever locks it.
+    keyboard_tx: Arc<Mutex<EventSender>>,
+    keyboard_rx: EventReceiver,
+}
+
+impl Default for PolySynth {
+    fn default() -> Self {
+        let (tx, rx) = event_queue(256);
+        Self {
+            params: Arc::new(SynthParams::default()),
+            voices: std::array::from_fn(|_| Voice::new()),
+            sample_rate: 48_000.0,
+            note_counter: 0,
+            pitch_bend: 0.0,
+            gain: Smoother::new(20.0),
+            cutoff: Smoother::new(10.0),
+            keyboard_tx: Arc::new(Mutex::new(tx)),
+            keyboard_rx: rx,
+        }
+    }
+}
+
+impl PolySynth {
+    fn handle(&mut self, event: EventKind) {
+        match event {
+            EventKind::NoteOn {
+                channel,
+                key,
+                velocity,
+                ..
+            } => {
+                self.note_counter += 1;
+                // Reuse a voice already playing this note, else a free one, else the oldest.
+                let index = self
+                    .voices
+                    .iter()
+                    .position(|v| v.env.is_active() && v.note == key && v.channel == channel)
+                    .or_else(|| self.voices.iter().position(|v| !v.env.is_active()))
+                    .unwrap_or_else(|| {
+                        let oldest = self
+                            .voices
+                            .iter()
+                            .enumerate()
+                            .min_by_key(|(_, v)| v.started);
+                        oldest.map_or(0, |(i, _)| i)
+                    });
+                let voice = &mut self.voices[index];
+                if !voice.env.is_active() {
+                    voice.osc.reset(0.0);
+                    voice.filter.reset();
+                }
+                voice.note = key;
+                voice.channel = channel;
+                voice.velocity = velocity;
+                voice.started = self.note_counter;
+                voice.env.note_on();
+            }
+            EventKind::NoteOff { channel, key, .. } => {
+                for v in self
+                    .voices
+                    .iter_mut()
+                    .filter(|v| v.note == key && v.channel == channel)
+                {
+                    v.env.note_off();
+                }
+            }
+            EventKind::PitchBend { value, .. } => self.pitch_bend = value * PITCH_BEND_SEMITONES,
+            // CC 120 all sound off, CC 123 all notes off.
+            EventKind::ControlChange { cc: 120, .. } => {
+                self.voices.iter_mut().for_each(|v| v.env.reset())
+            }
+            EventKind::ControlChange { cc: 123, .. } => {
+                self.voices.iter_mut().for_each(|v| v.env.note_off())
+            }
+            _ => {}
+        }
+    }
+
+    /// Reads parameters once per block and pushes them into every voice.
+    fn apply_block_params(&mut self) {
+        let p = &self.params;
+        let settings = AdsrSettings {
+            attack: p.attack.value(),
+            decay: p.decay.value(),
+            sustain: p.sustain.value(),
+            release: p.release.value(),
+        };
+        let wave = Waveform::from(p.wave.value());
+        for v in &mut self.voices {
+            v.env.set(settings);
+            v.osc.waveform = wave;
+        }
+        self.gain.set_target(db_to_gain(p.gain.value()));
+        self.cutoff.set_target(p.cutoff.value());
+    }
+}
+
+impl Plugin for PolySynth {
+    const INFO: PluginInfo = PluginInfo {
+        name: "Ichos Poly Synth",
+        vendor: "Ichos",
+        id: "dev.ichos.poly-synth",
+        version: env!("CARGO_PKG_VERSION"),
+        url: "",
+        kind: PluginKind::Instrument,
+        input_channels: 0,
+        output_channels: 2,
+        wants_midi: true,
+    };
+    type Params = SynthParams;
+
+    fn params(&self) -> Arc<SynthParams> {
+        self.params.clone()
+    }
+
+    fn prepare(&mut self, config: &ProcessConfig) -> bool {
+        self.sample_rate = config.sample_rate as f32;
+        for v in &mut self.voices {
+            v.env.set_sample_rate(self.sample_rate);
+        }
+        self.gain.prepare(config.sample_rate);
+        self.cutoff.prepare(config.sample_rate);
+        true
+    }
+
+    fn reset(&mut self) {
+        for v in &mut self.voices {
+            v.env.reset();
+            v.filter.reset();
+        }
+        self.gain.reset(db_to_gain(self.params.gain.value()));
+        self.cutoff.reset(self.params.cutoff.value());
+        self.pitch_bend = 0.0;
+    }
+
+    fn process(
+        &mut self,
+        buffer: &mut Buffer<'_, '_>,
+        context: &ProcessContext<'_>,
+    ) -> ProcessStatus {
+        while let Some(event) = self.keyboard_rx.try_recv() {
+            self.handle(event);
+        }
+        self.apply_block_params();
+
+        let resonance = self.params.resonance.value();
+        let mut events = context.events.iter().peekable();
+        let frames = buffer.frames();
+        let out = buffer.channel_mut(0);
+
+        for (i, sample) in out.iter_mut().enumerate().take(frames) {
+            while let Some(e) = events.next_if(|e| e.time as usize <= i) {
+                self.handle(e.kind);
+            }
+            let cutoff = self.cutoff.next_sample();
+            let update_controls = i % CONTROL_RATE == 0;
+            let mut mix = 0.0;
+            for v in self.voices.iter_mut().filter(|v| v.env.is_active()) {
+                if update_controls {
+                    v.osc.set_frequency(
+                        note_to_hz(v.note as f32 + self.pitch_bend),
+                        self.sample_rate,
+                    );
+                    v.filter.set(cutoff, resonance, self.sample_rate);
+                }
+                let level = v.env.next_sample() * v.velocity;
+                mix += v.filter.process(v.osc.next_sample()) * level;
+            }
+            *sample = mix * self.gain.next_sample();
+        }
+        // Events timed past the end of the block (shouldn't happen) still count.
+        for e in events {
+            self.handle(e.kind);
+        }
+        buffer.copy_to_all(0);
+
+        if self.voices.iter().any(|v| v.env.is_active()) {
+            ProcessStatus::Normal
+        } else {
+            ProcessStatus::Sleep
+        }
+    }
+
+    fn editor(&mut self) -> Option<Box<dyn Editor>> {
+        let state = (
+            self.params.clone(),
+            self.keyboard_tx.clone(),
+            Keyboard::default(),
+        );
+        Some(create_editor(
+            (560, 300),
+            state,
+            |ui, (params, keyboard_tx, keyboard)| {
+                ui.heading(Self::INFO.name);
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.label("Oscillator & filter");
+                        param_choice(ui, &params.wave);
+                        param_slider(ui, &params.cutoff);
+                        param_slider(ui, &params.resonance);
+                        param_slider(ui, &params.gain);
+                    });
+                    ui.separator();
+                    ui.vertical(|ui| {
+                        ui.label("Envelope");
+                        param_slider(ui, &params.attack);
+                        param_slider(ui, &params.decay);
+                        param_slider(ui, &params.sustain);
+                        param_slider(ui, &params.release);
+                    });
+                });
+                ui.add_space(12.0);
+                ui.label("Play with the mouse, a MIDI keyboard, or A–L on your keyboard (Z / X change octave).");
+                if let Ok(mut tx) = keyboard_tx.lock() {
+                    keyboard.show(ui, &mut tx);
+                }
+            },
+        ))
+    }
+}

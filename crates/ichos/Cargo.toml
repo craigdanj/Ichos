@@ -1,0 +1,28 @@
+[package]
+name = "ichos"
+description = "A Rust framework for audio applications and plugins"
+readme = "../../README.md"
+keywords = ["audio", "plugin", "dsp", "synthesizer", "music"]
+categories = ["multimedia::audio"]
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[features]
+default = ["standalone", "egui"]
+## Run plugins as desktop apps with audio and MIDI devices.
+standalone = ["dep:ichos-standalone"]
+## egui editors and parameter widgets.
+egui = ["dep:ichos-egui"]
+
+[dependencies]
+ichos-core.workspace = true
+ichos-params.workspace = true
+ichos-dsp.workspace = true
+ichos-standalone = { workspace = true, optional = true }
+ichos-egui = { workspace = true, optional = true }
+
+[lints]
+workspace = true

@@ -1,0 +1,15 @@
+[package]
+name = "ichos-core"
+description = "Core types for the Ichos audio framework: buffers, events, the Plugin trait"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[dependencies]
+ichos-params.workspace = true
+rtrb.workspace = true
+
+[lints]
+workspace = true

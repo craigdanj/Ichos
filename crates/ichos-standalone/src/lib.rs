@@ -1,0 +1,159 @@
+//! Runs an Ichos [`Plugin`] as a desktop app: opens the audio output (and input,
+//! for effects), connects every MIDI input, and shows the plugin's editor.
+//!
+//! ```no_run
+//! # use ichos_core::*;
+//! # #[derive(Default)] struct MySynth;
+//! # impl Plugin for MySynth {
+//! #     const INFO: PluginInfo = PluginInfo { name: "x", vendor: "x", id: "x", version: "0", url: "",
+//! #         kind: PluginKind::Instrument, input_channels: 0, output_channels: 2, wants_midi: true };
+//! #     type Params = ichos_params::NoParams;
+//! #     fn params(&self) -> std::sync::Arc<Self::Params> { Default::default() }
+//! #     fn process(&mut self, _: &mut Buffer, _: &ProcessContext) -> ProcessStatus { ProcessStatus::Normal }
+//! # }
+//! fn main() {
+//!     if let Err(e) = ichos_standalone::run::<MySynth>() {
+//!         eprintln!("{e}");
+//!         std::process::exit(1);
+//!     }
+//! }
+//! ```
+//!
+//! Command-line flags: `--list-devices`, `--output <name>`, `--input <name>`,
+//! `--buffer <frames>`, `--no-midi`, `--help`.
+
+mod devices;
+mod engine;
+mod midi;
+mod options;
+
+pub use options::Options;
+
+use cpal::traits::{DeviceTrait, StreamTrait};
+use ichos_core::{Plugin, ProcessConfig};
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+
+/// Largest block passed to [`Plugin::process`]. Device callbacks larger than
+/// this are split into several blocks.
+pub const MAX_BLOCK_FRAMES: usize = 1024;
+
+/// Why the standalone app couldn't start or stopped.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StandaloneError(pub String);
+
+impl std::fmt::Display for StandaloneError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for StandaloneError {}
+
+pub(crate) fn fail(message: impl Into<String>) -> StandaloneError {
+    StandaloneError(message.into())
+}
+
+/// Creates the plugin with `Default`, reads options from the command line and runs it.
+pub fn run<P: Plugin>() -> Result<(), StandaloneError> {
+    let options = match Options::from_args(std::env::args().skip(1)) {
+        Ok(Some(options)) => options,
+        Ok(None) => return Ok(()), // --help
+        Err(e) => return Err(e),
+    };
+    run_with(P::default(), options)
+}
+
+/// Runs an existing plugin instance with explicit options. Blocks until the
+/// window closes (or Enter is pressed, for plugins without an editor).
+pub fn run_with<P: Plugin>(mut plugin: P, options: Options) -> Result<(), StandaloneError> {
+    let host = cpal::default_host();
+    if options.list_devices {
+        devices::print_devices(&host);
+        return Ok(());
+    }
+
+    let output = devices::output_device(&host, options.output_device.as_deref())?;
+    let supported = output
+        .default_output_config()
+        .map_err(|e| fail(format!("{output}: {e}")))?;
+    let mut stream_config = supported.config();
+    if let Some(frames) = options.buffer_frames {
+        stream_config.buffer_size = cpal::BufferSize::Fixed(frames);
+    }
+    let sample_rate = stream_config.sample_rate;
+
+    let process_config = ProcessConfig {
+        sample_rate: sample_rate as f64,
+        max_block_frames: MAX_BLOCK_FRAMES,
+        input_channels: P::INFO.input_channels as usize,
+        output_channels: P::INFO.output_channels as usize,
+        realtime: true,
+    };
+    if !plugin.prepare(&process_config) {
+        return Err(fail(format!(
+            "{} doesn't support {process_config:?}",
+            P::INFO.name
+        )));
+    }
+    plugin.reset();
+    let editor = plugin.editor();
+
+    let (_midi_connections, midi_receivers) = if P::INFO.wants_midi && options.midi {
+        midi::connect_all(P::INFO.name)
+    } else {
+        (Vec::new(), Vec::new())
+    };
+
+    let input = if P::INFO.input_channels > 0 {
+        match devices::open_input(&host, options.input_device.as_deref(), sample_rate) {
+            Ok(input) => Some(input),
+            Err(e) => {
+                eprintln!("warning: no audio input ({e}); processing silence");
+                None
+            }
+        }
+    } else {
+        None
+    };
+    let (_input_stream, input_audio) = match input {
+        Some(i) => (Some(i.stream), Some(i.audio)),
+        None => (None, None),
+    };
+
+    let engine = engine::Engine::new(plugin, process_config, midi_receivers, input_audio);
+    let failed = engine.failed_flag();
+    let stream =
+        devices::build_output_stream(&output, &stream_config, supported.sample_format(), engine)?;
+    stream
+        .play()
+        .map_err(|e| fail(format!("couldn't start audio: {e}")))?;
+
+    println!(
+        "{} running on \"{output}\": {sample_rate} Hz, {} channel(s)",
+        P::INFO.name,
+        stream_config.channels
+    );
+
+    let result = match editor {
+        Some(editor) => editor
+            .run_window(P::INFO.name)
+            .map_err(|e| fail(e.to_string())),
+        None => {
+            println!("No editor. Press Enter to quit.");
+            let mut line = String::new();
+            let _ = std::io::stdin().read_line(&mut line);
+            Ok(())
+        }
+    };
+
+    drop(stream);
+    report_failure(&failed);
+    result
+}
+
+fn report_failure(failed: &Arc<std::sync::atomic::AtomicBool>) {
+    if failed.load(Ordering::Relaxed) {
+        eprintln!("warning: the plugin panicked during processing and was silenced");
+    }
+}

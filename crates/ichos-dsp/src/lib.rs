@@ -1,0 +1,44 @@
+//! DSP building blocks. Everything here is allocation-free after construction
+//! and safe to use on the audio thread.
+
+mod envelope;
+mod filter;
+mod oscillator;
+mod smoother;
+
+pub use envelope::{Adsr, AdsrSettings};
+pub use filter::{FilterMode, Svf};
+pub use oscillator::{Oscillator, Waveform};
+pub use smoother::Smoother;
+
+/// Decibels to linear gain. `-inf` dB gives `0.0`.
+#[inline]
+pub fn db_to_gain(db: f32) -> f32 {
+    10f32.powf(db / 20.0)
+}
+
+/// Linear gain to decibels. Silence gives `-inf`.
+#[inline]
+pub fn gain_to_db(gain: f32) -> f32 {
+    20.0 * gain.abs().log10()
+}
+
+/// MIDI note number (fractional allowed, for pitch bend) to Hz, with A4 = 440 Hz.
+#[inline]
+pub fn note_to_hz(note: f32) -> f32 {
+    440.0 * 2f32.powf((note - 69.0) / 12.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn conversions() {
+        assert!((db_to_gain(-6.0) - 0.501).abs() < 1e-3);
+        assert!((gain_to_db(0.5) + 6.02).abs() < 1e-2);
+        assert_eq!(db_to_gain(f32::NEG_INFINITY), 0.0);
+        assert_eq!(note_to_hz(69.0), 440.0);
+        assert!((note_to_hz(60.0) - 261.626).abs() < 1e-2);
+    }
+}

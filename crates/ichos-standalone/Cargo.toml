@@ -1,0 +1,20 @@
+[package]
+name = "ichos-standalone"
+description = "Run an Ichos plugin as a desktop application with audio and MIDI devices"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[dependencies]
+ichos-core.workspace = true
+cpal.workspace = true
+midir.workspace = true
+rtrb.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+ichos-params.workspace = true
