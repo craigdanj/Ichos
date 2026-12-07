@@ -1,0 +1,19 @@
+[package]
+name = "ichos-vst3"
+description = "VST3 plugin export for the Ichos audio framework"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[dependencies]
+ichos-core.workspace = true
+ichos-params.workspace = true
+vst3 = "0.3"
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+ichos-derive.workspace = true
