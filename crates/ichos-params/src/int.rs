@@ -109,6 +109,12 @@ impl Param for IntParam {
         let v: i32 = text.parse().ok()?;
         Some(self.normalize(v.clamp(self.min, self.max)))
     }
+    fn plain_of(&self, normalized: f32) -> f32 {
+        self.unnormalize(normalized) as f32
+    }
+    fn normalized_of(&self, plain: f32) -> f32 {
+        self.normalize((plain.round() as i32).clamp(self.min, self.max))
+    }
 }
 
 /// An on/off parameter.
@@ -182,6 +188,12 @@ impl Param for BoolParam {
             "off" | "false" | "0" | "no" => Some(0.0),
             _ => None,
         }
+    }
+    fn plain_of(&self, normalized: f32) -> f32 {
+        self.inner.plain_of(normalized)
+    }
+    fn normalized_of(&self, plain: f32) -> f32 {
+        self.inner.normalized_of(plain)
     }
 }
 
@@ -281,6 +293,12 @@ impl<E: ParamEnum> Param for EnumParam<E> {
         let index = E::NAMES.iter().position(|n| n.eq_ignore_ascii_case(text))?;
         Some(self.inner.normalize(index as i32))
     }
+    fn plain_of(&self, normalized: f32) -> f32 {
+        self.inner.plain_of(normalized)
+    }
+    fn normalized_of(&self, plain: f32) -> f32 {
+        self.inner.normalized_of(plain)
+    }
 }
 
 #[cfg(test)]
@@ -313,6 +331,8 @@ mod tests {
         p.set_plain(99.0);
         assert_eq!(p.value(), 16);
         assert_eq!(p.format_normalized(0.0), "1");
+        assert_eq!((p.plain_of(0.0), p.plain_of(1.0)), (1.0, 16.0));
+        assert_eq!(p.normalized_of(16.0), 1.0);
     }
 
     #[test]

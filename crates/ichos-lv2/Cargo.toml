@@ -1,0 +1,18 @@
+[package]
+name = "ichos-lv2"
+description = "LV2 plugin export for the Ichos audio framework"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[dependencies]
+ichos-core.workspace = true
+ichos-params.workspace = true
+
+[dev-dependencies]
+ichos-derive.workspace = true
+
+[lints]
+workspace = true
