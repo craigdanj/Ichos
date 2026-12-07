@@ -1,0 +1,128 @@
+//! Audio Unit (AUv2) builds for Logic Pro and GarageBand, via the free-audio
+//! clap-wrapper project, which hosts the CLAP build inside an AU shell.
+//!
+//! Needs macOS with Xcode command-line tools, CMake and git. The AU's
+//! four-character codes come from `[package.metadata.ichos]`:
+//! `au-type` ("aumu" instrument / "aufx" effect), `au-subtype` and
+//! `au-manufacturer` (each exactly four ASCII characters).
+
+use crate::Result;
+use crate::bundle::Package;
+use std::path::{Path, PathBuf};
+
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn build(_pkg: &Package, _clap: &Path, _out: &Path) -> Result<PathBuf> {
+    Err("AU plugins can only be built on macOS".into())
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn build(pkg: &Package, clap: &Path, out: &Path) -> Result<PathBuf> {
+    use std::process::Command;
+
+    let codes = au_codes(pkg)?;
+    let work = out.join("au-build").join(&pkg.name);
+    std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
+    let cmake = format!(
+        r#"cmake_minimum_required(VERSION 3.21)
+project({name}_au LANGUAGES C CXX OBJC OBJCXX)
+set(CMAKE_OSX_DEPLOYMENT_TARGET 10.15)
+include(FetchContent)
+set(CLAP_WRAPPER_DOWNLOAD_DEPENDENCIES TRUE)
+set(CLAP_WRAPPER_BUILD_AUV2 TRUE)
+FetchContent_Declare(clap-wrapper GIT_REPOSITORY https://github.com/free-audio/clap-wrapper.git GIT_TAG main)
+FetchContent_MakeAvailable(clap-wrapper)
+add_library({name}_au MODULE)
+target_add_auv2_wrapper(
+    TARGET {name}_au
+    OUTPUT_NAME "{bundle}"
+    BUNDLE_IDENTIFIER "{id}.au"
+    BUNDLE_VERSION "{version}"
+    MANUFACTURER_NAME "{manufacturer_name}"
+    MANUFACTURER_CODE "{manufacturer}"
+    SUBTYPE_CODE "{subtype}"
+    INSTRUMENT_TYPE "{au_type}"
+    MACOS_EMBEDDED_CLAP_LOCATION "{clap}"
+)
+"#,
+        name = pkg.name.replace('-', "_"),
+        bundle = pkg.bundle_name,
+        id = pkg.bundle_id,
+        version = pkg.version,
+        manufacturer_name = codes.manufacturer_name,
+        manufacturer = codes.manufacturer,
+        subtype = codes.subtype,
+        au_type = codes.au_type,
+        clap = clap.display(),
+    );
+    std::fs::write(work.join("CMakeLists.txt"), cmake).map_err(|e| e.to_string())?;
+    let run = |args: &[&str]| -> Result<()> {
+        let status = Command::new("cmake")
+            .args(args)
+            .current_dir(&work)
+            .status()
+            .map_err(|e| format!("cmake: {e}"))?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(format!("cmake {} failed", args.join(" ")))
+        }
+    };
+    run(&["-B", "build", "-DCMAKE_BUILD_TYPE=Release"])?;
+    run(&["--build", "build", "--config", "Release"])?;
+
+    let built = work
+        .join("build")
+        .join(format!("{}.component", pkg.bundle_name));
+    let dest = out.join(format!("{}.component", pkg.bundle_name));
+    if dest.exists() {
+        std::fs::remove_dir_all(&dest).map_err(|e| e.to_string())?;
+    }
+    let status = Command::new("cp")
+        .args(["-R"])
+        .arg(&built)
+        .arg(&dest)
+        .status()
+        .map_err(|e| e.to_string())?;
+    if !status.success() {
+        return Err(format!("couldn't find the built AU at {}", built.display()));
+    }
+    Ok(dest)
+}
+
+#[cfg(target_os = "macos")]
+struct Codes {
+    au_type: String,
+    subtype: String,
+    manufacturer: String,
+    manufacturer_name: String,
+}
+
+#[cfg(target_os = "macos")]
+fn au_codes(pkg: &Package) -> Result<Codes> {
+    let out = std::process::Command::new(crate::bundle::cargo())
+        .args(["metadata", "--format-version", "1", "--no-deps"])
+        .output()
+        .map_err(|e| e.to_string())?;
+    let meta: serde_json::Value = serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())?;
+    let ichos = meta["packages"]
+        .as_array()
+        .and_then(|ps| ps.iter().find(|p| p["name"] == pkg.name.as_str()))
+        .map(|p| p["metadata"]["ichos"].clone())
+        .unwrap_or_default();
+    let code = |key: &str| -> Result<String> {
+        let v = ichos[key].as_str().ok_or_else(|| {
+            format!("set [package.metadata.ichos] {key} = \"xxxx\" to build an AU")
+        })?;
+        if v.len() == 4 && v.is_ascii() {
+            Ok(v.to_string())
+        } else {
+            Err(format!("{key} must be exactly 4 ASCII characters"))
+        }
+    };
+    Ok(Codes {
+        au_type: code("au-type")?,
+        subtype: code("au-subtype")?,
+        manufacturer: code("au-manufacturer")?,
+        manufacturer_name: ichos["vendor"].as_str().unwrap_or("Ichos").to_string(),
+    })
+}

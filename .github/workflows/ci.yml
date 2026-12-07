@@ -36,3 +36,26 @@ jobs:
         run: cargo doc --workspace --no-deps
         env:
           RUSTDOCFLAGS: -D warnings
+
+  plugins:
+    name: bundle and validate (${{ matrix.os }})
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Linux packages
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libx11-dev libxkbcommon-dev libgl1-mesa-dev lilv-utils
+      - name: Install clap-validator
+        run: cargo install --git https://github.com/free-audio/clap-validator --locked clap-validator
+      - name: Bundle and validate poly-synth
+        run: cargo run -p cargo-ichos -- ichos validate poly-synth --format clap,vst3${{ runner.os == 'Linux' && ',lv2' || '' }}
+      - name: Load the VST3 build in the Ichos host
+        shell: bash
+        run: cargo run -p ichos-host --example inspect -- "target/bundled/Ichos Poly Synth.vst3"
