@@ -5,11 +5,10 @@
 //! # use ichos_core::*;
 //! # #[derive(Default)] struct MySynth;
 //! # impl Plugin for MySynth {
-//! #     const INFO: PluginInfo = PluginInfo { name: "x", vendor: "x", id: "x", version: "0", url: "",
-//! #         kind: PluginKind::Instrument, input_channels: 0, output_channels: 2, wants_midi: true };
+//! #     const INFO: PluginInfo = PluginInfo { name: "x", vendor: "x", id: "x", ..PluginInfo::instrument() };
 //! #     type Params = ichos_params::NoParams;
 //! #     fn params(&self) -> std::sync::Arc<Self::Params> { Default::default() }
-//! #     fn process(&mut self, _: &mut Buffer, _: &ProcessContext) -> ProcessStatus { ProcessStatus::Normal }
+//! #     fn process(&mut self, _: &mut Buffer, _: &mut ProcessContext) -> ProcessStatus { ProcessStatus::Normal }
 //! # }
 //! fn main() {
 //!     if let Err(e) = ichos_standalone::run::<MySynth>() {

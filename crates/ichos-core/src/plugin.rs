@@ -1,4 +1,4 @@
-use crate::{Buffer, Editor, Event, Transport};
+use crate::{Buffer, Editor, Event, EventOutput, Transport};
 use ichos_params::Params;
 use std::sync::Arc;
 
@@ -24,8 +24,42 @@ pub struct PluginInfo {
     pub input_channels: u32,
     /// Channels on the main output bus.
     pub output_channels: u32,
+    /// Channels on an optional sidechain input bus. `0` for none.
+    pub sidechain_channels: u32,
     /// Whether the plugin wants note and MIDI events.
     pub wants_midi: bool,
+    /// Whether the plugin sends note and MIDI events (arpeggiators, sequencers).
+    pub produces_midi: bool,
+}
+
+impl PluginInfo {
+    /// Defaults for everything except the identity fields. Use it with struct
+    /// update syntax: `PluginInfo { name: "…", ..PluginInfo::effect() }`.
+    pub const fn effect() -> Self {
+        Self {
+            name: "",
+            vendor: "",
+            id: "",
+            version: "0.1.0",
+            url: "",
+            kind: PluginKind::Effect,
+            input_channels: 2,
+            output_channels: 2,
+            sidechain_channels: 0,
+            wants_midi: false,
+            produces_midi: false,
+        }
+    }
+
+    /// Like [`PluginInfo::effect`], for a stereo instrument that wants MIDI.
+    pub const fn instrument() -> Self {
+        Self {
+            kind: PluginKind::Instrument,
+            input_channels: 0,
+            wants_midi: true,
+            ..Self::effect()
+        }
+    }
 }
 
 /// Settings for one processing session, passed to [`Plugin::prepare`].
@@ -40,11 +74,16 @@ pub struct ProcessConfig {
     pub realtime: bool,
 }
 
-/// Everything except the audio that [`Plugin::process`] needs for one block.
-#[derive(Debug, Clone, Copy)]
+/// Everything except the main audio that [`Plugin::process`] needs for one block.
+#[derive(Debug)]
 pub struct ProcessContext<'a> {
     /// Incoming events, sorted by [`Event::time`].
     pub events: &'a [Event],
+    /// Events the plugin sends to the host. Push them in time order.
+    pub output_events: &'a mut EventOutput,
+    /// Sidechain input, one slice per channel. Empty when there's no sidechain
+    /// or the host hasn't connected one.
+    pub sidechain: &'a [&'a [f32]],
     pub transport: Transport,
     pub sample_rate: f64,
 }
@@ -61,9 +100,32 @@ pub enum ProcessStatus {
     Error(&'static str),
 }
 
+/// How long a plugin keeps making sound after its input stops.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Tail {
+    /// Output stops when input stops.
+    #[default]
+    None,
+    /// Output continues for this many samples (a reverb tail, a delay's echoes).
+    Samples(u32),
+    /// Output may never stop by itself (an oscillator, an infinite-feedback delay).
+    Infinite,
+}
+
+/// The string ID wrappers use for the host-visible bypass parameter they add
+/// to every plugin. Plugins don't declare it themselves.
+pub const BYPASS_ID: &str = "ichos.bypass";
+
 /// An audio processor: an instrument, an effect, or the engine of a standalone app.
 ///
 /// Implement it once and every Ichos wrapper can run it.
+///
+/// # Threads
+///
+/// Wrappers call [`Plugin::editor`] once, on the main thread, right after
+/// `Default`. [`Plugin::prepare`], [`Plugin::latency_samples`] and
+/// [`Plugin::tail`] run on the main thread while audio is stopped.
+/// [`Plugin::process`] and [`Plugin::reset`] run on the audio thread.
 pub trait Plugin: Default + Send + 'static {
     const INFO: PluginInfo;
     type Params: Params;
@@ -72,33 +134,41 @@ pub trait Plugin: Default + Send + 'static {
     fn params(&self) -> Arc<Self::Params>;
 
     /// Called before processing starts and whenever the sample rate or block
-    /// size changes. Allocate buffers here. Not on the audio thread.
-    /// Return `false` if the configuration isn't supported.
+    /// size changes. Allocate buffers here. Return `false` if the
+    /// configuration isn't supported.
     fn prepare(&mut self, config: &ProcessConfig) -> bool {
         let _ = config;
         true
     }
 
     /// Clears internal state (delay lines, envelopes, voices) without
-    /// reallocating. May be called on the audio thread.
+    /// reallocating.
     fn reset(&mut self) {}
 
     /// Processes one block in place. Runs on the audio thread: see the
     /// real-time rules in the crate docs.
+    ///
+    /// Effects receive their input in `buffer`; instruments receive silence.
     fn process(
         &mut self,
         buffer: &mut Buffer<'_, '_>,
-        context: &ProcessContext<'_>,
+        context: &mut ProcessContext<'_>,
     ) -> ProcessStatus;
 
-    /// Creates the GUI, if the plugin has one. Called on the main thread,
-    /// possibly more than once (hosts close and reopen editors).
+    /// Creates the GUI, if the plugin has one. Called once; the returned
+    /// editor may be opened and closed many times.
     fn editor(&mut self) -> Option<Box<dyn Editor>> {
         None
     }
 
     /// Processing delay in samples, so hosts can compensate for it.
+    /// Read after each [`Plugin::prepare`].
     fn latency_samples(&self) -> u32 {
         0
+    }
+
+    /// How long output continues after input stops. Read after each [`Plugin::prepare`].
+    fn tail(&self) -> Tail {
+        Tail::None
     }
 }

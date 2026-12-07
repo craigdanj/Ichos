@@ -60,12 +60,7 @@ impl Plugin for Gain {
         name: "Gain",
         vendor: "Me",
         id: "com.example.gain",
-        version: "0.1.0",
-        url: "",
-        kind: PluginKind::Effect,
-        input_channels: 2,
-        output_channels: 2,
-        wants_midi: false,
+        ..PluginInfo::effect()
     };
     type Params = GainParams;
 
@@ -73,7 +68,7 @@ impl Plugin for Gain {
         self.params.clone()
     }
 
-    fn process(&mut self, buffer: &mut Buffer, _: &ProcessContext) -> ProcessStatus {
+    fn process(&mut self, buffer: &mut Buffer, _: &mut ProcessContext) -> ProcessStatus {
         buffer.apply_gain(ichos::dsp::db_to_gain(self.params.gain.value()));
         ProcessStatus::Normal
     }

@@ -4,8 +4,8 @@ use crate::MAX_BLOCK_FRAMES;
 use crate::devices::InputAudio;
 use cpal::{FromSample, SizedSample};
 use ichos_core::{
-    Event, EventReceiver, OwnedBuffer, Plugin, ProcessConfig, ProcessContext, ProcessStatus,
-    Transport,
+    Event, EventOutput, EventReceiver, OwnedBuffer, Plugin, ProcessConfig, ProcessContext,
+    ProcessStatus, Transport,
 };
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
@@ -19,6 +19,7 @@ pub(crate) struct Engine<P: Plugin> {
     plugin: P,
     scratch: OwnedBuffer,
     events: Vec<Event>,
+    output_events: EventOutput,
     midi: Vec<EventReceiver>,
     input: Option<InputAudio>,
     plugin_inputs: usize,
@@ -38,6 +39,7 @@ impl<P: Plugin> Engine<P> {
             plugin,
             scratch: OwnedBuffer::new(config.output_channels, MAX_BLOCK_FRAMES),
             events: Vec::with_capacity(MAX_EVENTS),
+            output_events: EventOutput::with_capacity(MAX_EVENTS),
             midi,
             input,
             plugin_inputs: config.input_channels.min(config.output_channels),
@@ -66,6 +68,7 @@ impl<P: Plugin> Engine<P> {
             plugin,
             scratch,
             events,
+            output_events,
             input,
             plugin_inputs,
             sample_rate,
@@ -83,15 +86,18 @@ impl<P: Plugin> Engine<P> {
                     read_input(input, buffer, *plugin_inputs);
                 }
                 if !failed.load(Ordering::Relaxed) {
-                    let context = ProcessContext {
+                    output_events.clear();
+                    let mut context = ProcessContext {
                         events: block_events,
+                        output_events: &mut *output_events,
+                        sidechain: &[],
                         transport: Transport {
                             position_samples: Some(*position),
                             ..Transport::default()
                         },
                         sample_rate: *sample_rate,
                     };
-                    match catch_unwind(AssertUnwindSafe(|| plugin.process(buffer, &context))) {
+                    match catch_unwind(AssertUnwindSafe(|| plugin.process(buffer, &mut context))) {
                         Ok(ProcessStatus::Error(_)) => buffer.clear(),
                         Ok(_) => {}
                         Err(_) => {
@@ -212,7 +218,9 @@ mod tests {
             kind: PluginKind::Instrument,
             input_channels: 0,
             output_channels: 2,
+            sidechain_channels: 0,
             wants_midi: true,
+            produces_midi: false,
         };
         type Params = NoParams;
         fn params(&self) -> Arc<NoParams> {
@@ -221,7 +229,7 @@ mod tests {
         fn process(
             &mut self,
             buffer: &mut Buffer<'_, '_>,
-            ctx: &ProcessContext<'_>,
+            ctx: &mut ProcessContext<'_>,
         ) -> ProcessStatus {
             self.notes += ctx.events.len();
             if self.panic_on_note && !ctx.events.is_empty() {

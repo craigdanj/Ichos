@@ -266,11 +266,7 @@ impl Plugin for PolySynth {
         vendor: "Ichos",
         id: "dev.ichos.poly-synth",
         version: env!("CARGO_PKG_VERSION"),
-        url: "",
-        kind: PluginKind::Instrument,
-        input_channels: 0,
-        output_channels: 2,
-        wants_midi: true,
+        ..PluginInfo::instrument()
     };
     type Params = SynthParams;
 
@@ -301,7 +297,7 @@ impl Plugin for PolySynth {
     fn process(
         &mut self,
         buffer: &mut Buffer<'_, '_>,
-        context: &ProcessContext<'_>,
+        context: &mut ProcessContext<'_>,
     ) -> ProcessStatus {
         while let Some(event) = self.keyboard_rx.try_recv() {
             self.handle(event);

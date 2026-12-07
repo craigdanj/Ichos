@@ -5,7 +5,7 @@
 
 use ichos::params::{load_state, save_state, validate};
 use ichos::prelude::*;
-use ichos::{OwnedBuffer, Transport, render};
+use ichos::{EventOutput, OwnedBuffer, Transport, render};
 use poly_synth::PolySynth;
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
@@ -151,18 +151,21 @@ fn process_never_allocates() {
         .chain([note_off(500, 40)])
         .collect();
     let transport = Transport::default();
+    let mut output_events = EventOutput::with_capacity(64);
 
     ALLOCATIONS.store(0, Ordering::Relaxed);
     for block in 0..50 {
         let block_events = if block == 0 { &events[..] } else { &[][..] };
-        let context = ProcessContext {
+        let mut context = ProcessContext {
             events: block_events,
+            output_events: &mut output_events,
+            sidechain: &[],
             transport,
             sample_rate: 48_000.0,
         };
         buffer.with_buffer(512, |b| {
             TRACKING.with(|t| t.set(true));
-            synth.process(b, &context);
+            synth.process(b, &mut context);
             TRACKING.with(|t| t.set(false));
         });
     }
