@@ -1763,6 +1763,7 @@ dependencies = [
  "ichos-dsp",
  "ichos-egui",
  "ichos-io",
+ "ichos-lv2",
  "ichos-params",
  "ichos-standalone",
  "ichos-vst3",
@@ -1833,6 +1834,15 @@ dependencies = [
  "flacenc",
  "ichos-core",
  "rtrb",
+]
+
+[[package]]
+name = "ichos-lv2"
+version = "0.1.0"
+dependencies = [
+ "ichos-core",
+ "ichos-derive",
+ "ichos-params",
 ]
 
 [[package]]

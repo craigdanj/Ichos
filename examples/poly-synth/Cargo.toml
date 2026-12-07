@@ -11,7 +11,7 @@ rust-version.workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-ichos = { workspace = true, features = ["clap", "vst3"] }
+ichos = { workspace = true, features = ["clap", "vst3", "lv2"] }
 
 [lints]
 workspace = true

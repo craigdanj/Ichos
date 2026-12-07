@@ -163,6 +163,12 @@ impl Param for FloatParam {
         let plain: f32 = text.parse().ok()?;
         plain.is_finite().then(|| self.range.normalize(plain))
     }
+    fn plain_of(&self, normalized: f32) -> f32 {
+        self.range.unnormalize(normalized)
+    }
+    fn normalized_of(&self, plain: f32) -> f32 {
+        self.range.normalize(plain)
+    }
 }
 
 #[cfg(test)]

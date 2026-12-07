@@ -73,6 +73,11 @@ pub trait Param: Send + Sync {
     /// Parses user text (unit optional) into a normalized value.
     fn parse(&self, text: &str) -> Option<f32>;
 
+    /// Converts a normalized value to plain units without changing the parameter.
+    fn plain_of(&self, normalized: f32) -> f32;
+    /// Converts a plain value to `0.0..=1.0` without changing the parameter.
+    fn normalized_of(&self, plain: f32) -> f32;
+
     /// Resets to the default value.
     fn reset(&self) {
         self.set_normalized(self.default_normalized());
