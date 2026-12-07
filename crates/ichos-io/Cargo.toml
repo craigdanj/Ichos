@@ -1,0 +1,22 @@
+[package]
+name = "ichos-io"
+description = "Audio files, resampling, disk recording and playback for the Ichos audio framework"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[features]
+default = ["flac"]
+## Read and write FLAC (pure Rust: claxon and flacenc).
+flac = ["dep:claxon", "dep:flacenc"]
+
+[dependencies]
+ichos-core.workspace = true
+rtrb.workspace = true
+claxon = { version = "0.4", optional = true }
+flacenc = { version = "0.5", optional = true }
+
+[lints]
+workspace = true
