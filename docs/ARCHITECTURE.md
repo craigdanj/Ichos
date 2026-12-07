@@ -57,8 +57,13 @@ overwrite it, and instruments receive silence.
   so changing a range doesn't change how old presets sound. Unknown IDs are
   ignored. A malformed state changes nothing.
 
-Planned: a `#[derive(Params)]` macro, parameter groups, and host notification
-plus begin/end gestures so DAW automation recording works.
+`#[derive(Params)]` lists a struct's fields in order. `#[param(nested)]`
+flattens a sub-struct (shared sections such as a filter or an envelope), and
+`#[param(skip)]` leaves a field out.
+
+GUI edits go through `GuiHost` as begin → set → end gestures, so DAWs can
+record automation. Wrappers use `QueuedHost`, which the audio thread drains
+without blocking.
 
 ## GUI
 

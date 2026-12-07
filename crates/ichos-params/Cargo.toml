@@ -8,6 +8,7 @@ rust-version.workspace = true
 authors.workspace = true
 
 [dependencies]
+ichos-derive.workspace = true
 
 [lints]
 workspace = true
