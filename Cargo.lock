@@ -643,7 +643,7 @@ dependencies = [
 
 [[package]]
 name = "cargo-ichos"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "libloading",
  "serde_json",
@@ -945,7 +945,7 @@ checksum = "0c87e182de0887fd5361989c677c4e8f5000cd9491d6d563161a8f3a5519fc7f"
 
 [[package]]
 name = "delay"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ichos",
 ]
@@ -1510,7 +1510,7 @@ dependencies = [
 
 [[package]]
 name = "gain"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ichos",
 ]
@@ -1771,7 +1771,7 @@ checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
 
 [[package]]
 name = "ichos"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ichos-clap",
  "ichos-core",
@@ -1787,7 +1787,7 @@ dependencies = [
 
 [[package]]
 name = "ichos-clap"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "clap-sys",
  "ichos-core",
@@ -1796,7 +1796,7 @@ dependencies = [
 
 [[package]]
 name = "ichos-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ichos-params",
  "rtrb",
@@ -1804,7 +1804,7 @@ dependencies = [
 
 [[package]]
 name = "ichos-derive"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1813,11 +1813,11 @@ dependencies = [
 
 [[package]]
 name = "ichos-dsp"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "ichos-egui"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "eframe",
  "egui",
@@ -1829,7 +1829,7 @@ dependencies = [
 
 [[package]]
 name = "ichos-egui-baseview"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "baseview",
  "copypasta",
@@ -1844,7 +1844,7 @@ dependencies = [
 
 [[package]]
 name = "ichos-host"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "clap-sys",
  "ichos-core",
@@ -1855,7 +1855,7 @@ dependencies = [
 
 [[package]]
 name = "ichos-io"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "claxon",
  "flacenc",
@@ -1865,7 +1865,7 @@ dependencies = [
 
 [[package]]
 name = "ichos-lv2"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ichos-core",
  "ichos-derive",
@@ -1874,14 +1874,14 @@ dependencies = [
 
 [[package]]
 name = "ichos-params"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ichos-derive",
 ]
 
 [[package]]
 name = "ichos-standalone"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "cpal",
  "ichos-core",
@@ -1893,7 +1893,7 @@ dependencies = [
 
 [[package]]
 name = "ichos-vst3"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ichos-core",
  "ichos-derive",
@@ -3151,7 +3151,7 @@ checksum = "7e9b9cf600136f5b976fbc5727d58c26e1ecab8ee23088d44ef1c7af793550ab"
 
 [[package]]
 name = "poly-synth"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ichos",
 ]
