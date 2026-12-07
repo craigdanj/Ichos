@@ -1,0 +1,16 @@
+[package]
+name = "ichos-clap"
+description = "CLAP plugin export for the Ichos audio framework"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[dependencies]
+ichos-core.workspace = true
+ichos-params.workspace = true
+clap-sys = "0.6"
+
+[lints]
+workspace = true

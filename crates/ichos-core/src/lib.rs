@@ -16,6 +16,8 @@ mod event;
 mod offline;
 mod plugin;
 mod transport;
+#[doc(hidden)]
+pub mod wrapper;
 
 pub use buffer::{Buffer, MAX_CHANNELS, OwnedBuffer};
 pub use editor::{DirectHost, Editor, EditorError, GuiHost, ParamEdit, QueuedHost};

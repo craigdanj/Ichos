@@ -1,0 +1,191 @@
+use crate::params::{from_clap_value, to_clap_value};
+use clap_sys::events::*;
+use ichos_core::wrapper::Shell;
+use ichos_core::{Event, EventKind, ParamEdit, Plugin, QueuedHost};
+use std::sync::Arc;
+
+/// Converts host events into shell events and parameter changes.
+///
+/// # Safety
+/// `list` must be null or a valid CLAP input event list.
+pub(crate) unsafe fn read_input_events<P: Plugin>(
+    list: *const clap_input_events,
+    shell: &mut Shell<P>,
+) {
+    if list.is_null() {
+        return;
+    }
+    let list = unsafe { &*list };
+    let (Some(size), Some(get)) = (list.size, list.get) else {
+        return;
+    };
+    for i in 0..unsafe { size(list) } {
+        let header = unsafe { get(list, i) };
+        if header.is_null() {
+            continue;
+        }
+        let h = unsafe { &*header };
+        if h.space_id != CLAP_CORE_EVENT_SPACE_ID {
+            continue;
+        }
+        match h.type_ {
+            CLAP_EVENT_NOTE_ON | CLAP_EVENT_NOTE_OFF | CLAP_EVENT_NOTE_CHOKE => {
+                let note = unsafe { &*(header as *const clap_event_note) };
+                let (channel, key) = (
+                    note.channel.clamp(0, 15) as u8,
+                    note.key.clamp(0, 127) as u8,
+                );
+                let velocity = note.velocity.clamp(0.0, 1.0) as f32;
+                let kind = if h.type_ == CLAP_EVENT_NOTE_ON {
+                    EventKind::NoteOn {
+                        channel,
+                        key,
+                        velocity,
+                        note_id: note.note_id,
+                    }
+                } else {
+                    EventKind::NoteOff {
+                        channel,
+                        key,
+                        velocity,
+                        note_id: note.note_id,
+                    }
+                };
+                // Wildcard keys (-1) mean "all notes": skip rather than guess.
+                if note.key >= 0 {
+                    shell.push_event(Event::new(h.time, kind));
+                }
+            }
+            CLAP_EVENT_MIDI => {
+                let midi = unsafe { &*(header as *const clap_event_midi) };
+                if let Some(kind) = EventKind::from_midi(&midi.data) {
+                    shell.push_event(Event::new(h.time, kind));
+                }
+            }
+            CLAP_EVENT_PARAM_VALUE => {
+                let pv = unsafe { &*(header as *const clap_event_param_value) };
+                // Per-note/per-channel targets aren't supported; apply globally.
+                if let Some(param) = shell.table().by_hash(pv.param_id) {
+                    let normalized = from_clap_value(param, pv.value);
+                    shell.push_param(h.time, pv.param_id, normalized);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn header<T>(type_: u16, time: u32) -> clap_event_header {
+    clap_event_header {
+        size: std::mem::size_of::<T>() as u32,
+        time,
+        space_id: CLAP_CORE_EVENT_SPACE_ID,
+        type_,
+        flags: 0,
+    }
+}
+
+unsafe fn push<T>(list: &clap_output_events, event: &T) -> bool {
+    match list.try_push {
+        Some(f) => unsafe { f(list, (event as *const T).cast()) },
+        None => false,
+    }
+}
+
+/// Sends GUI parameter edits and the plugin's output events to the host.
+///
+/// # Safety
+/// `list` must be null or a valid CLAP output event list.
+pub(crate) unsafe fn write_output_events<P: Plugin>(
+    list: *const clap_output_events,
+    shell: &Shell<P>,
+    gui: Option<&Arc<QueuedHost>>,
+) {
+    if list.is_null() {
+        return;
+    }
+    let list = unsafe { &*list };
+    if let Some(gui) = gui {
+        unsafe { write_param_edits(list, shell.table(), gui) };
+    }
+    for e in shell.output_events() {
+        let sent = match e.kind {
+            EventKind::NoteOn {
+                channel,
+                key,
+                velocity,
+                note_id,
+            }
+            | EventKind::NoteOff {
+                channel,
+                key,
+                velocity,
+                note_id,
+            } => {
+                let type_ = if matches!(e.kind, EventKind::NoteOn { .. }) {
+                    CLAP_EVENT_NOTE_ON
+                } else {
+                    CLAP_EVENT_NOTE_OFF
+                };
+                let note = clap_event_note {
+                    header: header::<clap_event_note>(type_, e.time),
+                    note_id,
+                    port_index: 0,
+                    channel: channel as i16,
+                    key: key as i16,
+                    velocity: velocity as f64,
+                };
+                unsafe { push(list, &note) }
+            }
+            other => {
+                let (data, _) = other.to_midi();
+                let midi = clap_event_midi {
+                    header: header::<clap_event_midi>(CLAP_EVENT_MIDI, e.time),
+                    port_index: 0,
+                    data,
+                };
+                unsafe { push(list, &midi) }
+            }
+        };
+        if !sent {
+            break; // host queue full
+        }
+    }
+}
+
+/// Drains the GUI's queued edits into host events (at time 0).
+pub(crate) unsafe fn write_param_edits(
+    list: &clap_output_events,
+    table: &ichos_core::wrapper::ParamTable,
+    gui: &QueuedHost,
+) {
+    gui.drain(|edit| {
+        let gesture = |type_, id| clap_event_param_gesture {
+            header: header::<clap_event_param_gesture>(type_, 0),
+            param_id: id,
+        };
+        match edit {
+            ParamEdit::Begin(id) => unsafe {
+                push(list, &gesture(CLAP_EVENT_PARAM_GESTURE_BEGIN, id));
+            },
+            ParamEdit::End(id) => unsafe {
+                push(list, &gesture(CLAP_EVENT_PARAM_GESTURE_END, id));
+            },
+            ParamEdit::Set(id, normalized) => {
+                if let Some(param) = table.by_hash(id) {
+                    let event = clap_event_param_value {
+                        header: header::<clap_event_param_value>(CLAP_EVENT_PARAM_VALUE, 0),
+                        param_id: id,
+                        cookie: std::ptr::null_mut(),
+                        note_id: -1,
+                        port_index: -1,
+                        channel: -1,
+                        key: -1,
+                        value: to_clap_value(param, normalized),
+                    };
+                    unsafe { push(list, &event) };
+                }
+            }
+        }
+    });
+}

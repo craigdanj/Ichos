@@ -1,0 +1,524 @@
+use crate::events::{read_input_events, write_output_events};
+use crate::util::SendPtr;
+use crate::{params, state};
+use clap_sys::audio_buffer::clap_audio_buffer;
+use clap_sys::events::{clap_event_transport, *};
+use clap_sys::ext::audio_ports::*;
+use clap_sys::ext::latency::{CLAP_EXT_LATENCY, clap_plugin_latency};
+use clap_sys::ext::note_ports::*;
+use clap_sys::ext::params::{CLAP_EXT_PARAMS, clap_host_params, clap_plugin_params};
+use clap_sys::ext::state::{CLAP_EXT_STATE, clap_plugin_state};
+use clap_sys::ext::tail::{CLAP_EXT_TAIL, clap_plugin_tail};
+use clap_sys::fixedpoint::{CLAP_BEATTIME_FACTOR, CLAP_SECTIME_FACTOR};
+use clap_sys::host::clap_host;
+use clap_sys::id::CLAP_INVALID_ID;
+use clap_sys::plugin::{clap_plugin, clap_plugin_descriptor};
+use clap_sys::process::*;
+use ichos_core::wrapper::{ParamTable, Shell, WrapperParams};
+use ichos_core::{Editor, Plugin, ProcessStatus, QueuedHost, Tail, Transport};
+use std::ffi::{CStr, c_char, c_void};
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::{Arc, Mutex, OnceLock};
+
+/// Host extension pointers, read once in `init`.
+#[derive(Clone, Copy)]
+pub(crate) struct HostExts {
+    pub params: SendPtr<clap_host_params>,
+}
+
+/// One plugin instance. `#[repr(C)]` with `clap_plugin` first so the host's
+/// `*const clap_plugin` is also a pointer to this.
+#[repr(C)]
+pub(crate) struct Instance<P: Plugin> {
+    pub clap: clap_plugin,
+    pub host: SendPtr<clap_host>,
+    pub host_exts: OnceLock<HostExts>,
+    pub table: OnceLock<Arc<ParamTable>>,
+    pub params: OnceLock<Arc<WrapperParams<P::Params>>>,
+    pub shell: Mutex<Option<Shell<P>>>,
+    pub editor: Mutex<Option<Box<dyn Editor>>>,
+    pub gui_host: OnceLock<Arc<QueuedHost>>,
+    pub gui: crate::instance::GuiSlot,
+    // Extension vtables live here because generic statics aren't possible.
+    pub ext_params: clap_plugin_params,
+    pub ext_state: clap_plugin_state,
+    pub ext_audio_ports: clap_plugin_audio_ports,
+    pub ext_note_ports: clap_plugin_note_ports,
+    pub ext_latency: clap_plugin_latency,
+    pub ext_tail: clap_plugin_tail,
+}
+
+/// Placeholder for GUI state; the GUI extension fills this in.
+#[derive(Default)]
+pub(crate) struct GuiSlot;
+
+/// Runs `f` with the instance behind `plugin`, or returns `default` if the
+/// pointer is null or `f` panics. Panics must never cross into the host.
+pub(crate) fn with<P: Plugin, R>(
+    plugin: *const clap_plugin,
+    default: R,
+    f: impl FnOnce(&Instance<P>) -> R,
+) -> R {
+    if plugin.is_null() {
+        return default;
+    }
+    // SAFETY: CLAP passes back the pointer we returned from `create`, which
+    // points at the first field of a live `Instance<P>`.
+    let instance = unsafe { &*(plugin as *const Instance<P>) };
+    catch_unwind(AssertUnwindSafe(|| f(instance))).unwrap_or(default)
+}
+
+impl<P: Plugin> Instance<P> {
+    pub fn create(
+        host: *const clap_host,
+        descriptor: *const clap_plugin_descriptor,
+    ) -> *const clap_plugin {
+        let instance = Box::new(Instance::<P> {
+            clap: clap_plugin {
+                desc: descriptor,
+                plugin_data: std::ptr::null_mut(),
+                init: Some(Self::init),
+                destroy: Some(Self::destroy),
+                activate: Some(Self::activate),
+                deactivate: Some(Self::deactivate),
+                start_processing: Some(Self::start_processing),
+                stop_processing: Some(Self::stop_processing),
+                reset: Some(Self::reset),
+                process: Some(Self::process),
+                get_extension: Some(Self::get_extension),
+                on_main_thread: Some(Self::on_main_thread),
+            },
+            host: SendPtr(host),
+            host_exts: OnceLock::new(),
+            table: OnceLock::new(),
+            params: OnceLock::new(),
+            shell: Mutex::new(None),
+            editor: Mutex::new(None),
+            gui_host: OnceLock::new(),
+            gui: GuiSlot,
+            ext_params: params::vtable::<P>(),
+            ext_state: clap_plugin_state {
+                save: Some(state::save::<P>),
+                load: Some(state::load::<P>),
+            },
+            ext_audio_ports: clap_plugin_audio_ports {
+                count: Some(Self::audio_ports_count),
+                get: Some(Self::audio_ports_get),
+            },
+            ext_note_ports: clap_plugin_note_ports {
+                count: Some(Self::note_ports_count),
+                get: Some(Self::note_ports_get),
+            },
+            ext_latency: clap_plugin_latency {
+                get: Some(Self::latency),
+            },
+            ext_tail: clap_plugin_tail {
+                get: Some(Self::tail),
+            },
+        });
+        let raw = Box::into_raw(instance);
+        // SAFETY: just allocated.
+        unsafe { (*raw).clap.plugin_data = raw.cast() };
+        raw as *const clap_plugin
+    }
+
+    pub fn table(&self) -> Option<&Arc<ParamTable>> {
+        self.table.get()
+    }
+
+    /// Asks the host for an extension by ID.
+    unsafe fn host_extension<T>(&self, id: &CStr) -> SendPtr<T> {
+        let host = self.host.0;
+        let ptr = unsafe {
+            (*host)
+                .get_extension
+                .map_or(std::ptr::null(), |f| f(host, id.as_ptr()))
+        };
+        SendPtr(ptr.cast())
+    }
+
+    unsafe extern "C" fn init(plugin: *const clap_plugin) -> bool {
+        with::<P, _>(plugin, false, |this| {
+            let exts = HostExts {
+                params: unsafe { this.host_extension(CLAP_EXT_PARAMS) },
+            };
+            let _ = this.host_exts.set(exts);
+
+            let mut plugin = P::default();
+            let (table, params) = ParamTable::for_plugin(plugin.params());
+            let table = Arc::new(table);
+            let editor = plugin.editor();
+
+            let (host, host_params) = (this.host, exts.params);
+            let gui_host = Arc::new(QueuedHost::new(move || {
+                // Thread-safe in CLAP: lets the host call params.flush or process.
+                let hp = host_params.get();
+                if !hp.is_null() {
+                    unsafe {
+                        if let Some(flush) = (*hp).request_flush {
+                            flush(host.get());
+                        }
+                    }
+                }
+            }));
+
+            let _ = this.table.set(table.clone());
+            let _ = this.params.set(params);
+            let _ = this.gui_host.set(gui_host);
+            *this.editor.lock().unwrap_or_else(|e| e.into_inner()) = editor;
+            *this.shell.lock().unwrap_or_else(|e| e.into_inner()) = Some(Shell::new(plugin, table));
+            true
+        })
+    }
+
+    unsafe extern "C" fn destroy(plugin: *const clap_plugin) {
+        if plugin.is_null() {
+            return;
+        }
+        // SAFETY: created by Box::into_raw in `create`; the host calls destroy once.
+        let instance = unsafe { Box::from_raw(plugin as *mut Instance<P>) };
+        let _ = catch_unwind(AssertUnwindSafe(move || drop(instance)));
+    }
+
+    unsafe extern "C" fn activate(
+        plugin: *const clap_plugin,
+        sample_rate: f64,
+        _min: u32,
+        max: u32,
+    ) -> bool {
+        with::<P, _>(plugin, false, |this| {
+            let mut shell = this.shell.lock().unwrap_or_else(|e| e.into_inner());
+            shell
+                .as_mut()
+                .is_some_and(|s| s.prepare(sample_rate, max as usize, true))
+        })
+    }
+
+    unsafe extern "C" fn deactivate(_: *const clap_plugin) {}
+
+    unsafe extern "C" fn start_processing(_: *const clap_plugin) -> bool {
+        true
+    }
+
+    unsafe extern "C" fn stop_processing(_: *const clap_plugin) {}
+
+    unsafe extern "C" fn reset(plugin: *const clap_plugin) {
+        with::<P, _>(plugin, (), |this| {
+            if let Ok(mut shell) = this.shell.try_lock() {
+                if let Some(s) = shell.as_mut() {
+                    s.reset();
+                }
+            }
+        })
+    }
+
+    unsafe extern "C" fn on_main_thread(_: *const clap_plugin) {}
+
+    unsafe extern "C" fn get_extension(
+        plugin: *const clap_plugin,
+        id: *const c_char,
+    ) -> *const c_void {
+        if id.is_null() {
+            return std::ptr::null();
+        }
+        let id = unsafe { CStr::from_ptr(id) };
+        with::<P, _>(plugin, std::ptr::null(), |this| {
+            let info = P::INFO;
+            if id == CLAP_EXT_PARAMS {
+                (&this.ext_params as *const clap_plugin_params).cast()
+            } else if id == CLAP_EXT_STATE {
+                (&this.ext_state as *const clap_plugin_state).cast()
+            } else if id == CLAP_EXT_AUDIO_PORTS {
+                (&this.ext_audio_ports as *const clap_plugin_audio_ports).cast()
+            } else if id == CLAP_EXT_NOTE_PORTS && (info.wants_midi || info.produces_midi) {
+                (&this.ext_note_ports as *const clap_plugin_note_ports).cast()
+            } else if id == CLAP_EXT_LATENCY {
+                (&this.ext_latency as *const clap_plugin_latency).cast()
+            } else if id == CLAP_EXT_TAIL {
+                (&this.ext_tail as *const clap_plugin_tail).cast()
+            } else {
+                crate::instance::gui_extension(this, id)
+            }
+        })
+    }
+
+    unsafe extern "C" fn process(
+        plugin: *const clap_plugin,
+        process: *const clap_process,
+    ) -> clap_process_status {
+        if process.is_null() {
+            return CLAP_PROCESS_ERROR;
+        }
+        with::<P, _>(plugin, CLAP_PROCESS_ERROR, |this| {
+            let process = unsafe { &*process };
+            let Ok(mut guard) = this.shell.try_lock() else {
+                unsafe { silence_outputs(process) };
+                return CLAP_PROCESS_CONTINUE;
+            };
+            let Some(shell) = guard.as_mut() else {
+                return CLAP_PROCESS_ERROR;
+            };
+            let host_frames = process.frames_count as usize;
+            let frames = shell.begin(host_frames);
+
+            unsafe { read_inputs(process, shell, frames) };
+            unsafe { read_input_events(process.in_events, shell) };
+            let transport = unsafe {
+                transport(
+                    process.transport,
+                    shell.config().map_or(48_000.0, |c| c.sample_rate),
+                )
+            };
+            let status = shell.run(transport);
+            unsafe { write_outputs(process, shell, frames, host_frames) };
+            unsafe { write_output_events(process.out_events, shell, this.gui_host.get()) };
+
+            match status {
+                ProcessStatus::Sleep if P::INFO.kind == ichos_core::PluginKind::Effect => {
+                    CLAP_PROCESS_CONTINUE_IF_NOT_QUIET
+                }
+                ProcessStatus::Sleep => CLAP_PROCESS_SLEEP,
+                _ => CLAP_PROCESS_CONTINUE,
+            }
+        })
+    }
+
+    unsafe extern "C" fn latency(plugin: *const clap_plugin) -> u32 {
+        with::<P, _>(plugin, 0, |this| {
+            this.shell
+                .lock()
+                .ok()
+                .and_then(|s| s.as_ref().map(Shell::latency))
+                .unwrap_or(0)
+        })
+    }
+
+    unsafe extern "C" fn tail(plugin: *const clap_plugin) -> u32 {
+        with::<P, _>(plugin, 0, |this| {
+            match this
+                .shell
+                .lock()
+                .ok()
+                .and_then(|s| s.as_ref().map(Shell::tail))
+                .unwrap_or_default()
+            {
+                Tail::None => 0,
+                Tail::Samples(n) => n.min(i32::MAX as u32 - 1),
+                Tail::Infinite => u32::MAX,
+            }
+        })
+    }
+
+    fn input_ports() -> u32 {
+        (P::INFO.input_channels > 0) as u32 + (P::INFO.sidechain_channels > 0) as u32
+    }
+
+    unsafe extern "C" fn audio_ports_count(_: *const clap_plugin, is_input: bool) -> u32 {
+        if is_input {
+            Self::input_ports()
+        } else {
+            (P::INFO.output_channels > 0) as u32
+        }
+    }
+
+    unsafe extern "C" fn audio_ports_get(
+        _: *const clap_plugin,
+        index: u32,
+        is_input: bool,
+        info: *mut clap_audio_port_info,
+    ) -> bool {
+        if info.is_null() {
+            return false;
+        }
+        let i = P::INFO;
+        let (id, name, channels, main) = match (is_input, index) {
+            (true, 0) if i.input_channels > 0 => (0, "Input", i.input_channels, true),
+            (true, 0) | (true, 1)
+                if i.sidechain_channels > 0 && index == Self::input_ports() - 1 =>
+            {
+                (1, "Sidechain", i.sidechain_channels, false)
+            }
+            (false, 0) if i.output_channels > 0 => (0, "Output", i.output_channels, true),
+            _ => return false,
+        };
+        let info = unsafe { &mut *info };
+        info.id = id;
+        crate::util::write_cstr(&mut info.name, name);
+        info.flags = if main { CLAP_AUDIO_PORT_IS_MAIN } else { 0 };
+        info.channel_count = channels;
+        info.port_type = match channels {
+            1 => CLAP_PORT_MONO.as_ptr(),
+            2 => CLAP_PORT_STEREO.as_ptr(),
+            _ => std::ptr::null(),
+        };
+        info.in_place_pair = CLAP_INVALID_ID;
+        true
+    }
+
+    unsafe extern "C" fn note_ports_count(_: *const clap_plugin, is_input: bool) -> u32 {
+        if is_input {
+            P::INFO.wants_midi as u32
+        } else {
+            P::INFO.produces_midi as u32
+        }
+    }
+
+    unsafe extern "C" fn note_ports_get(
+        _: *const clap_plugin,
+        index: u32,
+        is_input: bool,
+        info: *mut clap_note_port_info,
+    ) -> bool {
+        let exists = index == 0
+            && if is_input {
+                P::INFO.wants_midi
+            } else {
+                P::INFO.produces_midi
+            };
+        if !exists || info.is_null() {
+            return false;
+        }
+        let info = unsafe { &mut *info };
+        info.id = 0;
+        info.supported_dialects = CLAP_NOTE_DIALECT_CLAP | CLAP_NOTE_DIALECT_MIDI;
+        info.preferred_dialect = CLAP_NOTE_DIALECT_CLAP;
+        crate::util::write_cstr(
+            &mut info.name,
+            if is_input { "Notes In" } else { "Notes Out" },
+        );
+        true
+    }
+}
+
+/// The GUI extension, if this build has one. Filled in by the gui module.
+pub(crate) fn gui_extension<P: Plugin>(_this: &Instance<P>, _id: &CStr) -> *const c_void {
+    std::ptr::null()
+}
+
+/// Copies host input (main and sidechain) into the shell.
+///
+/// # Safety
+/// `process` must be a valid CLAP process struct for this call.
+unsafe fn read_inputs<P: Plugin>(process: &clap_process, shell: &mut Shell<P>, frames: usize) {
+    if process.audio_inputs.is_null() {
+        return;
+    }
+    let inputs = unsafe {
+        std::slice::from_raw_parts(process.audio_inputs, process.audio_inputs_count as usize)
+    };
+    let mut port = 0;
+    if P::INFO.input_channels > 0 {
+        if let Some(buffer) = inputs.get(port) {
+            for c in 0..buffer.channel_count as usize {
+                if let (Some(src), Some(dst)) =
+                    (unsafe { channel(buffer, c, frames) }, shell.input_mut(c))
+                {
+                    dst.copy_from_slice(src);
+                }
+            }
+        }
+        port += 1;
+    }
+    if P::INFO.sidechain_channels > 0 {
+        if let Some(buffer) = inputs.get(port) {
+            for c in 0..buffer.channel_count as usize {
+                if let (Some(src), Some(dst)) = (
+                    unsafe { channel(buffer, c, frames) },
+                    shell.sidechain_mut(c),
+                ) {
+                    dst.copy_from_slice(src);
+                }
+            }
+        }
+    }
+}
+
+/// A read-only view of one host channel. The view is dropped before outputs
+/// are written, so in-place buffers are never borrowed twice.
+unsafe fn channel(buffer: &clap_audio_buffer, index: usize, frames: usize) -> Option<&[f32]> {
+    if buffer.data32.is_null() || index >= buffer.channel_count as usize {
+        return None;
+    }
+    let ptr = unsafe { *buffer.data32.add(index) };
+    (!ptr.is_null()).then(|| unsafe { std::slice::from_raw_parts(ptr, frames) })
+}
+
+unsafe fn write_outputs<P: Plugin>(
+    process: &clap_process,
+    shell: &Shell<P>,
+    frames: usize,
+    host_frames: usize,
+) {
+    if process.audio_outputs.is_null() {
+        return;
+    }
+    let outputs = unsafe {
+        std::slice::from_raw_parts_mut(process.audio_outputs, process.audio_outputs_count as usize)
+    };
+    if let Some(buffer) = outputs.first_mut() {
+        buffer.constant_mask = 0;
+        if buffer.data32.is_null() {
+            return;
+        }
+        for c in 0..buffer.channel_count as usize {
+            let ptr = unsafe { *buffer.data32.add(c) };
+            if ptr.is_null() {
+                continue;
+            }
+            let dst = unsafe { std::slice::from_raw_parts_mut(ptr, host_frames) };
+            let src = shell.output(c);
+            let n = src.len().min(frames);
+            dst[..n].copy_from_slice(&src[..n]);
+            dst[n..].fill(0.0);
+        }
+    }
+    // Any extra output ports we didn't declare: silence.
+    for buffer in outputs.iter_mut().skip(1) {
+        unsafe { silence_buffer(buffer, host_frames) };
+    }
+}
+
+unsafe fn silence_buffer(buffer: &mut clap_audio_buffer, frames: usize) {
+    buffer.constant_mask = u64::MAX;
+    if buffer.data32.is_null() {
+        return;
+    }
+    for c in 0..buffer.channel_count as usize {
+        let ptr = unsafe { *buffer.data32.add(c) };
+        if !ptr.is_null() {
+            unsafe { std::slice::from_raw_parts_mut(ptr, frames) }.fill(0.0);
+        }
+    }
+}
+
+unsafe fn silence_outputs(process: &clap_process) {
+    if process.audio_outputs.is_null() {
+        return;
+    }
+    let outputs = unsafe {
+        std::slice::from_raw_parts_mut(process.audio_outputs, process.audio_outputs_count as usize)
+    };
+    for buffer in outputs {
+        unsafe { silence_buffer(buffer, process.frames_count as usize) };
+    }
+}
+
+unsafe fn transport(t: *const clap_event_transport, sample_rate: f64) -> Transport {
+    if t.is_null() {
+        return Transport::default();
+    }
+    let t = unsafe { &*t };
+    let has = |flag| t.flags & flag != 0;
+    Transport {
+        playing: has(CLAP_TRANSPORT_IS_PLAYING),
+        recording: has(CLAP_TRANSPORT_IS_RECORDING),
+        tempo: has(CLAP_TRANSPORT_HAS_TEMPO).then_some(t.tempo),
+        time_signature: has(CLAP_TRANSPORT_HAS_TIME_SIGNATURE)
+            .then_some((t.tsig_num, t.tsig_denom)),
+        position_samples: has(CLAP_TRANSPORT_HAS_SECONDS_TIMELINE).then(|| {
+            (t.song_pos_seconds as f64 / CLAP_SECTIME_FACTOR as f64 * sample_rate).round() as i64
+        }),
+        position_beats: has(CLAP_TRANSPORT_HAS_BEATS_TIMELINE)
+            .then(|| t.song_pos_beats as f64 / CLAP_BEATTIME_FACTOR as f64),
+    }
+}

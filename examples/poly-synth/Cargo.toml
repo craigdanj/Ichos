@@ -7,8 +7,11 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
+[lib]
+crate-type = ["cdylib", "rlib"]
+
 [dependencies]
-ichos.workspace = true
+ichos = { workspace = true, features = ["clap"] }
 
 [lints]
 workspace = true

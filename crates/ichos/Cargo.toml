@@ -16,6 +16,8 @@ default = ["standalone", "egui"]
 standalone = ["dep:ichos-standalone"]
 ## egui editors and parameter widgets.
 egui = ["dep:ichos-egui"]
+## Export plugins as CLAP.
+clap = ["dep:ichos-clap"]
 
 [dependencies]
 ichos-core.workspace = true
@@ -23,6 +25,7 @@ ichos-params.workspace = true
 ichos-dsp.workspace = true
 ichos-standalone = { workspace = true, optional = true }
 ichos-egui = { workspace = true, optional = true }
+ichos-clap = { workspace = true, optional = true }
 
 [lints]
 workspace = true

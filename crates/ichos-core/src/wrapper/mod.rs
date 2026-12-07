@@ -1,0 +1,26 @@
+//! Building blocks for plugin-format wrappers (CLAP, VST3, LV2).
+//!
+//! Plugin authors don't need this module.
+
+mod denormals;
+mod shell;
+mod table;
+
+pub use denormals::DenormalGuard;
+pub use shell::Shell;
+pub use table::{ParamTable, WrapperParams};
+
+/// How a parameter's normalized value is presented to hosts that want
+/// discrete steps as whole numbers (CLAP, VST3 step counts).
+pub fn stepped_value(normalized: f32, steps: u32) -> f64 {
+    (normalized.clamp(0.0, 1.0) as f64 * steps as f64).round()
+}
+
+/// Inverse of [`stepped_value`].
+pub fn from_stepped(value: f64, steps: u32) -> f32 {
+    if steps == 0 {
+        value.clamp(0.0, 1.0) as f32
+    } else {
+        (value.round() / steps as f64).clamp(0.0, 1.0) as f32
+    }
+}
