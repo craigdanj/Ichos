@@ -122,6 +122,96 @@ impl EventKind {
     }
 }
 
+impl EventKind {
+    /// Encodes as a MIDI 1.0 message: the bytes and how many of them are used.
+    /// Note IDs are lost.
+    pub fn to_midi(&self) -> ([u8; 3], usize) {
+        let byte = |v: f32| (v.clamp(0.0, 1.0) * 127.0).round() as u8;
+        let ch = |c: u8| c & 0x0F;
+        match *self {
+            Self::NoteOn {
+                channel,
+                key,
+                velocity,
+                ..
+            } => ([0x90 | ch(channel), key & 0x7F, byte(velocity).max(1)], 3),
+            Self::NoteOff {
+                channel,
+                key,
+                velocity,
+                ..
+            } => ([0x80 | ch(channel), key & 0x7F, byte(velocity)], 3),
+            Self::PolyPressure {
+                channel,
+                key,
+                pressure,
+            } => ([0xA0 | ch(channel), key & 0x7F, byte(pressure)], 3),
+            Self::ControlChange { channel, cc, value } => {
+                ([0xB0 | ch(channel), cc & 0x7F, byte(value)], 3)
+            }
+            Self::ProgramChange { channel, program } => {
+                ([0xC0 | ch(channel), program & 0x7F, 0], 2)
+            }
+            Self::ChannelPressure { channel, pressure } => {
+                ([0xD0 | ch(channel), byte(pressure), 0], 2)
+            }
+            Self::PitchBend { channel, value } => {
+                let raw = ((value.clamp(-1.0, 1.0) * 8192.0) as i32 + 8192).clamp(0, 16383) as u16;
+                (
+                    [0xE0 | ch(channel), (raw & 0x7F) as u8, (raw >> 7) as u8],
+                    3,
+                )
+            }
+        }
+    }
+}
+
+/// A fixed-capacity list of events a plugin sends to the host during
+/// [`crate::Plugin::process`]. Pushing never allocates: once full, events are
+/// dropped and counted.
+#[derive(Debug, Clone)]
+pub struct EventOutput {
+    events: Vec<Event>,
+    dropped: u32,
+}
+
+impl EventOutput {
+    /// Allocates room for `capacity` events. Call off the audio thread.
+    pub fn with_capacity(capacity: usize) -> Self {
+        Self {
+            events: Vec::with_capacity(capacity),
+            dropped: 0,
+        }
+    }
+
+    /// Adds an event. Returns `false` (and counts a drop) when full.
+    #[inline]
+    pub fn push(&mut self, event: Event) -> bool {
+        if self.events.len() < self.events.capacity() {
+            self.events.push(event);
+            true
+        } else {
+            self.dropped = self.dropped.saturating_add(1);
+            false
+        }
+    }
+
+    pub fn events(&self) -> &[Event] {
+        &self.events
+    }
+
+    /// Events dropped since the last [`EventOutput::clear`].
+    pub fn dropped(&self) -> u32 {
+        self.dropped
+    }
+
+    /// Empties the list, keeping its capacity. Wrappers call this each block.
+    pub fn clear(&mut self) {
+        self.events.clear();
+        self.dropped = 0;
+    }
+}
+
 /// Sends events from a non-audio thread (GUI, MIDI input) to the audio thread.
 ///
 /// Wraps a lock-free single-producer, single-consumer ring buffer.
@@ -190,6 +280,39 @@ mod tests {
         assert_eq!(EventKind::from_midi(&[0x90, 60]), None);
         assert_eq!(EventKind::from_midi(&[0x90, 200, 1]), None);
         assert_eq!(EventKind::from_midi(&[]), None);
+    }
+
+    #[test]
+    fn midi_round_trips() {
+        for bytes in [
+            [0x93u8, 64, 100],
+            [0x82, 10, 3],
+            [0xB0, 7, 127],
+            [0xE5, 0x12, 0x34],
+            [0xA1, 60, 5],
+        ] {
+            let kind = EventKind::from_midi(&bytes).unwrap();
+            assert_eq!(kind.to_midi(), (bytes, 3), "{kind:?}");
+        }
+        let kind = EventKind::from_midi(&[0xC4, 9]).unwrap();
+        assert_eq!(kind.to_midi(), ([0xC4, 9, 0], 2));
+    }
+
+    #[test]
+    fn output_never_grows() {
+        let mut out = EventOutput::with_capacity(2);
+        let e = Event::new(
+            0,
+            EventKind::ProgramChange {
+                channel: 0,
+                program: 1,
+            },
+        );
+        assert!(out.push(e) && out.push(e));
+        assert!(!out.push(e));
+        assert_eq!((out.events().len(), out.dropped()), (2, 1));
+        out.clear();
+        assert_eq!((out.events().len(), out.dropped()), (0, 0));
     }
 
     #[test]

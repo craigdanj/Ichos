@@ -19,7 +19,9 @@ mod transport;
 
 pub use buffer::{Buffer, MAX_CHANNELS, OwnedBuffer};
 pub use editor::{Editor, EditorError};
-pub use event::{Event, EventKind, EventReceiver, EventSender, event_queue};
-pub use offline::render;
-pub use plugin::{Plugin, PluginInfo, PluginKind, ProcessConfig, ProcessContext, ProcessStatus};
+pub use event::{Event, EventKind, EventOutput, EventReceiver, EventSender, event_queue};
+pub use offline::{OfflineRender, Rendered, render, render_offline};
+pub use plugin::{
+    BYPASS_ID, Plugin, PluginInfo, PluginKind, ProcessConfig, ProcessContext, ProcessStatus, Tail,
+};
 pub use transport::Transport;
