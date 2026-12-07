@@ -15,6 +15,7 @@
 //! # }
 //! ```
 
+mod embed;
 mod keyboard;
 mod widgets;
 
@@ -23,7 +24,7 @@ pub use ichos_core::GuiHost;
 pub use keyboard::Keyboard;
 pub use widgets::{generic_ui, param_choice, param_slider, param_toggle};
 
-use ichos_core::{DirectHost, Editor, EditorError};
+use ichos_core::{DirectHost, Editor, EditorError, EditorWindow, ParentWindow};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -48,6 +49,7 @@ impl<S> Inner<S> {
 /// An [`Editor`] that draws with egui.
 pub struct EguiEditor<S> {
     size: (u32, u32),
+    resizable: bool,
     inner: Arc<Mutex<Inner<S>>>,
 }
 
@@ -66,13 +68,34 @@ pub fn create_editor<S: Send + 'static>(
     state: S,
     ui: impl FnMut(&mut egui::Ui, &mut S) + Send + 'static,
 ) -> Box<dyn Editor> {
-    Box::new(EguiEditor {
-        size,
-        inner: Arc::new(Mutex::new(Inner {
-            state,
-            ui: Box::new(ui),
-        })),
-    })
+    Box::new(EguiEditor::new(size, false, state, ui))
+}
+
+/// Like [`create_editor`], but the user (or host) may resize the window.
+pub fn create_resizable_editor<S: Send + 'static>(
+    size: (u32, u32),
+    state: S,
+    ui: impl FnMut(&mut egui::Ui, &mut S) + Send + 'static,
+) -> Box<dyn Editor> {
+    Box::new(EguiEditor::new(size, true, state, ui))
+}
+
+impl<S> EguiEditor<S> {
+    fn new(
+        size: (u32, u32),
+        resizable: bool,
+        state: S,
+        ui: impl FnMut(&mut egui::Ui, &mut S) + Send + 'static,
+    ) -> Self {
+        Self {
+            size,
+            resizable,
+            inner: Arc::new(Mutex::new(Inner {
+                state,
+                ui: Box::new(ui),
+            })),
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -113,5 +136,25 @@ impl<S: Send + 'static> Editor for EguiEditor<S> {
             root.ctx().request_repaint_after(Duration::from_millis(33));
         })
         .map_err(|e| EditorError(e.to_string()))
+    }
+
+    fn attach(
+        &mut self,
+        parent: ParentWindow,
+        host: Arc<dyn GuiHost>,
+        scale: f64,
+    ) -> Result<Box<dyn EditorWindow>, EditorError> {
+        embed::attach(
+            self.inner.clone(),
+            self.size,
+            self.resizable,
+            parent,
+            host,
+            scale,
+        )
+    }
+
+    fn resizable(&self) -> bool {
+        self.resizable
     }
 }

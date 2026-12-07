@@ -12,6 +12,46 @@ pub trait Editor: Send {
     /// Opens the editor as a top-level window and blocks until it closes.
     /// Used by standalone apps. Must be called on the main thread.
     fn run_window(&mut self, title: &str, host: Arc<dyn GuiHost>) -> Result<(), EditorError>;
+
+    /// Opens the editor inside a host-provided window (a plugin editor).
+    /// `scale` is the host's suggested content scale (1.0 = 100%). The
+    /// returned handle closes the editor when dropped. Main thread only.
+    fn attach(
+        &mut self,
+        parent: ParentWindow,
+        host: Arc<dyn GuiHost>,
+        scale: f64,
+    ) -> Result<Box<dyn EditorWindow>, EditorError> {
+        let _ = (parent, host, scale);
+        Err(EditorError("this editor can't be embedded".into()))
+    }
+
+    /// Whether the user may resize the editor.
+    fn resizable(&self) -> bool {
+        false
+    }
+}
+
+/// A native window handle supplied by a plugin host.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ParentWindow {
+    /// An X11 window ID (Linux).
+    X11(u64),
+    /// An `NSView*` (macOS).
+    AppKit(*mut std::ffi::c_void),
+    /// An `HWND` (Windows).
+    Win32(*mut std::ffi::c_void),
+}
+
+/// An open, embedded editor. Dropping it closes the editor.
+pub trait EditorWindow {
+    /// Current size in logical pixels.
+    fn size(&self) -> (u32, u32);
+    /// Asks the editor to take a new size. Returns `false` if refused.
+    fn set_size(&mut self, width: u32, height: u32) -> bool {
+        let _ = (width, height);
+        false
+    }
 }
 
 /// Why an editor couldn't be opened.

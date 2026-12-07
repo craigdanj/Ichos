@@ -38,7 +38,7 @@ pub(crate) struct Instance<P: Plugin> {
     pub shell: Mutex<Option<Shell<P>>>,
     pub editor: Mutex<Option<Box<dyn Editor>>>,
     pub gui_host: OnceLock<Arc<QueuedHost>>,
-    pub gui: crate::instance::GuiSlot,
+    pub gui: Mutex<crate::gui::GuiState>,
     // Extension vtables live here because generic statics aren't possible.
     pub ext_params: clap_plugin_params,
     pub ext_state: clap_plugin_state,
@@ -46,11 +46,8 @@ pub(crate) struct Instance<P: Plugin> {
     pub ext_note_ports: clap_plugin_note_ports,
     pub ext_latency: clap_plugin_latency,
     pub ext_tail: clap_plugin_tail,
+    pub ext_gui: clap_sys::ext::gui::clap_plugin_gui,
 }
-
-/// Placeholder for GUI state; the GUI extension fills this in.
-#[derive(Default)]
-pub(crate) struct GuiSlot;
 
 /// Runs `f` with the instance behind `plugin`, or returns `default` if the
 /// pointer is null or `f` panics. Panics must never cross into the host.
@@ -95,7 +92,7 @@ impl<P: Plugin> Instance<P> {
             shell: Mutex::new(None),
             editor: Mutex::new(None),
             gui_host: OnceLock::new(),
-            gui: GuiSlot,
+            gui: Mutex::new(crate::gui::GuiState::default()),
             ext_params: params::vtable::<P>(),
             ext_state: clap_plugin_state {
                 save: Some(state::save::<P>),
@@ -115,6 +112,7 @@ impl<P: Plugin> Instance<P> {
             ext_tail: clap_plugin_tail {
                 get: Some(Self::tail),
             },
+            ext_gui: crate::gui::vtable::<P>(),
         });
         let raw = Box::into_raw(instance);
         // SAFETY: just allocated.
@@ -390,9 +388,14 @@ impl<P: Plugin> Instance<P> {
     }
 }
 
-/// The GUI extension, if this build has one. Filled in by the gui module.
-pub(crate) fn gui_extension<P: Plugin>(_this: &Instance<P>, _id: &CStr) -> *const c_void {
-    std::ptr::null()
+/// The GUI extension, offered only when the plugin has an editor.
+pub(crate) fn gui_extension<P: Plugin>(this: &Instance<P>, id: &CStr) -> *const c_void {
+    let has_editor = this.editor.lock().is_ok_and(|e| e.is_some());
+    if id == clap_sys::ext::gui::CLAP_EXT_GUI && has_editor {
+        (&this.ext_gui as *const clap_sys::ext::gui::clap_plugin_gui).cast()
+    } else {
+        std::ptr::null()
+    }
 }
 
 /// Copies host input (main and sidechain) into the shell.
