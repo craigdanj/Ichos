@@ -20,6 +20,8 @@ egui = ["dep:ichos-egui"]
 io = ["dep:ichos-io"]
 ## Export plugins as CLAP.
 clap = ["dep:ichos-clap"]
+## Export plugins as VST3.
+vst3 = ["dep:ichos-vst3"]
 
 [dependencies]
 ichos-core.workspace = true
@@ -29,6 +31,7 @@ ichos-standalone = { workspace = true, optional = true }
 ichos-egui = { workspace = true, optional = true }
 ichos-clap = { workspace = true, optional = true }
 ichos-io = { workspace = true, optional = true }
+ichos-vst3 = { workspace = true, optional = true }
 
 [lints]
 workspace = true

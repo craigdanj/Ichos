@@ -367,3 +367,4 @@ impl Plugin for PolySynth {
 }
 
 ichos::clap::export_clap!(PolySynth);
+ichos::vst3::export_vst3!(PolySynth);

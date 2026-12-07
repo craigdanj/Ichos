@@ -14,6 +14,7 @@
 //! | [`gui`] | egui editors and widgets (feature `egui`) |
 //! | [`standalone`] | Desktop app runner (feature `standalone`) |
 //! | [`clap`] | CLAP plugin export (feature `clap`) |
+//! | [`vst3`] | VST3 plugin export (feature `vst3`) |
 //! | [`io`] | Audio files, resampling, recording, playback (feature `io`) |
 
 pub use ichos_core::*;
@@ -31,6 +32,9 @@ pub use ichos_clap as clap;
 
 #[cfg(feature = "io")]
 pub use ichos_io as io;
+
+#[cfg(feature = "vst3")]
+pub use ichos_vst3 as vst3;
 
 /// Everything a typical plugin needs: `use ichos::prelude::*;`
 pub mod prelude {
