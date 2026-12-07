@@ -18,7 +18,7 @@ mod plugin;
 mod transport;
 
 pub use buffer::{Buffer, MAX_CHANNELS, OwnedBuffer};
-pub use editor::{Editor, EditorError};
+pub use editor::{DirectHost, Editor, EditorError, GuiHost, ParamEdit, QueuedHost};
 pub use event::{Event, EventKind, EventOutput, EventReceiver, EventSender, event_queue};
 pub use offline::{OfflineRender, Rendered, render, render_offline};
 pub use plugin::{

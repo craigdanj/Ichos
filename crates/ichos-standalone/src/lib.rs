@@ -135,8 +135,8 @@ pub fn run_with<P: Plugin>(mut plugin: P, options: Options) -> Result<(), Standa
     );
 
     let result = match editor {
-        Some(editor) => editor
-            .run_window(P::INFO.name)
+        Some(mut editor) => editor
+            .run_window(P::INFO.name, Arc::new(ichos_core::DirectHost))
             .map_err(|e| fail(e.to_string())),
         None => {
             println!("No editor. Press Enter to quit.");
