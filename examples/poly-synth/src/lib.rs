@@ -46,7 +46,7 @@ impl From<Wave> for Waveform {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Params)]
 pub struct SynthParams {
     pub wave: EnumParam<Wave>,
     pub cutoff: FloatParam,
@@ -109,21 +109,6 @@ impl Default for SynthParams {
             )
             .with_unit(" dB"),
         }
-    }
-}
-
-impl Params for SynthParams {
-    fn list(&self) -> Vec<&dyn Param> {
-        vec![
-            &self.wave,
-            &self.cutoff,
-            &self.resonance,
-            &self.attack,
-            &self.decay,
-            &self.sustain,
-            &self.release,
-            &self.gain,
-        ]
     }
 }
 

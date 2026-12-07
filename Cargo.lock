@@ -1600,6 +1600,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ichos-derive"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "ichos-dsp"
 version = "0.1.0"
 
@@ -1616,6 +1625,9 @@ dependencies = [
 [[package]]
 name = "ichos-params"
 version = "0.1.0"
+dependencies = [
+ "ichos-derive",
+]
 
 [[package]]
 name = "ichos-standalone"

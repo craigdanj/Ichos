@@ -33,6 +33,9 @@ mod float;
 mod int;
 mod state;
 
+/// `#[derive(Params)]`: see [`ichos_derive::Params`].
+pub use ichos_derive::Params;
+
 pub use atomic::AtomicF32;
 pub use float::{FloatParam, FloatRange};
 pub use int::{BoolParam, EnumParam, IntParam, ParamEnum};

@@ -13,6 +13,7 @@ authors = ["CJ"]
 ichos = { path = "crates/ichos", version = "0.1.0" }
 ichos-core = { path = "crates/ichos-core", version = "0.1.0" }
 ichos-params = { path = "crates/ichos-params", version = "0.1.0" }
+ichos-derive = { path = "crates/ichos-derive", version = "0.1.0" }
 ichos-dsp = { path = "crates/ichos-dsp", version = "0.1.0" }
 ichos-egui = { path = "crates/ichos-egui", version = "0.1.0" }
 ichos-standalone = { path = "crates/ichos-standalone", version = "0.1.0" }

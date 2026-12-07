@@ -33,14 +33,9 @@ cargo run --release -p poly-synth -- --output "MacBook Pro Speakers" --buffer 12
 ```rust
 use ichos::prelude::*;
 
+#[derive(Params)]
 struct GainParams {
     gain: FloatParam,
-}
-
-impl Params for GainParams {
-    fn list(&self) -> Vec<&dyn Param> {
-        vec![&self.gain]
-    }
 }
 
 struct Gain {
