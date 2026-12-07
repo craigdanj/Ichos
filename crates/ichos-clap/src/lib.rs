@@ -23,6 +23,7 @@
 #![allow(unsafe_code)] // This crate is the C ABI boundary; every entry point is guarded.
 
 mod events;
+mod gui;
 mod instance;
 mod params;
 mod state;

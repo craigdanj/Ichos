@@ -1,0 +1,25 @@
+[package]
+name = "ichos-egui-baseview"
+description = "egui 0.38 backend for baseview plugin windows (fork of egui-baseview 0.9, OpenGL only)"
+version.workspace = true
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+rust-version.workspace = true
+
+[dependencies]
+baseview = { version = "0.4.2", features = ["opengl"] }
+copypasta = { version = "0.10", default-features = false, features = ["x11"] }
+egui = { workspace = true, features = ["bytemuck"] }
+egui_glow = { version = "0.38", features = ["x11"] }
+keyboard-types = { version = "0.8.3", default-features = false }
+open = "5.4.1"
+raw-window-handle = "0.6"
+thiserror = "2"
+log = "0.4"
+
+[features]
+default = ["log"]
+log = []
+tracing = []
+## Works around keyboard input sometimes not reaching the editor (upstream issue #20).
+keyboard_focus_workaround = []
