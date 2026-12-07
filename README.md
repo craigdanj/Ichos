@@ -26,7 +26,12 @@ keys, or `A`–`L` on your computer keyboard (`Z` and `X` change octave).
 ```sh
 cargo run --release -p poly-synth -- --list-devices
 cargo run --release -p poly-synth -- --output "MacBook Pro Speakers" --buffer 128
+cargo run --release -p poly-synth -- --record take1.wav --record-format 24
 ```
+
+In a standalone app, the device's input channels feed the plugin's main input
+first and its sidechain after that. `--record-input` captures every input
+channel before the plugin.
 
 ## A minimal plugin
 
