@@ -11,11 +11,13 @@ rust-version.workspace = true
 authors.workspace = true
 
 [features]
-default = ["standalone", "egui"]
+default = ["standalone", "egui", "io"]
 ## Run plugins as desktop apps with audio and MIDI devices.
 standalone = ["dep:ichos-standalone"]
 ## egui editors and parameter widgets.
 egui = ["dep:ichos-egui"]
+## Audio files, resampling, disk recording, file playback.
+io = ["dep:ichos-io"]
 ## Export plugins as CLAP.
 clap = ["dep:ichos-clap"]
 
@@ -26,6 +28,7 @@ ichos-dsp.workspace = true
 ichos-standalone = { workspace = true, optional = true }
 ichos-egui = { workspace = true, optional = true }
 ichos-clap = { workspace = true, optional = true }
+ichos-io = { workspace = true, optional = true }
 
 [lints]
 workspace = true

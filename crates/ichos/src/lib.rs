@@ -14,6 +14,7 @@
 //! | [`gui`] | egui editors and widgets (feature `egui`) |
 //! | [`standalone`] | Desktop app runner (feature `standalone`) |
 //! | [`clap`] | CLAP plugin export (feature `clap`) |
+//! | [`io`] | Audio files, resampling, recording, playback (feature `io`) |
 
 pub use ichos_core::*;
 pub use ichos_dsp as dsp;
@@ -27,6 +28,9 @@ pub use ichos_standalone as standalone;
 
 #[cfg(feature = "clap")]
 pub use ichos_clap as clap;
+
+#[cfg(feature = "io")]
+pub use ichos_io as io;
 
 /// Everything a typical plugin needs: `use ichos::prelude::*;`
 pub mod prelude {
