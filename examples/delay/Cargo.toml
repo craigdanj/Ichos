@@ -1,0 +1,22 @@
+[package]
+name = "delay"
+description = "Ichos example: a stereo ping-pong delay effect"
+publish = false
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+ichos = { workspace = true, features = ["clap", "vst3", "lv2"] }
+
+[package.metadata.ichos]
+name = "Ichos Delay"
+id = "dev.ichos.delay"
+vendor = "Ichos"
+au-type = "aufx"
+au-subtype = "Dely"
+au-manufacturer = "Ichs"

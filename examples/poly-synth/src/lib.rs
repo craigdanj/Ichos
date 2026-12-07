@@ -151,6 +151,9 @@ pub struct PolySynth {
     /// may close and reopen the editor; only the GUI thread ever locks it.
     keyboard_tx: Arc<Mutex<EventSender>>,
     keyboard_rx: EventReceiver,
+    /// Set by `reset`: start the next block at the parameter values rather
+    /// than gliding (hosts often set parameters just before playback).
+    snap: bool,
 }
 
 impl Default for PolySynth {
@@ -166,6 +169,7 @@ impl Default for PolySynth {
             cutoff: Smoother::new(10.0),
             keyboard_tx: Arc::new(Mutex::new(tx)),
             keyboard_rx: rx,
+            snap: true,
         }
     }
 }
@@ -240,6 +244,10 @@ impl PolySynth {
             v.env.set(settings);
             v.osc.waveform = wave;
         }
+        if std::mem::take(&mut self.snap) {
+            self.gain.reset(db_to_gain(p.gain.value()));
+            self.cutoff.reset(p.cutoff.value());
+        }
         self.gain.set_target(db_to_gain(p.gain.value()));
         self.cutoff.set_target(p.cutoff.value());
     }
@@ -274,8 +282,7 @@ impl Plugin for PolySynth {
             v.env.reset();
             v.filter.reset();
         }
-        self.gain.reset(db_to_gain(self.params.gain.value()));
-        self.cutoff.reset(self.params.cutoff.value());
+        self.snap = true;
         self.pitch_bend = 0.0;
     }
 
