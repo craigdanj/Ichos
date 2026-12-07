@@ -1,8 +1,18 @@
+use crate::gui_host;
 use egui::{Response, Ui};
 use ichos_params::{BoolParam, EnumParam, Param, ParamEnum, Params};
 
+/// Sends a complete one-shot edit (click, typed value, menu choice).
+fn edit_once(ui: &Ui, param: &dyn Param, normalized: f32) {
+    let host = gui_host(ui.ctx());
+    host.begin_edit(param);
+    host.set_param(param, normalized);
+    host.end_edit(param);
+}
+
 /// A labelled slider for any parameter. Shows the formatted value with its
 /// unit, accepts typed values, and resets to the default on double-click.
+/// Drags are reported to the host as one automation gesture.
 pub fn param_slider(ui: &mut Ui, param: &dyn Param) -> Response {
     let mut normalized = param.normalized();
     let mut slider = egui::Slider::new(&mut normalized, 0.0..=1.0)
@@ -13,10 +23,19 @@ pub fn param_slider(ui: &mut Ui, param: &dyn Param) -> Response {
         slider = slider.step_by(1.0 / steps as f64);
     }
     let response = ui.add(slider);
+    let host = gui_host(ui.ctx());
     if response.double_clicked() {
-        param.reset();
+        edit_once(ui, param, param.default_normalized());
+    } else if response.drag_started() {
+        host.begin_edit(param);
+        host.set_param(param, normalized);
+    } else if response.dragged() && response.changed() {
+        host.set_param(param, normalized);
+    } else if response.drag_stopped() {
+        host.set_param(param, normalized);
+        host.end_edit(param);
     } else if response.changed() {
-        param.set_normalized(normalized);
+        edit_once(ui, param, normalized);
     }
     response
 }
@@ -26,7 +45,7 @@ pub fn param_toggle(ui: &mut Ui, param: &BoolParam) -> Response {
     let mut on = param.value();
     let response = ui.checkbox(&mut on, param.name());
     if response.changed() {
-        param.set(on);
+        edit_once(ui, param, if on { 1.0 } else { 0.0 });
     }
     response
 }
@@ -42,7 +61,8 @@ pub fn param_choice<E: ParamEnum + PartialEq>(ui: &mut Ui, param: &EnumParam<E>)
             }
         });
     if current != param.value() {
-        param.set(current);
+        let steps = (E::NAMES.len() - 1).max(1) as f32;
+        edit_once(ui, param, current.index() as f32 / steps);
     }
     inner.response
 }

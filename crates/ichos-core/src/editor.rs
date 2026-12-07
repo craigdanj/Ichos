@@ -1,15 +1,17 @@
+use ichos_params::Param;
+use std::sync::{Arc, Mutex};
+
 /// A plugin's GUI, independent of the GUI library that draws it.
 ///
-/// Each GUI adapter (`ichos-egui` today) implements this. A standalone app
-/// opens the editor as its main window; plugin wrappers will embed it in the
-/// host's window (Phase 3 adds an `attach` method for that).
+/// Each GUI adapter (`ichos-egui` today) implements this. The plugin creates
+/// it once; wrappers then open and close it as often as the host asks.
 pub trait Editor: Send {
     /// Initial window size in logical pixels.
     fn size(&self) -> (u32, u32);
 
     /// Opens the editor as a top-level window and blocks until it closes.
-    /// Must be called on the main thread.
-    fn run_window(self: Box<Self>, title: &str) -> Result<(), EditorError>;
+    /// Used by standalone apps. Must be called on the main thread.
+    fn run_window(&mut self, title: &str, host: Arc<dyn GuiHost>) -> Result<(), EditorError>;
 }
 
 /// Why an editor couldn't be opened.
@@ -23,3 +25,140 @@ impl std::fmt::Display for EditorError {
 }
 
 impl std::error::Error for EditorError {}
+
+/// How an editor changes parameters, so the host can record automation.
+///
+/// Wrap every user edit in `begin_edit` … `set_param` … `end_edit`: one
+/// gesture per drag, or all three at once for a click or typed value. The
+/// `ichos-egui` widgets already do this.
+pub trait GuiHost: Send + Sync {
+    fn begin_edit(&self, param: &dyn Param);
+    /// Sets the value (in `0.0..=1.0`) and tells the host.
+    fn set_param(&self, param: &dyn Param, normalized: f32);
+    fn end_edit(&self, param: &dyn Param);
+
+    /// Asks the host to resize the editor window. Returns `false` if refused.
+    fn request_resize(&self, width: u32, height: u32) -> bool {
+        let _ = (width, height);
+        false
+    }
+}
+
+/// A [`GuiHost`] with no host behind it: edits just set the parameter.
+/// Used by standalone apps.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct DirectHost;
+
+impl GuiHost for DirectHost {
+    fn begin_edit(&self, _: &dyn Param) {}
+    fn set_param(&self, param: &dyn Param, normalized: f32) {
+        param.set_normalized(normalized);
+    }
+    fn end_edit(&self, _: &dyn Param) {}
+}
+
+/// One step of a GUI edit, identified by the parameter's hash.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ParamEdit {
+    Begin(u32),
+    Set(u32, f32),
+    End(u32),
+}
+
+/// A [`GuiHost`] for plugin wrappers. Edits set the parameter immediately and
+/// are queued so the wrapper can report them to the DAW, from the audio thread
+/// (non-blocking) or the main thread.
+pub struct QueuedHost {
+    queue: Mutex<Vec<ParamEdit>>,
+    notify: Box<dyn Fn() + Send + Sync>,
+}
+
+impl std::fmt::Debug for QueuedHost {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("QueuedHost").finish_non_exhaustive()
+    }
+}
+
+impl QueuedHost {
+    /// `notify` is called after each queued edit, for example to ask the host
+    /// for a parameter flush.
+    pub fn new(notify: impl Fn() + Send + Sync + 'static) -> Self {
+        Self {
+            queue: Mutex::new(Vec::with_capacity(1024)),
+            notify: Box::new(notify),
+        }
+    }
+
+    fn push(&self, edit: ParamEdit) {
+        if let Ok(mut q) = self.queue.lock() {
+            q.push(edit);
+        }
+        (self.notify)();
+    }
+
+    /// Hands every queued edit to `f`, in order. Never blocks: if another
+    /// thread holds the queue, nothing is drained this time. Real-time safe.
+    pub fn drain(&self, mut f: impl FnMut(ParamEdit)) {
+        if let Ok(mut q) = self.queue.try_lock() {
+            q.drain(..).for_each(&mut f);
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.queue.lock().map_or(true, |q| q.is_empty())
+    }
+}
+
+impl GuiHost for QueuedHost {
+    fn begin_edit(&self, param: &dyn Param) {
+        self.push(ParamEdit::Begin(param.hash()));
+    }
+    fn set_param(&self, param: &dyn Param, normalized: f32) {
+        param.set_normalized(normalized);
+        self.push(ParamEdit::Set(param.hash(), param.normalized()));
+    }
+    fn end_edit(&self, param: &dyn Param) {
+        self.push(ParamEdit::End(param.hash()));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ichos_params::{FloatParam, FloatRange};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn queued_host_sets_and_records_gestures() {
+        let notified = Arc::new(AtomicUsize::new(0));
+        let n = notified.clone();
+        let host = QueuedHost::new(move || {
+            n.fetch_add(1, Ordering::Relaxed);
+        });
+        let p = FloatParam::new(
+            "g",
+            "G",
+            0.0,
+            FloatRange::Linear {
+                min: 0.0,
+                max: 10.0,
+            },
+        );
+        host.begin_edit(&p);
+        host.set_param(&p, 0.5);
+        host.end_edit(&p);
+        assert_eq!(p.value(), 5.0);
+        assert_eq!(notified.load(Ordering::Relaxed), 3);
+        let mut edits = Vec::new();
+        host.drain(|e| edits.push(e));
+        assert_eq!(
+            edits,
+            vec![
+                ParamEdit::Begin(p.hash()),
+                ParamEdit::Set(p.hash(), 0.5),
+                ParamEdit::End(p.hash())
+            ]
+        );
+        assert!(host.is_empty());
+    }
+}

@@ -19,20 +19,36 @@ mod keyboard;
 mod widgets;
 
 pub use egui;
+pub use ichos_core::GuiHost;
 pub use keyboard::Keyboard;
 pub use widgets::{generic_ui, param_choice, param_slider, param_toggle};
 
-use ichos_core::{Editor, EditorError};
+use ichos_core::{DirectHost, Editor, EditorError};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// The per-frame drawing function of an [`EguiEditor`].
 type UiFn<S> = Box<dyn FnMut(&mut egui::Ui, &mut S) + Send>;
 
+/// The UI state and drawing function. Shared so the editor can be opened,
+/// closed and reopened; only the GUI thread ever locks it.
+pub(crate) struct Inner<S> {
+    state: S,
+    ui: UiFn<S>,
+}
+
+impl<S> Inner<S> {
+    /// Draws one frame into `ui` with `host` available to the widgets.
+    pub(crate) fn draw(&mut self, ui: &mut egui::Ui, host: &Arc<dyn GuiHost>) {
+        set_host(ui.ctx(), host.clone());
+        (self.ui)(ui, &mut self.state);
+    }
+}
+
 /// An [`Editor`] that draws with egui.
 pub struct EguiEditor<S> {
     size: (u32, u32),
-    state: S,
-    ui: UiFn<S>,
+    inner: Arc<Mutex<Inner<S>>>,
 }
 
 impl<S> std::fmt::Debug for EguiEditor<S> {
@@ -52,9 +68,25 @@ pub fn create_editor<S: Send + 'static>(
 ) -> Box<dyn Editor> {
     Box::new(EguiEditor {
         size,
-        state,
-        ui: Box::new(ui),
+        inner: Arc::new(Mutex::new(Inner {
+            state,
+            ui: Box::new(ui),
+        })),
     })
+}
+
+#[derive(Clone)]
+struct HostHandle(Arc<dyn GuiHost>);
+
+fn set_host(ctx: &egui::Context, host: Arc<dyn GuiHost>) {
+    ctx.data_mut(|d| d.insert_temp(egui::Id::NULL, HostHandle(host)));
+}
+
+/// The [`GuiHost`] for the editor currently drawing. Widgets send parameter
+/// edits through it. Falls back to [`DirectHost`] outside an Ichos editor.
+pub fn gui_host(ctx: &egui::Context) -> Arc<dyn GuiHost> {
+    ctx.data(|d| d.get_temp::<HostHandle>(egui::Id::NULL))
+        .map_or_else(|| Arc::new(DirectHost) as Arc<dyn GuiHost>, |h| h.0)
 }
 
 impl<S: Send + 'static> Editor for EguiEditor<S> {
@@ -62,12 +94,9 @@ impl<S: Send + 'static> Editor for EguiEditor<S> {
         self.size
     }
 
-    fn run_window(self: Box<Self>, title: &str) -> Result<(), EditorError> {
-        let EguiEditor {
-            size,
-            mut state,
-            mut ui,
-        } = *self;
+    fn run_window(&mut self, title: &str, host: Arc<dyn GuiHost>) -> Result<(), EditorError> {
+        let size = self.size;
+        let inner = self.inner.clone();
         let options = eframe::NativeOptions {
             viewport: egui::ViewportBuilder::default()
                 .with_title(title)
@@ -76,9 +105,11 @@ impl<S: Send + 'static> Editor for EguiEditor<S> {
             ..Default::default()
         };
         eframe::run_ui_native(title, options, move |root, _frame| {
-            egui::CentralPanel::default().show(root, |panel| ui(panel, &mut state));
-            // Parameters can change from outside the GUI (MIDI learn, automation,
-            // meters), so redraw at about 30 fps even without input.
+            if let Ok(mut inner) = inner.lock() {
+                egui::CentralPanel::default().show(root, |panel| inner.draw(panel, &host));
+            }
+            // Parameters can change from outside the GUI (host automation,
+            // MIDI), so redraw at about 30 fps even without input.
             root.ctx().request_repaint_after(Duration::from_millis(33));
         })
         .map_err(|e| EditorError(e.to_string()))
