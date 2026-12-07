@@ -24,6 +24,8 @@ clap = ["dep:ichos-clap"]
 vst3 = ["dep:ichos-vst3"]
 ## Export plugins as LV2.
 lv2 = ["dep:ichos-lv2"]
+## Load and run CLAP and VST3 plugins.
+host = ["dep:ichos-host"]
 
 [dependencies]
 ichos-core.workspace = true
@@ -35,6 +37,7 @@ ichos-clap = { workspace = true, optional = true }
 ichos-io = { workspace = true, optional = true }
 ichos-vst3 = { workspace = true, optional = true }
 ichos-lv2 = { workspace = true, optional = true }
+ichos-host = { workspace = true, optional = true }
 
 [lints]
 workspace = true

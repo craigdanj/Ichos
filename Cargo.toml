@@ -20,6 +20,7 @@ ichos-clap = { path = "crates/ichos-clap", version = "0.1.0" }
 ichos-io = { path = "crates/ichos-io", version = "0.1.0" }
 ichos-vst3 = { path = "crates/ichos-vst3", version = "0.1.0" }
 ichos-lv2 = { path = "crates/ichos-lv2", version = "0.1.0" }
+ichos-host = { path = "crates/ichos-host", version = "0.1.0" }
 ichos-standalone = { path = "crates/ichos-standalone", version = "0.1.0" }
 
 egui = "0.38"

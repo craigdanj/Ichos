@@ -1762,6 +1762,7 @@ dependencies = [
  "ichos-core",
  "ichos-dsp",
  "ichos-egui",
+ "ichos-host",
  "ichos-io",
  "ichos-lv2",
  "ichos-params",
@@ -1824,6 +1825,17 @@ dependencies = [
  "open",
  "raw-window-handle",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ichos-host"
+version = "0.1.0"
+dependencies = [
+ "clap-sys",
+ "ichos-core",
+ "libc",
+ "libloading",
+ "vst3",
 ]
 
 [[package]]
