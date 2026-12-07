@@ -1,0 +1,14 @@
+[package]
+name = "gain"
+description = "Ichos example: the minimal gain effect from the README"
+publish = false
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+ichos.workspace = true
+
+[lints]
+workspace = true

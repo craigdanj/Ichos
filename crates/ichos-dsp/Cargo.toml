@@ -1,0 +1,13 @@
+[package]
+name = "ichos-dsp"
+description = "Real-time-safe DSP building blocks for the Ichos audio framework"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

@@ -1,0 +1,86 @@
+//! egui support for Ichos: an [`Editor`] built from a UI closure, widgets
+//! bound to parameters, a generic editor, and an on-screen keyboard.
+//!
+//! Any egui widget library works inside the closure, including crug.
+//!
+//! ```no_run
+//! use ichos_egui::{create_editor, param_slider};
+//! # use std::sync::Arc;
+//! # struct MyParams { gain: ichos_params::FloatParam }
+//! # fn make(params: Arc<MyParams>) -> Box<dyn ichos_core::Editor> {
+//! create_editor((420, 240), params, |ui, params| {
+//!     ui.heading("My Plugin");
+//!     param_slider(ui, &params.gain);
+//! })
+//! # }
+//! ```
+
+mod keyboard;
+mod widgets;
+
+pub use egui;
+pub use keyboard::Keyboard;
+pub use widgets::{generic_ui, param_choice, param_slider, param_toggle};
+
+use ichos_core::{Editor, EditorError};
+use std::time::Duration;
+
+/// The per-frame drawing function of an [`EguiEditor`].
+type UiFn<S> = Box<dyn FnMut(&mut egui::Ui, &mut S) + Send>;
+
+/// An [`Editor`] that draws with egui.
+pub struct EguiEditor<S> {
+    size: (u32, u32),
+    state: S,
+    ui: UiFn<S>,
+}
+
+impl<S> std::fmt::Debug for EguiEditor<S> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("EguiEditor")
+            .field("size", &self.size)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Creates an editor. `state` is whatever the UI needs, usually the plugin's
+/// `Arc<Params>` plus any queues to the audio thread. `ui` is called every frame.
+pub fn create_editor<S: Send + 'static>(
+    size: (u32, u32),
+    state: S,
+    ui: impl FnMut(&mut egui::Ui, &mut S) + Send + 'static,
+) -> Box<dyn Editor> {
+    Box::new(EguiEditor {
+        size,
+        state,
+        ui: Box::new(ui),
+    })
+}
+
+impl<S: Send + 'static> Editor for EguiEditor<S> {
+    fn size(&self) -> (u32, u32) {
+        self.size
+    }
+
+    fn run_window(self: Box<Self>, title: &str) -> Result<(), EditorError> {
+        let EguiEditor {
+            size,
+            mut state,
+            mut ui,
+        } = *self;
+        let options = eframe::NativeOptions {
+            viewport: egui::ViewportBuilder::default()
+                .with_title(title)
+                .with_inner_size([size.0 as f32, size.1 as f32])
+                .with_min_inner_size([200.0, 120.0]),
+            ..Default::default()
+        };
+        eframe::run_ui_native(title, options, move |root, _frame| {
+            egui::CentralPanel::default().show(root, |panel| ui(panel, &mut state));
+            // Parameters can change from outside the GUI (MIDI learn, automation,
+            // meters), so redraw at about 30 fps even without input.
+            root.ctx().request_repaint_after(Duration::from_millis(33));
+        })
+        .map_err(|e| EditorError(e.to_string()))
+    }
+}

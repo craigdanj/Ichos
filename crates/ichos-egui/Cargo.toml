@@ -1,0 +1,17 @@
+[package]
+name = "ichos-egui"
+description = "egui editors and parameter widgets for the Ichos audio framework"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[dependencies]
+ichos-core.workspace = true
+ichos-params.workspace = true
+egui.workspace = true
+eframe.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,25 @@
+//! Core types shared by every part of Ichos.
+//!
+//! A developer implements [`Plugin`] once. Wrappers (standalone app today;
+//! CLAP, VST3, AU and LV2 next) turn that one implementation into each target.
+//!
+//! # Real-time rules
+//!
+//! [`Plugin::process`] runs on the audio thread. Inside it, never allocate,
+//! lock a mutex, do file or network I/O, or wait on another thread. Do those
+//! in [`Plugin::prepare`] or on another thread, and pass data in through
+//! atomics or lock-free queues such as [`event_queue`].
+
+mod buffer;
+mod editor;
+mod event;
+mod offline;
+mod plugin;
+mod transport;
+
+pub use buffer::{Buffer, MAX_CHANNELS, OwnedBuffer};
+pub use editor::{Editor, EditorError};
+pub use event::{Event, EventKind, EventReceiver, EventSender, event_queue};
+pub use offline::render;
+pub use plugin::{Plugin, PluginInfo, PluginKind, ProcessConfig, ProcessContext, ProcessStatus};
+pub use transport::Transport;

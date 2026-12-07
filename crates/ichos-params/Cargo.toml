@@ -1,0 +1,13 @@
+[package]
+name = "ichos-params"
+description = "Thread-safe plugin parameters for the Ichos audio framework"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true
