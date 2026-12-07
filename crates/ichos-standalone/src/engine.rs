@@ -60,6 +60,7 @@ impl<P: Plugin> Engine<P> {
         out: &mut [T],
         device_channels: usize,
     ) {
+        let _denormals = ichos_core::wrapper::DenormalGuard::new();
         let total_frames = out.len() / device_channels.max(1);
         self.collect_events();
         self.trim_input_backlog(total_frames);

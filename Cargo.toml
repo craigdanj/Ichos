@@ -16,6 +16,7 @@ ichos-params = { path = "crates/ichos-params", version = "0.1.0" }
 ichos-derive = { path = "crates/ichos-derive", version = "0.1.0" }
 ichos-dsp = { path = "crates/ichos-dsp", version = "0.1.0" }
 ichos-egui = { path = "crates/ichos-egui", version = "0.1.0" }
+ichos-clap = { path = "crates/ichos-clap", version = "0.1.0" }
 ichos-standalone = { path = "crates/ichos-standalone", version = "0.1.0" }
 
 egui = "0.38"
@@ -23,6 +24,7 @@ eframe = "0.38"
 cpal = "0.18"
 midir = "0.11"
 rtrb = "0.4"
+clap-sys = "0.6"
 
 [workspace.lints.rust]
 unsafe_code = "deny"

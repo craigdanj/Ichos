@@ -13,6 +13,7 @@
 //! | [`dsp`] | Oscillators, filters, envelopes, smoothing |
 //! | [`gui`] | egui editors and widgets (feature `egui`) |
 //! | [`standalone`] | Desktop app runner (feature `standalone`) |
+//! | [`clap`] | CLAP plugin export (feature `clap`) |
 
 pub use ichos_core::*;
 pub use ichos_dsp as dsp;
@@ -23,6 +24,9 @@ pub use ichos_egui as gui;
 
 #[cfg(feature = "standalone")]
 pub use ichos_standalone as standalone;
+
+#[cfg(feature = "clap")]
+pub use ichos_clap as clap;
 
 /// Everything a typical plugin needs: `use ichos::prelude::*;`
 pub mod prelude {
