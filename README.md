@@ -4,15 +4,29 @@ A Rust framework for audio applications and plugins, in the spirit of JUCE.
 
 Write your audio code once as a `Plugin`, and run it as:
 
-- a **desktop app** for macOS, Windows and Linux (works today)
-- a **CLAP, VST3, AU or LV2 plugin** for Ableton Live, Logic Pro, Reaper and other DAWs (in progress, see the [roadmap](docs/ROADMAP.md))
+- a **desktop app** for macOS, Windows and Linux
+- a **CLAP, VST3, LV2 or AU plugin** for Ableton Live, Logic Pro, Reaper, Bitwig and other DAWs
 
-Ichos handles audio and MIDI devices, thread-safe parameters, presets and GUI
-hosting. You write the DSP and the interface, using egui or any egui widget library.
+and Ichos can also **host** CLAP and VST3 plugins, for building DAWs and effect racks.
 
-> **Status: 0.1, Phases 0 and 1 of the roadmap.** The core API, DSP basics,
-> the standalone runner and the egui adapter work. Plugin formats come next.
-> Expect breaking changes before 1.0.
+Ichos handles audio and MIDI devices, thread-safe parameters with sample-accurate
+automation, presets, recording, audio files, plugin windows and bundling. You write
+the DSP and the interface, using egui or any egui widget library (crug included).
+
+> **Status: 0.2.** Every format is implemented, but verification so far is
+> Linux-only. Expect breaking changes before 1.0.
+
+## How well each part is tested
+
+| Part | Verified on Linux | Not yet verified |
+|---|---|---|
+| CLAP export | clap-validator: 0 failures (instrument and effects) | macOS/Windows; real DAWs |
+| VST3 export | host-style integration test; loads and renders in the Ichos host; editor embeds | **Steinberg's validator**; real DAWs |
+| LV2 export | lilv (`lv2ls`, `lv2info`, `lv2apply`) processes audio correctly | lv2lint; an LV2 UI doesn't exist yet |
+| AU (Logic) | — | built with clap-wrapper via `cargo ichos bundle --format au`; needs macOS to test |
+| Editors in plugins | CLAP and VST3 editors embed in X11 windows | macOS (NSView), Windows (HWND) |
+| Hosting | CLAP and VST3 (single-component) load, render, save state, show editors | separate-controller VST3s; macOS/Windows |
+| Standalone apps | runs, renders the editor, records, routes input | real audio hardware (tested on a null device) |
 
 ## Try it
 
@@ -32,6 +46,27 @@ cargo run --release -p poly-synth -- --record take1.wav --record-format 24
 In a standalone app, the device's input channels feed the plugin's main input
 first and its sidechain after that. `--record-input` captures every input
 channel before the plugin.
+
+## Making a plugin
+
+```sh
+cargo install --path crates/cargo-ichos     # once
+cargo ichos new my-synth                    # or --effect
+cd my-synth
+cargo run                                   # standalone app
+cargo ichos bundle my-synth --release       # .clap, .vst3 (+ .lv2 on Linux, .component on macOS)
+cargo ichos validate my-synth               # runs whatever validators you have installed
+cargo ichos install my-synth                # copies bundles to your plugin folders
+cargo ichos sign my-synth --identity "Developer ID Application: …" --notarize my-profile   # macOS
+```
+
+To export formats yourself, add `crate-type = ["cdylib", "rlib"]` and:
+
+```rust
+ichos::clap::export_clap!(MySynth);
+ichos::vst3::export_vst3!(MySynth);
+ichos::lv2::export_lv2!(MySynth);
+```
 
 ## A minimal plugin
 
@@ -97,8 +132,18 @@ noise. The poly-synth example shows how.
 | `ichos-core` | `Plugin` trait, planar `Buffer`, events, transport, offline `render` |
 | `ichos-params` | Lock-free parameters, ranges, text formatting, preset state |
 | `ichos-dsp` | Oscillators, state-variable filter, ADSR, smoothing |
-| `ichos-standalone` | Desktop runner: audio devices (cpal), MIDI (midir), editor window |
-| `ichos-egui` | egui editors, parameter widgets, generic editor, on-screen keyboard |
+| `ichos-derive` | `#[derive(Params)]` |
+| `ichos-standalone` | Desktop runner: audio devices (cpal), MIDI (midir), editor window, recording |
+| `ichos-egui` | egui editors (standalone and embedded), parameter widgets with automation gestures, generic editor, on-screen keyboard |
+| `ichos-egui-baseview` | egui 0.38 backend for plugin windows (fork of egui-baseview) |
+| `ichos-clap`, `ichos-vst3`, `ichos-lv2` | Plugin format wrappers |
+| `ichos-io` | WAV/FLAC read and write, resampling, disk recording, file playback |
+| `ichos-host` | Scan, load and run CLAP and VST3 plugins |
+| `cargo-ichos` | `new`, `bundle`, `install`, `validate`, `sign` |
+
+Examples: `poly-synth` (16-voice synth with an on-screen keyboard), `delay`
+(stereo ping-pong delay), `gain` (the plugin below). `cargo run -p ichos-host
+--example inspect -- <plugin>` loads any CLAP or VST3 and puts it through its paces.
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how it fits together.
 

@@ -235,7 +235,7 @@ fn host_data() -> Box<HostData> {
             name: c"Ichos".as_ptr(),
             vendor: c"Ichos".as_ptr(),
             url: c"".as_ptr(),
-            version: c"0.1.0".as_ptr(),
+            version: c"0.2.0".as_ptr(),
             get_extension: Some(get_extension),
             request_restart: Some(request_restart),
             request_process: Some(request_process),

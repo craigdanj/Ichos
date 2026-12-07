@@ -12,7 +12,7 @@ ichos-core.workspace = true
 ichos-params.workspace = true
 egui.workspace = true
 eframe.workspace = true
-ichos-egui-baseview = { path = "../ichos-egui-baseview", version = "0.1.0" }
+ichos-egui-baseview = { path = "../ichos-egui-baseview", version = "0.2.0" }
 raw-window-handle = "0.6"
 
 [lints]
