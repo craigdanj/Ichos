@@ -593,6 +593,15 @@ impl<A: App> WindowHandler for EguiWindow<A> {
             return Ok(());
         };
 
+        // egui wants another frame straight away (after a zoom or layout
+        // change, or a multi-pass frame). Ask the window directly: on macOS a
+        // zero-delay request through the repaint callback's waker is lost when
+        // made during a frame, since the display link pauses once the frame
+        // ends unless the window itself was asked to redraw.
+        if viewport_output.repaint_delay.is_zero() {
+            self.window.request_redraw();
+        }
+
         let mut new_size = None;
         let new_zoom = { self.inner.borrow().egui_ctx.zoom_factor() };
 
@@ -608,7 +617,7 @@ impl<A: App> WindowHandler for EguiWindow<A> {
             // screen rect is recomputed from the physical size). Upstream
             // egui-baseview resized the window here instead, so an editor
             // that zoomed to fit its window shrank itself out of it.
-            inner.egui_ctx.request_repaint();
+            self.window.request_redraw();
         }
 
         for command in viewport_output.commands.iter() {
