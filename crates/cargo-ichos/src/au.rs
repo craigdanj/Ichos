@@ -108,6 +108,8 @@ target_add_auv2_wrapper(
     if !status.success() {
         return Err(format!("couldn't find the built AU at {}", built.display()));
     }
+    // The embedded .clap is already signed; seal the component around it.
+    crate::bundle::ad_hoc_sign(&dest)?;
     Ok(dest)
 }
 
