@@ -1,5 +1,4 @@
 use crate::instance::with;
-use clap_sys::ext::params::CLAP_PARAM_RESCAN_VALUES;
 use clap_sys::plugin::clap_plugin;
 use clap_sys::stream::{clap_istream, clap_ostream};
 use ichos_core::Plugin;
@@ -70,14 +69,7 @@ pub(crate) unsafe extern "C" fn load<P: Plugin>(
             return false;
         }
         // Tell the host the values changed (we're on the main thread).
-        if let Some(exts) = this.host_exts.get() {
-            let hp = exts.params.0;
-            if !hp.is_null() {
-                if let Some(rescan) = unsafe { (*hp).rescan } {
-                    unsafe { rescan(this.host.0, CLAP_PARAM_RESCAN_VALUES) };
-                }
-            }
-        }
+        this.rescan_param_values();
         true
     })
 }

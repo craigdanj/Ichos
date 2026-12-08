@@ -1,7 +1,10 @@
 use crate::ids::IdMap;
 use crate::util::{SendPtr, copy_wstr, read_wstr};
 use crate::view::View;
-use ichos_core::wrapper::{ParamTable, Shell, WrapperParams, load_state, save_state};
+use ichos_core::preset::PresetEntry;
+use ichos_core::wrapper::{
+    ParamTable, Shell, WrapperParams, host_presets, load_state, save_state,
+};
 use ichos_core::{
     Editor, Event, EventKind, ParamEdit, Plugin, PluginState, QueuedHost, Tail, Transport,
 };
@@ -27,6 +30,11 @@ pub(crate) struct Shared<P: Plugin> {
     pub handler: Mutex<Option<SendPtr<ComPtr<IComponentHandler>>>>,
     /// Set while the host is drawing the editor via a run-loop timer (Linux).
     pub has_timer: AtomicBool,
+    /// Factory then user presets, as the program list. Read once, so program
+    /// numbers stay put while the instance lives.
+    pub presets: Vec<PresetEntry>,
+    /// The program last selected through the program-change parameter.
+    pub program: Mutex<usize>,
     setup: Mutex<(f64, usize, bool)>,
     _params: Arc<WrapperParams<P::Params>>,
 }
@@ -77,6 +85,7 @@ impl<P: Plugin> Class for Component<P> {
         IEditController,
         IMidiMapping,
         INoteExpressionController,
+        IUnitInfo,
     );
 }
 
@@ -85,7 +94,8 @@ impl<P: Plugin> Component<P> {
         let mut plugin = P::default();
         let (table, params) = ParamTable::for_plugin(plugin.params());
         let table = Arc::new(table);
-        let ids = IdMap::new(&table, P::INFO.wants_midi);
+        let presets = host_presets::<P>();
+        let ids = IdMap::new(&table, P::INFO.wants_midi, !presets.is_empty());
         let editor = plugin.editor();
         let state = plugin.state();
         let shared = Arc::new_cyclic(|weak: &std::sync::Weak<Shared<P>>| {
@@ -109,6 +119,8 @@ impl<P: Plugin> Component<P> {
                 gui_host,
                 handler: Mutex::new(None),
                 has_timer: AtomicBool::new(false),
+                presets,
+                program: Mutex::new(0),
                 setup: Mutex::new((44_100.0, 1024, true)),
                 _params: params,
             }
@@ -825,8 +837,18 @@ impl<P: Plugin> IEditControllerTrait for Component<P> {
                 info.flags |= kIsBypass as i32;
             }
             kResultOk
+        } else if let (Some(id), true) = (ids.program_id(), index == ids.visible()) {
+            info.id = id;
+            copy_wstr("Program", &mut info.title);
+            copy_wstr("Program", &mut info.shortTitle);
+            copy_wstr("", &mut info.units);
+            info.stepCount = self.shared.presets.len().saturating_sub(1) as i32;
+            info.defaultNormalizedValue = 0.0;
+            info.unitId = kRootUnitId;
+            info.flags = (kIsProgramChange | kIsList) as i32;
+            kResultOk
         } else if index < ids.count() {
-            let n = index - ids.visible();
+            let n = index - ids.hidden_start();
             let id = ids.hidden_id(n);
             info.id = id;
             let (channel, controller) = ids.midi_of(id).unwrap_or((0, 0));
@@ -864,6 +886,11 @@ impl<P: Plugin> IEditControllerTrait for Component<P> {
             .and_then(|i| self.shared.table.get(i))
         {
             Some(p) => format!("{}{}", p.format_normalized(value as f32), p.unit()),
+            None if self.shared.ids.program_id() == Some(id) => self.shared.presets
+                [self.program_of(value)]
+            .preset
+            .name
+            .clone(),
             None if self.shared.ids.midi_of(id).is_some() => format!("{:.0}", value * 127.0),
             None => return kInvalidArgument,
         };
@@ -887,6 +914,12 @@ impl<P: Plugin> IEditControllerTrait for Component<P> {
             .and_then(|i| self.shared.table.get(i))
         {
             Some(p) => p.parse(&text).map(f64::from),
+            None if self.shared.ids.program_id() == Some(id) => self
+                .shared
+                .presets
+                .iter()
+                .position(|e| e.preset.name == text.trim())
+                .map(|i| self.program_value(i)),
             // the hidden MIDI controllers read as 0..127, like `getParamStringByValue` writes them
             None if self.shared.ids.midi_of(id).is_some() => text
                 .trim()
@@ -915,6 +948,7 @@ impl<P: Plugin> IEditControllerTrait for Component<P> {
                 Some(steps) => (value * steps as f64).round(),
                 None => value,
             },
+            None if self.shared.ids.program_id() == Some(id) => self.program_of(value) as f64,
             None => value,
         }
     }
@@ -930,11 +964,19 @@ impl<P: Plugin> IEditControllerTrait for Component<P> {
                 Some(steps) if steps > 0 => (plain / steps as f64).clamp(0.0, 1.0),
                 _ => plain.clamp(0.0, 1.0),
             },
+            None if self.shared.ids.program_id() == Some(id) => {
+                let last = self.shared.presets.len().saturating_sub(1);
+                self.program_value((plain.max(0.0).round() as usize).min(last))
+            }
             None => plain,
         }
     }
 
     unsafe fn getParamNormalized(&self, id: ParamID) -> ParamValue {
+        if self.shared.ids.program_id() == Some(id) {
+            let current = *self.shared.program.lock().unwrap_or_else(|e| e.into_inner());
+            return self.program_value(current);
+        }
         self.param_value(id).unwrap_or(0.0)
     }
 
@@ -948,6 +990,9 @@ impl<P: Plugin> IEditControllerTrait for Component<P> {
             Some(p) => {
                 p.set_normalized(value as f32);
                 kResultOk
+            }
+            None if self.shared.ids.program_id() == Some(id) => {
+                guard(kResultFalse, || self.select_program(value))
             }
             None if self.shared.ids.midi_of(id).is_some() => kResultOk,
             None => kInvalidArgument,

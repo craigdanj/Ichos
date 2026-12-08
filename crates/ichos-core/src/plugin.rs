@@ -1,4 +1,4 @@
-use crate::{Buffer, Editor, Event, EventOutput, Transport};
+use crate::{Buffer, Editor, Event, EventOutput, Preset, Transport};
 use ichos_params::Params;
 use std::sync::Arc;
 
@@ -181,6 +181,18 @@ pub trait Plugin: Default + Send + 'static {
     /// How long output continues after input stops. Read after each [`Plugin::prepare`].
     fn tail(&self) -> Tail {
         Tail::None
+    }
+
+    /// Presets built into the plugin, often embedded with `include_str!` and
+    /// read with [`Preset::parse`].
+    ///
+    /// Wrappers publish these, with the user's saved presets (from
+    /// [`user_preset_dir`](crate::preset::user_preset_dir)), in each DAW's own
+    /// preset browser: CLAP preset discovery (which clap-wrapper turns into AU
+    /// factory presets) and a VST3 program list. Main thread; may be called
+    /// without an instance, while the host indexes presets.
+    fn factory_presets() -> Vec<Preset> {
+        Vec::new()
     }
 }
 

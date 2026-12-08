@@ -6,7 +6,12 @@ use clap_sys::events::{clap_event_transport, *};
 use clap_sys::ext::audio_ports::*;
 use clap_sys::ext::latency::{CLAP_EXT_LATENCY, clap_plugin_latency};
 use clap_sys::ext::note_ports::*;
-use clap_sys::ext::params::{CLAP_EXT_PARAMS, clap_host_params, clap_plugin_params};
+use clap_sys::ext::params::{
+    CLAP_EXT_PARAMS, CLAP_PARAM_RESCAN_VALUES, clap_host_params, clap_plugin_params,
+};
+use clap_sys::ext::preset_load::{
+    CLAP_EXT_PRESET_LOAD, CLAP_EXT_PRESET_LOAD_COMPAT, clap_plugin_preset_load,
+};
 use clap_sys::ext::state::{CLAP_EXT_STATE, clap_plugin_state};
 use clap_sys::ext::tail::{CLAP_EXT_TAIL, clap_plugin_tail};
 use clap_sys::fixedpoint::{CLAP_BEATTIME_FACTOR, CLAP_SECTIME_FACTOR};
@@ -49,6 +54,7 @@ pub(crate) struct Instance<P: Plugin> {
     pub ext_latency: clap_plugin_latency,
     pub ext_tail: clap_plugin_tail,
     pub ext_gui: clap_sys::ext::gui::clap_plugin_gui,
+    pub ext_preset_load: clap_plugin_preset_load,
 }
 
 /// Runs `f` with the instance behind `plugin`, or returns `default` if the
@@ -116,6 +122,9 @@ impl<P: Plugin> Instance<P> {
                 get: Some(Self::tail),
             },
             ext_gui: crate::gui::vtable::<P>(),
+            ext_preset_load: clap_plugin_preset_load {
+                from_location: Some(crate::presets::from_location::<P>),
+            },
         });
         let raw = Box::into_raw(instance);
         // SAFETY: just allocated.
@@ -131,8 +140,21 @@ impl<P: Plugin> Instance<P> {
         self.state.get().and_then(|s| s.as_deref())
     }
 
+    /// Tells the host every parameter value may have changed (state or preset
+    /// loaded). Main thread.
+    pub fn rescan_param_values(&self) {
+        if let Some(exts) = self.host_exts.get() {
+            let hp = exts.params.0;
+            if !hp.is_null() {
+                if let Some(rescan) = unsafe { (*hp).rescan } {
+                    unsafe { rescan(self.host.0, CLAP_PARAM_RESCAN_VALUES) };
+                }
+            }
+        }
+    }
+
     /// Asks the host for an extension by ID.
-    unsafe fn host_extension<T>(&self, id: &CStr) -> SendPtr<T> {
+    pub(crate) unsafe fn host_extension<T>(&self, id: &CStr) -> SendPtr<T> {
         let host = self.host.0;
         let ptr = unsafe {
             (*host)
@@ -242,6 +264,8 @@ impl<P: Plugin> Instance<P> {
                 (&this.ext_latency as *const clap_plugin_latency).cast()
             } else if id == CLAP_EXT_TAIL {
                 (&this.ext_tail as *const clap_plugin_tail).cast()
+            } else if id == CLAP_EXT_PRESET_LOAD || id == CLAP_EXT_PRESET_LOAD_COMPAT {
+                (&this.ext_preset_load as *const clap_plugin_preset_load).cast()
             } else {
                 crate::instance::gui_extension(this, id)
             }

@@ -5,6 +5,8 @@ pub(crate) const MIDI_BASE: u32 = 0x7F00_0000;
 /// 128 CCs + channel pressure + pitch bend, per channel.
 pub(crate) const MIDI_PER_CHANNEL: u32 = 130;
 pub(crate) const MIDI_COUNT: u32 = 16 * MIDI_PER_CHANNEL;
+/// The program-change parameter, which picks a preset from the program list.
+pub(crate) const PROGRAM_ID: u32 = MIDI_BASE - 1;
 
 /// Maps between Ichos parameter hashes and VST3 parameter IDs.
 ///
@@ -19,15 +21,20 @@ pub(crate) struct IdMap {
     /// `(vst_id, table index)` sorted by ID.
     by_id: Vec<(u32, usize)>,
     midi: bool,
+    /// Whether there's a program-change parameter (the plugin has presets).
+    programs: bool,
 }
 
 impl IdMap {
-    pub fn new(table: &ParamTable, midi: bool) -> Self {
+    pub fn new(table: &ParamTable, midi: bool, programs: bool) -> Self {
         let mut by_index = Vec::with_capacity(table.len());
         let mut used = std::collections::BTreeSet::new();
         for p in table.iter() {
             let mut id = p.hash() & 0x7FFF_FFFF;
-            while used.contains(&id) || (MIDI_BASE..MIDI_BASE + MIDI_COUNT).contains(&id) {
+            while used.contains(&id)
+                || id == PROGRAM_ID
+                || (MIDI_BASE..MIDI_BASE + MIDI_COUNT).contains(&id)
+            {
                 id = (id + 1) & 0x7FFF_FFFF;
             }
             used.insert(id);
@@ -44,12 +51,24 @@ impl IdMap {
             by_index,
             by_id,
             midi,
+            programs,
         }
     }
 
-    /// Visible parameters plus, for MIDI plugins, the hidden controller ones.
+    /// Visible parameters, then the program-change parameter (if there are
+    /// presets), then, for MIDI plugins, the hidden controller ones.
     pub fn count(&self) -> usize {
-        self.by_index.len() + if self.midi { MIDI_COUNT as usize } else { 0 }
+        self.hidden_start() + if self.midi { MIDI_COUNT as usize } else { 0 }
+    }
+
+    /// The program-change parameter's ID, if there is one.
+    pub fn program_id(&self) -> Option<u32> {
+        self.programs.then_some(PROGRAM_ID)
+    }
+
+    /// Where the hidden MIDI parameters start in `getParameterInfo` order.
+    pub fn hidden_start(&self) -> usize {
+        self.by_index.len() + self.programs as usize
     }
 
     pub fn id_of(&self, index: usize) -> Option<u32> {
@@ -109,8 +128,13 @@ mod tests {
             .map(|id| FloatParam::new(id, id, 0.0, FloatRange::Linear { min: 0.0, max: 1.0 }))
             .collect());
         let (table, _) = ParamTable::for_plugin(Arc::new(params));
-        let map = IdMap::new(&table, true);
-        assert_eq!(map.count(), 5 + 2080);
+        let map = IdMap::new(&table, true, true);
+        assert_eq!(map.count(), 5 + 1 + 2080);
+        assert_eq!(map.hidden_start(), 6);
+        assert_eq!(map.program_id(), Some(PROGRAM_ID));
+        assert_eq!(map.index_of(PROGRAM_ID), None);
+        assert_eq!(map.midi_of(PROGRAM_ID), None);
+        assert_eq!(IdMap::new(&table, false, false).count(), 5);
         for i in 0..map.visible() {
             let id = map.id_of(i).unwrap();
             assert!(id < 0x8000_0000);

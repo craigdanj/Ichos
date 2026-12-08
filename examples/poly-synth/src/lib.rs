@@ -290,6 +290,10 @@ impl Plugin for PolySynth {
         self.params.clone()
     }
 
+    fn factory_presets() -> Vec<Preset> {
+        factory_presets()
+    }
+
     fn prepare(&mut self, config: &ProcessConfig) -> bool {
         self.sample_rate = config.sample_rate as f32;
         for v in &mut self.voices {
@@ -363,7 +367,7 @@ impl Plugin for PolySynth {
             self.params.clone(),
             self.keyboard_tx.clone(),
             Keyboard::default(),
-            PresetBar::new(PresetLibrary::new(&Self::INFO, factory_presets())),
+            PresetBar::new(PresetLibrary::new(&Self::INFO, Self::factory_presets())),
             self.tap_reader.take(),
             Scope::new(1, 600),
         );
