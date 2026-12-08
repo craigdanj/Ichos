@@ -1,20 +1,24 @@
-//! Modulation and space effects: [`Chorus`], [`Phaser`] and [`Reverb`].
+//! Modulation and space effects: [`Chorus`], [`Phaser`], [`Reverb`] and
+//! [`ConvolutionReverb`].
 //!
 //! Every effect:
 //! * allocates in `prepare` and never on the audio thread;
 //! * smooths its settings internally, so they can change every block (or
 //!   every frame) without zipper noise;
 //! * processes one frame at a time ([`Chorus::process_frame`]) or planar
-//!   channel slices ([`Chorus::process`]) with identical results;
+//!   channel slices ([`Chorus::process`]) with identical results
+//!   ([`ConvolutionReverb`] works in blocks, so it has only `process`);
 //! * is stereo-aware: mono in gives a decorrelated stereo out when the
 //!   frame has two channels.
 
 mod chorus;
+mod convolution;
 mod delay;
 mod phaser;
 mod reverb;
 
 pub use chorus::Chorus;
+pub use convolution::{ConvolutionReverb, Impulse, ImpulseError};
 pub use delay::DelayLine;
 pub use phaser::Phaser;
 pub use reverb::Reverb;

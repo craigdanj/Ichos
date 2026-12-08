@@ -17,7 +17,7 @@ mod recorder;
 mod resample;
 mod wav;
 
-pub use data::{AudioData, FileFormat, read_file, write_file};
+pub use data::{AudioData, FileFormat, read_file, read_impulse_response, write_file};
 pub use player::FilePlayer;
 pub use recorder::{RecordInput, RecorderConfig, Recording, RecordingSummary, start_recording};
 pub use resample::resample;

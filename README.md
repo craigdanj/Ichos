@@ -136,13 +136,13 @@ noise. The poly-synth example shows how.
 | `ichos` | The one to depend on. Re-exports everything below. |
 | `ichos-core` | `Plugin` trait, planar `Buffer`, events, transport, offline `render` |
 | `ichos-params` | Lock-free parameters, ranges, text formatting, preset state |
-| `ichos-dsp` | Oscillators, state-variable filter, ADSR, smoothing, oversampling, effects, FFT |
+| `ichos-dsp` | Oscillators, state-variable filter, ADSR, smoothing, oversampling, convolution, effects, FFT |
 | `ichos-derive` | `#[derive(Params)]` |
 | `ichos-standalone` | Desktop runner: audio devices (cpal), MIDI (midir), editor window, recording |
 | `ichos-egui` | egui editors (standalone and embedded), parameter widgets with automation gestures, generic editor, on-screen keyboard |
 | `ichos-egui-baseview` | egui 0.38 backend for plugin windows (fork of egui-baseview) |
 | `ichos-clap`, `ichos-vst3`, `ichos-lv2` | Plugin format wrappers |
-| `ichos-io` | WAV/FLAC read and write, resampling, disk recording, file playback |
+| `ichos-io` | WAV/FLAC read and write, resampling, impulse-response loading, disk recording, file playback |
 | `ichos-host` | Scan, load and run CLAP and VST3 plugins |
 | `cargo-ichos` | `new`, `bundle`, `install`, `validate`, `sign` |
 

@@ -1,6 +1,7 @@
 //! DSP building blocks. Everything here is allocation-free after construction
 //! and safe to use on the audio thread.
 
+pub mod convolution;
 mod envelope;
 pub mod fft;
 mod filter;
@@ -9,10 +10,11 @@ mod oscillator;
 pub mod oversample;
 mod smoother;
 
+pub use convolution::{Convolver, ConvolverError};
 pub use envelope::{Adsr, AdsrSettings};
 pub use fft::{Complex32, Fft, FftError};
 pub use filter::{FilterMode, Svf};
-pub use fx::{Chorus, DelayLine, Phaser, Reverb};
+pub use fx::{Chorus, ConvolutionReverb, DelayLine, Impulse, Phaser, Reverb};
 pub use oscillator::{Oscillator, Waveform};
 pub use oversample::{Downsampler, Oversampler, Phase, Upsampler};
 pub use smoother::Smoother;
