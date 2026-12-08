@@ -17,6 +17,7 @@ mod offline;
 mod plugin;
 pub mod preset;
 mod transport;
+pub mod undo;
 #[doc(hidden)]
 pub mod wrapper;
 
@@ -35,3 +36,4 @@ pub use plugin::{
 };
 pub use preset::{Preset, PresetError, PresetLibrary};
 pub use transport::Transport;
+pub use undo::{UndoHistory, UndoHost};

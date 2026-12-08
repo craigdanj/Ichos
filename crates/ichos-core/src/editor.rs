@@ -81,12 +81,23 @@ impl std::error::Error for EditorError {}
 ///
 /// Wrap every user edit in `begin_edit` … `set_param` … `end_edit`: one
 /// gesture per drag, or all three at once for a click or typed value. The
-/// `ichos-egui` widgets already do this.
+/// `ichos-egui` widgets already do this, and each such edit is one undo step
+/// (see [`crate::undo`]).
 pub trait GuiHost: Send + Sync {
     fn begin_edit(&self, param: &dyn Param);
     /// Sets the value (in `0.0..=1.0`) and tells the host.
     fn set_param(&self, param: &dyn Param, normalized: f32);
     fn end_edit(&self, param: &dyn Param);
+
+    /// Starts a group of edits that belong together, such as a preset load,
+    /// so an undo history treats them as one step. Groups may nest; every
+    /// `begin_group` needs an `end_group`.
+    fn begin_group(&self, label: &str) {
+        let _ = label;
+    }
+
+    /// Ends the group [`GuiHost::begin_group`] started.
+    fn end_group(&self) {}
 
     /// Asks the host to resize the editor window. Returns `false` if refused.
     fn request_resize(&self, width: u32, height: u32) -> bool {

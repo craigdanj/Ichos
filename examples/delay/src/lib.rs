@@ -5,7 +5,7 @@
 //! hosts keep processing while echoes ring out, and a generic editor.
 
 use ichos::dsp::Smoother;
-use ichos::gui::{create_editor, generic_ui};
+use ichos::gui::{create_editor, generic_ui, undo_buttons};
 use ichos::prelude::*;
 
 /// Longest delay time, in seconds.
@@ -177,10 +177,13 @@ impl Plugin for Delay {
 
     fn editor(&mut self) -> Option<Box<dyn Editor>> {
         Some(create_editor(
-            (380, 170),
+            (380, 190),
             self.params.clone(),
             |ui, params| {
-                ui.heading("Ichos Delay");
+                ui.horizontal(|ui| {
+                    ui.heading("Ichos Delay");
+                    undo_buttons(ui, &**params);
+                });
                 generic_ui(ui, &**params);
             },
         ))

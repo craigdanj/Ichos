@@ -67,8 +67,10 @@ pub fn param_choice<E: ParamEnum + PartialEq>(ui: &mut Ui, param: &EnumParam<E>)
     inner.response
 }
 
-/// One slider per parameter, in list order: a working editor with no layout code.
+/// One slider per parameter, in list order: a working editor with no layout
+/// code. Handles the undo and redo shortcuts too.
 pub fn generic_ui(ui: &mut Ui, params: &dyn Params) {
+    crate::undo_shortcuts(ui.ctx(), params);
     for param in params.list() {
         param_slider(ui, param);
     }
