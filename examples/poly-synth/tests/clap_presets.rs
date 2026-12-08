@@ -4,6 +4,7 @@
 // calling the plugin's C ABI
 #![allow(unsafe_code)]
 
+use ichos::clap::sys::ext::params::*;
 use ichos::clap::sys::ext::preset_load::{CLAP_EXT_PRESET_LOAD, clap_plugin_preset_load};
 use ichos::clap::sys::ext::state::{CLAP_EXT_STATE, clap_plugin_state};
 use ichos::clap::sys::factory::plugin_factory::{CLAP_PLUGIN_FACTORY_ID, clap_plugin_factory};
@@ -262,6 +263,20 @@ fn presets_are_discoverable_and_loadable_by_the_host() {
     assert!((value(&saved(), "cutoff").unwrap() - 500.0).abs() < 0.1);
     assert!(!unsafe { from_location(plugin, CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN, std::ptr::null(), c"No Such Preset".as_ptr()) });
     assert!(!unsafe { from_location(plugin, CLAP_PRESET_DISCOVERY_LOCATION_FILE, c"/nope.ichospreset".as_ptr(), std::ptr::null()) });
+
+    // modulatable parameters advertise per-note modulation; others don't
+    let params = unsafe { pl.get_extension.unwrap()(plugin, CLAP_EXT_PARAMS.as_ptr()) }.cast::<clap_plugin_params>();
+    let count = unsafe { (*params).count.unwrap()(plugin) };
+    let mut flags = std::collections::HashMap::new();
+    for i in 0..count {
+        let mut info: clap_param_info = unsafe { std::mem::zeroed() };
+        assert!(unsafe { (*params).get_info.unwrap()(plugin, i, &mut info) });
+        let name = unsafe { CStr::from_ptr(info.name.as_ptr()) }.to_string_lossy().into_owned();
+        flags.insert(name, info.flags);
+    }
+    let per_note = CLAP_PARAM_IS_MODULATABLE | CLAP_PARAM_IS_MODULATABLE_PER_NOTE_ID;
+    assert_eq!(flags["Cutoff"] & per_note, per_note);
+    assert_eq!(flags["Attack"] & CLAP_PARAM_IS_MODULATABLE, 0);
 
     unsafe { pl.destroy.unwrap()(plugin) };
     std::fs::remove_dir_all(home).unwrap();

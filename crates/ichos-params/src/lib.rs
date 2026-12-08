@@ -78,6 +78,13 @@ pub trait Param: Send + Sync {
     /// Converts a plain value to `0.0..=1.0` without changing the parameter.
     fn normalized_of(&self, plain: f32) -> f32;
 
+    /// Whether hosts may modulate it per voice (CLAP polyphonic modulation).
+    /// Modulation arrives as `ParamMod` events offsetting the value without
+    /// changing it; see `ichos_core::voices::NoteState::modulate`.
+    fn modulatable(&self) -> bool {
+        false
+    }
+
     /// Resets to the default value.
     fn reset(&self) {
         self.set_normalized(self.default_normalized());

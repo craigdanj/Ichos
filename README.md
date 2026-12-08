@@ -204,6 +204,20 @@ self.voices.process(context.events, frames, |voices, range| {
 self.voices.take_note_ends(context.output_events, 0);
 ```
 
+### Polyphonic modulation (CLAP)
+
+Mark a parameter `.modulatable()` and CLAP hosts such as Bitwig can modulate it
+per note. The modulation arrives as `EventKind::ParamMod` offsets, which never
+change the parameter itself. `Voices` tracks them per note (and the all-notes
+kind too), so a voice reads its own value:
+
+```rust
+let cutoff = note.modulate(&params.cutoff, smoothed_cutoff); // plain units
+```
+
+poly-synth modulates cutoff and resonance this way. VST3 has no polyphonic
+modulation, so there a voice just sees the parameter.
+
 ## MIDI learn
 
 Every plugin that takes MIDI input can have hardware controllers linked to its

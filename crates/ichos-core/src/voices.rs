@@ -3,7 +3,8 @@
 //! [`Voices`] owns a fixed pool of your [`Voice`]s and turns note events into
 //! calls on them: allocation and stealing, polyphonic, mono and legato modes,
 //! glide, unison, the sustain and sostenuto pedals, pitch bend, channel
-//! pressure and per-note expression (MPE and CLAP/VST3 note expressions).
+//! pressure, per-note expression (MPE and CLAP/VST3 note expressions) and
+//! CLAP polyphonic modulation ([`NoteState::modulate`]).
 //! It reports finished notes back to the host ([`EventKind::NoteEnd`]). It
 //! never allocates after [`Voices::new`].
 //!
@@ -40,7 +41,34 @@
 //! ```
 
 use crate::{Event, EventKind, EventOutput, NoteExpression};
+use ichos_params::Param;
 use std::ops::Range;
+
+/// Most modulated parameters tracked per note (and globally).
+pub const MAX_MODULATED_PARAMS: usize = 8;
+
+/// Modulation offsets by parameter hash, in normalized units.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+struct ModSet {
+    entries: [(u32, f32); MAX_MODULATED_PARAMS],
+    len: u8,
+}
+
+impl ModSet {
+    fn get(&self, param: u32) -> f32 {
+        self.entries[..self.len as usize].iter().find(|e| e.0 == param).map_or(0.0, |e| e.1)
+    }
+
+    fn set(&mut self, param: u32, amount: f32) {
+        let len = self.len as usize;
+        if let Some(e) = self.entries[..len].iter_mut().find(|e| e.0 == param) {
+            e.1 = amount;
+        } else if len < MAX_MODULATED_PARAMS {
+            self.entries[len] = (param, amount);
+            self.len += 1;
+        }
+    }
+}
 
 /// One voice of an instrument: an oscillator, envelope, filter and so on.
 pub trait Voice: Send {
@@ -164,6 +192,9 @@ pub struct NoteState {
     bend: f32,
     channel_pressure: f32,
     expressions: [f32; 7],
+    /// Modulation for this note, and for every note.
+    poly_mods: ModSet,
+    global_mods: ModSet,
     started: u64,
 }
 
@@ -183,6 +214,8 @@ impl NoteState {
             bend: 0.0,
             channel_pressure: 0.0,
             expressions: NoteExpression::ALL.map(NoteExpression::default_value),
+            poly_mods: ModSet::default(),
+            global_mods: ModSet::default(),
             started: 0,
         }
     }
@@ -202,6 +235,29 @@ impl NoteState {
     /// arrives). Polyphonic aftertouch arrives as [`NoteExpression::Pressure`].
     pub fn expression(&self, e: NoteExpression) -> f32 {
         self.expressions[expression_index(e)]
+    }
+
+    /// The host's modulation of `param` for this note, in normalized units:
+    /// its polyphonic modulation plus any monophonic (all-notes) modulation.
+    /// 0 when nothing modulates it.
+    pub fn param_mod(&self, param: u32) -> f32 {
+        self.poly_mods.get(param) + self.global_mods.get(param)
+    }
+
+    /// `param`'s value for this note, in plain units, with modulation applied.
+    pub fn modulated(&self, param: &dyn Param) -> f32 {
+        self.modulate(param, param.plain())
+    }
+
+    /// `value` (in `param`'s plain units, such as a smoothed copy of it) with
+    /// this note's modulation applied in normalized space, so modulation
+    /// sweeps a log-scaled cutoff evenly.
+    pub fn modulate(&self, param: &dyn Param, value: f32) -> f32 {
+        let amount = self.param_mod(param.hash());
+        if amount == 0.0 {
+            return value;
+        }
+        param.plain_of((param.normalized_of(value) + amount).clamp(0.0, 1.0))
     }
 
     /// Channel pressure on the note's channel (per-note pressure under MPE).
@@ -297,6 +353,7 @@ pub struct Voices<V> {
     /// Held keys, oldest first (mono and legato).
     stack: Vec<HeldKey>,
     ended: Vec<(u8, u8, i32)>,
+    global_mods: ModSet,
 }
 
 impl<V: Voice> Voices<V> {
@@ -324,6 +381,7 @@ impl<V: Voice> Voices<V> {
             sostenuto: [false; 16],
             stack: Vec::with_capacity(128),
             ended: Vec::with_capacity(size * 2 + 16),
+            global_mods: ModSet::default(),
         }
     }
 
@@ -376,6 +434,7 @@ impl<V: Voice> Voices<V> {
         self.sustain = [false; 16];
         self.sostenuto = [false; 16];
         self.last_pitch = None;
+        self.global_mods = ModSet::default();
     }
 
     /// Runs a block: handles `events` at their times and calls `render` for
@@ -490,6 +549,17 @@ impl<V: Voice> Voices<V> {
                     s.note.expressions[i] = pressure;
                 }
             }
+            EventKind::ParamMod { param, note_id, channel, key, amount } => {
+                if note_id < 0 && channel < 0 && key < 0 {
+                    self.global_mods.set(param, amount);
+                    let global = self.global_mods;
+                    self.slots.iter_mut().for_each(|s| s.note.global_mods = global);
+                } else {
+                    for s in self.slots.iter_mut().filter(|s| s.playing && s.note.matches(note_id, channel, key)) {
+                        s.note.poly_mods.set(param, amount);
+                    }
+                }
+            }
             EventKind::NoteExpression { note_id, channel, key, expression, value } => {
                 let i = expression_index(expression);
                 for s in self.slots.iter_mut().filter(|s| s.playing && s.note.matches(note_id, channel, key)) {
@@ -516,6 +586,7 @@ impl<V: Voice> Voices<V> {
         NoteState {
             bend: self.bend[ch],
             channel_pressure: self.pressure[ch],
+            global_mods: self.global_mods,
             started: self.counter,
             ..NoteState::new(held.key, held.channel, held.note_id, held.velocity)
         }
@@ -630,6 +701,7 @@ impl<V: Voice> Voices<V> {
             slot.note = NoteState { unison_index: u as u8, ..note };
             if keep_expressions {
                 slot.note.expressions = old.expressions;
+                slot.note.poly_mods = old.poly_mods;
                 slot.note.started = old.started;
             }
             if let Some(from) = from {
@@ -934,6 +1006,29 @@ mod tests {
         let mut out = EventOutput::with_capacity(8);
         v.take_note_ends(&mut out, 5);
         assert_eq!(out.events(), [Event::new(5, EventKind::NoteEnd { channel: 0, key: 60, note_id: 60 })]);
+    }
+
+    #[test]
+    fn polyphonic_and_global_modulation() {
+        use ichos_params::{FloatParam, FloatRange};
+        let cutoff = FloatParam::new("cutoff", "Cutoff", 1000.0, FloatRange::Linear { min: 0.0, max: 2000.0 })
+            .modulatable();
+        let id = cutoff.hash();
+        let mut v = voices(VoiceConfig::default());
+        v.handle(&on(60));
+        v.handle(&on(64));
+        let m = |note_id, amount| EventKind::ParamMod { param: id, note_id, channel: -1, key: -1, amount };
+        v.handle(&m(64, 0.25));
+        let got: Vec<_> = v.active_mut().map(|(_, n)| n.modulated(&cutoff)).collect();
+        assert_eq!(got, [1000.0, 1500.0], "only note 64");
+        v.handle(&m(-1, -0.1));
+        let got: Vec<_> = v.active_mut().map(|(_, n)| n.modulate(&cutoff, 1000.0)).collect();
+        assert_eq!(got, [800.0, 1300.0], "global adds to every note");
+        // a new note starts with no polyphonic modulation, but the global one
+        v.handle(&on(67));
+        let n = v.active_mut().find(|(_, n)| n.key == 67).unwrap().1.param_mod(id);
+        assert!((n + 0.1).abs() < 1e-6);
+        assert_eq!(cutoff.plain(), 1000.0, "the parameter itself never moves");
     }
 
     #[test]

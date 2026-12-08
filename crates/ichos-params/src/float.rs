@@ -64,6 +64,7 @@ pub struct FloatParam {
     range: FloatRange,
     default: f32,
     decimals: usize,
+    modulatable: bool,
     value: AtomicF32,
 }
 
@@ -87,6 +88,7 @@ impl FloatParam {
             range,
             default,
             decimals: 2,
+            modulatable: false,
             value: AtomicF32::new(default),
         }
     }
@@ -94,6 +96,13 @@ impl FloatParam {
     /// Unit suffix including any leading space, for example `" Hz"`.
     pub fn with_unit(mut self, unit: &'static str) -> Self {
         self.unit = unit;
+        self
+    }
+
+    /// Lets hosts modulate it per voice (CLAP polyphonic modulation), such
+    /// as a filter cutoff each note can move on its own.
+    pub fn modulatable(mut self) -> Self {
+        self.modulatable = true;
         self
     }
 
@@ -121,6 +130,9 @@ impl FloatParam {
 impl Param for FloatParam {
     fn id(&self) -> &str {
         self.id
+    }
+    fn modulatable(&self) -> bool {
+        self.modulatable
     }
     fn hash(&self) -> u32 {
         self.hash
