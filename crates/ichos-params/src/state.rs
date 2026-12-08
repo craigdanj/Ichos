@@ -49,6 +49,16 @@ pub fn save_state(params: &dyn Params) -> String {
 
 /// Applies a saved state. The whole text is checked before anything is applied.
 pub fn load_state(params: &dyn Params, text: &str) -> Result<(), StateError> {
+    for (id, value) in parse_state(text)? {
+        if let Some(p) = params.find(id) {
+            p.set_plain(value);
+        }
+    }
+    Ok(())
+}
+
+/// Reads a saved state into `(id, plain value)` pairs without applying it.
+pub fn parse_state(text: &str) -> Result<Vec<(&str, f32)>, StateError> {
     let mut lines = text.lines();
     if lines.next().map(str::trim) != Some(HEADER) {
         return Err(StateError::UnknownFormat);
@@ -69,12 +79,7 @@ pub fn load_state(params: &dyn Params, text: &str) -> Result<(), StateError> {
         }
         values.push((id.trim(), value));
     }
-    for (id, value) in values {
-        if let Some(p) = params.find(id) {
-            p.set_plain(value);
-        }
-    }
-    Ok(())
+    Ok(values)
 }
 
 #[cfg(test)]

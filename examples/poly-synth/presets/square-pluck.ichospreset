@@ -1,0 +1,14 @@
+ichos-preset 1
+name = Square Pluck
+category = Plucks
+author = Ichos
+comment = Short square blip: no sustain.
+ichos-state 1
+wave = 3
+cutoff = 2500
+resonance = 2
+attack = 0.001
+decay = 0.18
+sustain = 0
+release = 0.15
+gain = -10
