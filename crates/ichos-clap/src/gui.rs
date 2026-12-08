@@ -162,8 +162,22 @@ unsafe extern "C" fn adjust_size<P: Plugin>(
     width: *mut u32,
     height: *mut u32,
 ) -> bool {
-    // Any size is fine for a resizable editor; fixed editors keep theirs.
+    // A resizable editor takes any size down to its minimum; fixed editors
+    // keep theirs.
     if unsafe { can_resize::<P>(plugin) } {
+        if width.is_null() || height.is_null() {
+            return false;
+        }
+        let min = with::<P, _>(plugin, (1, 1), |this| {
+            this.editor
+                .lock()
+                .ok()
+                .and_then(|e| e.as_ref().map(|e| e.min_size()))
+                .unwrap_or((1, 1))
+        });
+        unsafe {
+            (*width, *height) = ichos_core::clamp_editor_size((*width, *height), min);
+        }
         true
     } else {
         unsafe { get_size::<P>(plugin, width, height) }

@@ -60,6 +60,7 @@ impl<S: Send + 'static> ichos_egui_baseview::App for PluginApp<S> {
 pub(crate) struct EmbeddedWindow {
     window: Option<Window>,
     size: (u32, u32),
+    min_size: (u32, u32),
 }
 
 impl EditorWindow for EmbeddedWindow {
@@ -68,6 +69,7 @@ impl EditorWindow for EmbeddedWindow {
     }
 
     fn set_size(&mut self, width: u32, height: u32) -> bool {
+        let (width, height) = ichos_core::clamp_editor_size((width, height), self.min_size);
         match &self.window {
             Some(w) if w.is_resizable() => {
                 let ok = w
@@ -94,6 +96,7 @@ impl Drop for EmbeddedWindow {
 pub(crate) fn attach<S: Send + 'static>(
     inner: Arc<Mutex<Inner<S>>>,
     size: (u32, u32),
+    min_size: (u32, u32),
     resizable: bool,
     parent: ParentWindow,
     host: Arc<dyn GuiHost>,
@@ -104,6 +107,7 @@ pub(crate) fn attach<S: Send + 'static>(
         .with_title("Ichos editor")
         .with_size(LogicalSize::new(size.0 as f64, size.1 as f64))
         .with_resizable(resizable)
+        .with_min_size(Some(LogicalSize::new(min_size.0 as f64, min_size.1 as f64)))
         .with_fallback_scale_factor((scale > 0.0).then_some(scale))
         // Plenty for animation, and spares the DAW's CPU on 120 Hz displays.
         .with_max_frame_rate(MAX_FRAME_RATE)
@@ -116,5 +120,6 @@ pub(crate) fn attach<S: Send + 'static>(
     Ok(Box::new(EmbeddedWindow {
         window: Some(window),
         size,
+        min_size,
     }))
 }

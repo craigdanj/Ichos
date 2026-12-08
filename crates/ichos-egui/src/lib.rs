@@ -49,6 +49,7 @@ impl<S> Inner<S> {
 /// An [`Editor`] that draws with egui.
 pub struct EguiEditor<S> {
     size: (u32, u32),
+    min_size: (u32, u32),
     resizable: bool,
     inner: Arc<Mutex<Inner<S>>>,
 }
@@ -68,7 +69,7 @@ pub fn create_editor<S: Send + 'static>(
     state: S,
     ui: impl FnMut(&mut egui::Ui, &mut S) + Send + 'static,
 ) -> Box<dyn Editor> {
-    Box::new(EguiEditor::new(size, false, state, ui))
+    Box::new(EguiEditor::new(size, false, size, state, ui))
 }
 
 /// Like [`create_editor`], but the user (or host) may resize the window.
@@ -77,18 +78,34 @@ pub fn create_resizable_editor<S: Send + 'static>(
     state: S,
     ui: impl FnMut(&mut egui::Ui, &mut S) + Send + 'static,
 ) -> Box<dyn Editor> {
-    Box::new(EguiEditor::new(size, true, state, ui))
+    Box::new(EguiEditor::new(size, true, DEFAULT_MIN_SIZE, state, ui))
 }
+
+/// Like [`create_resizable_editor`], with a smallest size the host may
+/// shrink it to (for a UI that stops fitting below some scale).
+pub fn create_resizable_editor_with_min_size<S: Send + 'static>(
+    size: (u32, u32),
+    min_size: (u32, u32),
+    state: S,
+    ui: impl FnMut(&mut egui::Ui, &mut S) + Send + 'static,
+) -> Box<dyn Editor> {
+    Box::new(EguiEditor::new(size, true, min_size, state, ui))
+}
+
+/// The minimum size of a resizable editor that doesn't set one.
+const DEFAULT_MIN_SIZE: (u32, u32) = (200, 120);
 
 impl<S> EguiEditor<S> {
     fn new(
         size: (u32, u32),
         resizable: bool,
+        min_size: (u32, u32),
         state: S,
         ui: impl FnMut(&mut egui::Ui, &mut S) + Send + 'static,
     ) -> Self {
         Self {
             size,
+            min_size: ichos_core::clamp_editor_size(min_size, (1, 1)),
             resizable,
             inner: Arc::new(Mutex::new(Inner {
                 state,
@@ -124,7 +141,7 @@ impl<S: Send + 'static> Editor for EguiEditor<S> {
             viewport: egui::ViewportBuilder::default()
                 .with_title(title)
                 .with_inner_size([size.0 as f32, size.1 as f32])
-                .with_min_inner_size([200.0, 120.0]),
+                .with_min_inner_size([self.min_size.0 as f32, self.min_size.1 as f32]),
             ..Default::default()
         };
         eframe::run_ui_native(title, options, move |root, _frame| {
@@ -147,6 +164,7 @@ impl<S: Send + 'static> Editor for EguiEditor<S> {
         embed::attach(
             self.inner.clone(),
             self.size,
+            self.min_size,
             self.resizable,
             parent,
             host,
@@ -156,5 +174,9 @@ impl<S: Send + 'static> Editor for EguiEditor<S> {
 
     fn resizable(&self) -> bool {
         self.resizable
+    }
+
+    fn min_size(&self) -> (u32, u32) {
+        if self.resizable { self.min_size } else { self.size }
     }
 }

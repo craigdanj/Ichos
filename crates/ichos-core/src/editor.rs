@@ -30,6 +30,17 @@ pub trait Editor: Send {
     fn resizable(&self) -> bool {
         false
     }
+
+    /// The smallest size, in logical pixels, a resizable editor accepts.
+    /// Wrappers clamp host resizes to it.
+    fn min_size(&self) -> (u32, u32) {
+        (1, 1)
+    }
+}
+
+/// Clamps a requested editor size to an editor's minimum.
+pub fn clamp_editor_size(size: (u32, u32), min: (u32, u32)) -> (u32, u32) {
+    (size.0.max(min.0), size.1.max(min.1))
 }
 
 /// A native window handle supplied by a plugin host.

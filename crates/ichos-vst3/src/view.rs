@@ -46,6 +46,15 @@ impl<P: Plugin> View<P> {
         }
     }
 
+    fn min_size(&self) -> (u32, u32) {
+        self.shared
+            .editor
+            .lock()
+            .ok()
+            .and_then(|e| e.as_ref().map(|e| e.min_size()))
+            .unwrap_or((1, 1))
+    }
+
     fn size(&self) -> (u32, u32) {
         if let Some(w) = self.window.borrow().as_ref() {
             return w.size();
@@ -187,9 +196,12 @@ impl<P: Plugin> IPlugViewTrait for View<P> {
             return kInvalidArgument;
         }
         let r = unsafe { *rect };
-        let (w, h) = (
-            (r.right - r.left).max(1) as u32,
-            (r.bottom - r.top).max(1) as u32,
+        let (w, h) = ichos_core::clamp_editor_size(
+            (
+                (r.right - r.left).max(1) as u32,
+                (r.bottom - r.top).max(1) as u32,
+            ),
+            self.min_size(),
         );
         if let Some(window) = self.window.borrow_mut().as_mut() {
             window.set_size(w, h);
@@ -217,8 +229,24 @@ impl<P: Plugin> IPlugViewTrait for View<P> {
         if resizable { kResultTrue } else { kResultFalse }
     }
 
-    unsafe fn checkSizeConstraint(&self, _rect: *mut ViewRect) -> tresult {
-        unsafe { self.canResize() }
+    unsafe fn checkSizeConstraint(&self, rect: *mut ViewRect) -> tresult {
+        if unsafe { self.canResize() } != kResultTrue {
+            return kResultFalse;
+        }
+        if !rect.is_null() {
+            // Grow the rect to the editor's minimum, keeping its top left.
+            let r = unsafe { &mut *rect };
+            let (w, h) = ichos_core::clamp_editor_size(
+                (
+                    (r.right - r.left).max(1) as u32,
+                    (r.bottom - r.top).max(1) as u32,
+                ),
+                self.min_size(),
+            );
+            r.right = r.left + w as i32;
+            r.bottom = r.top + h as i32;
+        }
+        kResultTrue
     }
 }
 
