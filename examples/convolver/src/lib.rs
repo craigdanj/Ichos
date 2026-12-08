@@ -11,7 +11,7 @@
 
 use ichos::dsp::fx::{ConvolutionReverb, Impulse};
 use ichos::dsp::monitor::{LevelMeter, MeterBallistics, Spectrum, TapReader, TapWriter, audio_tap};
-use ichos::gui::{create_editor, level_meter, param_slider, spectrum, undo_buttons};
+use ichos::gui::{FileDialog, create_editor, file_slot, level_meter, param_slider, spectrum, undo_buttons};
 use ichos::prelude::*;
 use ichos::{LoadReceiver, LoadStatus, Loader, PluginState, loader};
 use std::path::PathBuf;
@@ -142,7 +142,7 @@ pub struct Convolver {
 struct View {
     params: Arc<ConvolverParams>,
     shared: Arc<Shared>,
-    typed: String,
+    dialog: FileDialog,
     meter: Arc<LevelMeter>,
     ballistics: MeterBallistics,
     tap: Option<TapReader>,
@@ -267,7 +267,7 @@ impl Plugin for Convolver {
         let view = View {
             params: self.params.clone(),
             shared: self.shared.clone(),
-            typed: String::new(),
+            dialog: FileDialog::new("Load impulse response").filter("Audio", &["wav", "flac"]),
             meter: self.meter.clone(),
             ballistics: MeterBallistics::new(2),
             tap: self.tap_reader.take(),
@@ -280,29 +280,21 @@ impl Plugin for Convolver {
             });
             param_slider(ui, &v.params.mix);
             ui.add_space(8.0);
-            ui.label("Impulse response: type a path, or drop a WAV or FLAC file on this window.");
+            ui.label("Impulse response (or drop a WAV or FLAC file on this window):");
+            if v.dialog.current_directory().is_none() {
+                if let Some(folder) = v.shared.path().as_deref().and_then(|p| p.parent()) {
+                    v.dialog.set_directory(folder);
+                }
+            }
             ui.horizontal(|ui| {
-                let field = ui.add(egui_text(&mut v.typed));
-                let enter = field.lost_focus() && ui.input(|i| i.key_pressed(ichos::gui::egui::Key::Enter));
-                if (ui.button("Load").clicked() || enter) && !v.typed.trim().is_empty() {
-                    v.shared.request(Some(PathBuf::from(v.typed.trim())));
+                // the dialog runs alongside the editor; the file loads on the worker thread
+                if let Some(path) = file_slot(ui, &mut v.dialog, &v.shared.status(), BUILT_IN) {
+                    v.shared.request(Some(path));
                 }
                 if ui.button(BUILT_IN).clicked() {
                     v.shared.request(None);
                 }
             });
-            let dropped = ui.input(|i| i.raw.dropped_files.first().map(|f| f.path().to_path_buf()).filter(|p| !p.as_os_str().is_empty()));
-            if let Some(path) = dropped {
-                v.typed = path.display().to_string();
-                v.shared.request(Some(path));
-            }
-            let status = match v.shared.status() {
-                LoadStatus::Idle => BUILT_IN.to_string(),
-                LoadStatus::Loading(name) => format!("Loading {name}…"),
-                LoadStatus::Ready(name) | LoadStatus::Loaded(name) => format!("Playing {name}"),
-                LoadStatus::Failed { label, error } => format!("Couldn't load {label}: {error}"),
-            };
-            ui.label(status);
             ui.add_space(8.0);
 
             // output monitoring: levels and spectrum, read at the GUI's frame rate
@@ -325,10 +317,6 @@ impl Plugin for Convolver {
             });
         }))
     }
-}
-
-fn egui_text(text: &mut String) -> ichos::gui::egui::TextEdit<'_> {
-    ichos::gui::egui::TextEdit::singleline(text).desired_width(300.0).hint_text("/path/to/hall.wav")
 }
 
 ichos::clap::export_clap!(Convolver);
