@@ -1,0 +1,111 @@
+//! Modulation and space effects: [`Chorus`], [`Phaser`] and [`Reverb`].
+//!
+//! Every effect:
+//! * allocates in `prepare` and never on the audio thread;
+//! * smooths its settings internally, so they can change every block (or
+//!   every frame) without zipper noise;
+//! * processes one frame at a time ([`Chorus::process_frame`]) or planar
+//!   channel slices ([`Chorus::process`]) with identical results;
+//! * is stereo-aware: mono in gives a decorrelated stereo out when the
+//!   frame has two channels.
+
+mod chorus;
+mod delay;
+mod phaser;
+mod reverb;
+
+pub use chorus::Chorus;
+pub use delay::DelayLine;
+pub use phaser::Phaser;
+pub use reverb::Reverb;
+
+use std::fmt;
+
+/// Most channels an effect processes. Extra channels pass through.
+pub const MAX_FX_CHANNELS: usize = 8;
+
+/// A setting outside its documented range. The effect keeps its old settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OutOfRange;
+
+impl fmt::Display for OutOfRange {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("effect setting out of range")
+    }
+}
+
+impl std::error::Error for OutOfRange {}
+
+fn in_ranges(values: &[f32], ranges: &[(f32, f32)]) -> Result<(), OutOfRange> {
+    if values
+        .iter()
+        .zip(ranges)
+        .all(|(v, (lo, hi))| v.is_finite() && (*lo..=*hi).contains(v))
+    {
+        Ok(())
+    } else {
+        Err(OutOfRange)
+    }
+}
+
+/// Zero for NaN, infinities and denormal-range values.
+#[inline]
+pub(crate) fn flush(x: f32) -> f32 {
+    if x.is_finite() && x.abs() > 1e-20 {
+        x
+    } else {
+        0.0
+    }
+}
+
+/// A sine LFO kept as a phase in turns (0..1).
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Lfo {
+    phase: f32,
+}
+
+impl Lfo {
+    #[inline]
+    fn at(&self, offset_turns: f32) -> f32 {
+        ((self.phase + offset_turns) * std::f32::consts::TAU).sin()
+    }
+    #[inline]
+    fn advance(&mut self, hz: f32, sr: f32) {
+        self.phase += hz / sr;
+        self.phase -= self.phase.floor();
+    }
+}
+
+/// Runs `frame` over planar channel slices, one frame at a time.
+fn for_each_frame<C: AsMut<[f32]>>(channels: &mut [C], mut frame: impl FnMut(&mut [f32])) {
+    let count = channels.len().min(MAX_FX_CHANNELS);
+    if count == 0 {
+        return;
+    }
+    let frames = channels[..count]
+        .iter_mut()
+        .map(|c| c.as_mut().len())
+        .min()
+        .unwrap_or(0);
+    let mut f = [0.0f32; MAX_FX_CHANNELS];
+    for i in 0..frames {
+        for (c, ch) in channels[..count].iter_mut().enumerate() {
+            f[c] = ch.as_mut()[i];
+        }
+        frame(&mut f[..count]);
+        for (c, ch) in channels[..count].iter_mut().enumerate() {
+            ch.as_mut()[i] = f[c];
+        }
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn noise(n: usize, seed: u32) -> Vec<f32> {
+    let mut s = seed;
+    (0..n)
+        .map(|_| {
+            s = s.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (s >> 8) as f32 / (1u32 << 23) as f32 - 1.0
+        })
+        .collect()
+}
