@@ -7,7 +7,9 @@
     clippy::unnecessary_cast
 )]
 
-use ichos_core::{Buffer, Event, EventKind, Plugin, PluginInfo, ProcessContext, ProcessStatus};
+use ichos_core::{
+    Buffer, Event, EventKind, Plugin, PluginInfo, PluginState, ProcessContext, ProcessStatus,
+};
 use ichos_params::{FloatParam, FloatRange, IntParam, Param, Params};
 use std::cell::RefCell;
 use std::ffi::{CStr, c_void};
@@ -62,6 +64,9 @@ impl Plugin for Probe {
     fn params(&self) -> Arc<TestParams> {
         self.params.clone()
     }
+    fn state(&mut self) -> Option<Arc<dyn PluginState>> {
+        Some(Arc::new(Label(std::sync::Mutex::new(b"init".to_vec()))))
+    }
     fn process(
         &mut self,
         buffer: &mut Buffer<'_, '_>,
@@ -83,6 +88,18 @@ impl Plugin for Probe {
             }
         }
         ProcessStatus::Normal
+    }
+}
+
+/// Custom state: a label saved alongside the parameters.
+struct Label(std::sync::Mutex<Vec<u8>>);
+impl PluginState for Label {
+    fn save(&self) -> Vec<u8> {
+        self.0.lock().unwrap().clone()
+    }
+    fn load(&self, data: &[u8]) -> bool {
+        *self.0.lock().unwrap() = data.to_vec();
+        data == b"init"
     }
 }
 
@@ -404,11 +421,14 @@ fn behaves_like_a_vst3_plugin() {
         let stream = ComWrapper::new(Stream(RefCell::new((Vec::new(), 0))));
         let stream_ptr = stream.to_com_ptr::<IBStream>().unwrap();
         assert_eq!(component.getState(stream_ptr.as_ptr()), kResultOk);
-        assert!(
-            String::from_utf8(stream.0.borrow().0.clone())
-                .unwrap()
-                .starts_with("ichos-state 1")
-        );
+        {
+            let saved = &stream.0.borrow().0;
+            assert!(saved.starts_with(b"ICHS"));
+            assert!(
+                saved.ends_with(b"init"),
+                "custom state is saved after the parameters"
+            );
+        }
         assert_eq!(controller.setParamNormalized(mode_id, 0.0), kResultOk);
         assert_eq!(component.setState(stream_ptr.as_ptr()), kResultOk);
         assert_eq!(controller.getParamNormalized(mode_id), 0.75);

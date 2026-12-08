@@ -28,6 +28,7 @@ pub use event::{
 };
 pub use offline::{OfflineRender, Rendered, render, render_offline};
 pub use plugin::{
-    BYPASS_ID, Plugin, PluginInfo, PluginKind, ProcessConfig, ProcessContext, ProcessStatus, Tail,
+    BYPASS_ID, Plugin, PluginInfo, PluginKind, PluginState, ProcessConfig, ProcessContext,
+    ProcessStatus, Tail,
 };
 pub use transport::Transport;

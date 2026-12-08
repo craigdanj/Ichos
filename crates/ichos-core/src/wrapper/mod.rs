@@ -4,10 +4,12 @@
 
 mod denormals;
 mod shell;
+mod state;
 mod table;
 
 pub use denormals::DenormalGuard;
 pub use shell::Shell;
+pub use state::{load_state, save_state};
 pub use table::{ParamTable, WrapperParams};
 
 /// How a parameter's normalized value is presented to hosts that want

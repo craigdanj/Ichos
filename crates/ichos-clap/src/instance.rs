@@ -15,7 +15,7 @@ use clap_sys::id::CLAP_INVALID_ID;
 use clap_sys::plugin::{clap_plugin, clap_plugin_descriptor};
 use clap_sys::process::*;
 use ichos_core::wrapper::{ParamTable, Shell, WrapperParams};
-use ichos_core::{Editor, Plugin, ProcessStatus, QueuedHost, Tail, Transport};
+use ichos_core::{Editor, Plugin, PluginState, ProcessStatus, QueuedHost, Tail, Transport};
 use std::ffi::{CStr, c_char, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -38,6 +38,8 @@ pub(crate) struct Instance<P: Plugin> {
     pub shell: Mutex<Option<Shell<P>>>,
     pub editor: Mutex<Option<Box<dyn Editor>>>,
     pub gui_host: OnceLock<Arc<QueuedHost>>,
+    /// The plugin's own saved state ([`Plugin::state`]).
+    pub state: OnceLock<Option<Arc<dyn PluginState>>>,
     pub gui: Mutex<crate::gui::GuiState>,
     // Extension vtables live here because generic statics aren't possible.
     pub ext_params: clap_plugin_params,
@@ -92,6 +94,7 @@ impl<P: Plugin> Instance<P> {
             shell: Mutex::new(None),
             editor: Mutex::new(None),
             gui_host: OnceLock::new(),
+            state: OnceLock::new(),
             gui: Mutex::new(crate::gui::GuiState::default()),
             ext_params: params::vtable::<P>(),
             ext_state: clap_plugin_state {
@@ -124,6 +127,10 @@ impl<P: Plugin> Instance<P> {
         self.table.get()
     }
 
+    pub fn custom_state(&self) -> Option<&dyn PluginState> {
+        self.state.get().and_then(|s| s.as_deref())
+    }
+
     /// Asks the host for an extension by ID.
     unsafe fn host_extension<T>(&self, id: &CStr) -> SendPtr<T> {
         let host = self.host.0;
@@ -146,6 +153,7 @@ impl<P: Plugin> Instance<P> {
             let (table, params) = ParamTable::for_plugin(plugin.params());
             let table = Arc::new(table);
             let editor = plugin.editor();
+            let _ = this.state.set(plugin.state());
 
             let (host, host_params) = (this.host, exts.params);
             let gui_host = Arc::new(QueuedHost::new(move || {
