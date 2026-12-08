@@ -1,0 +1,25 @@
+[package]
+name = "convolver"
+description = "Ichos example: a convolution reverb that loads impulse responses off the audio thread"
+publish = false
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+ichos = { workspace = true, features = ["clap", "vst3", "lv2"] }
+
+[package.metadata.ichos]
+name = "Ichos Convolver"
+id = "dev.ichos.convolver"
+vendor = "Ichos"
+au-type = "aufx"
+au-subtype = "Cnvl"
+au-manufacturer = "Ichs"
+
+[lints]
+workspace = true

@@ -157,6 +157,18 @@ itself. Undo replays the old values through the host, so automation
 recording sees them. To record your own multi-parameter actions as one
 step, wrap them in `GuiHost::begin_group` / `end_group`.
 
+## Loading files off the audio thread
+
+`ichos::loader::<T>()` gives a `Loader` for the GUI or main thread and a
+`LoadReceiver` for the audio thread. The loader runs each job (read a file,
+resample it, build a wavetable or an IR) on its own worker thread; the
+newest request wins. In `process`, `receiver.update(&mut slot)` swaps a
+finished result in without blocking or allocating and sends the old value
+back to be freed on the worker thread. `loader.status()` tells the editor
+whether it's loading, loaded or failed. `examples/convolver` loads impulse
+response files this way, saves the path with the project, and reloads it
+when the sample rate changes.
+
 ## Crates
 
 | Crate | Purpose |
@@ -174,8 +186,8 @@ step, wrap them in `GuiHost::begin_group` / `end_group`.
 | `ichos-host` | Scan, load and run CLAP and VST3 plugins |
 | `cargo-ichos` | `new`, `bundle`, `install`, `validate`, `sign` |
 
-Examples: `poly-synth` (16-voice synth with an on-screen keyboard), `delay`
-(stereo ping-pong delay), `gain` (the plugin below). `cargo run -p ichos-host
+Examples: `poly-synth` (16-voice synth with presets and an on-screen keyboard), `delay`
+(stereo ping-pong delay), `convolver` (convolution reverb loading IR files), `gain` (the plugin below). `cargo run -p ichos-host
 --example inspect -- <plugin>` loads any CLAP or VST3 and puts it through its paces.
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how it fits together.
