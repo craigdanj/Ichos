@@ -22,7 +22,7 @@ Verification (highest priority):
 - Test on macOS and Windows: editors in NSView/HWND, VST3 module entry points, AU via
   clap-wrapper and `auval`, codesign/notarization.
 - Load the example plugins in Ableton Live, Logic Pro, Reaper and Bitwig.
-- Host a separate-controller VST3 (most JUCE plugins) with `ichos-host`.
+- Host a separate-controller VST3 (the most common layout in commercial plugins) with `ichos-host`.
 
 Features:
 - LV2 UI (X11UI) so LV2 builds get editors.
