@@ -60,6 +60,38 @@ impl<P: Plugin> Engine<P> {
         }
     }
 
+    /// Prepares the plugin for a new sample rate and resets it. Off the audio thread.
+    pub fn prepare(&mut self, sample_rate: f64) -> bool {
+        let config = ProcessConfig {
+            sample_rate,
+            max_block_frames: MAX_BLOCK_FRAMES,
+            input_channels: P::INFO.input_channels as usize,
+            output_channels: P::INFO.output_channels as usize,
+            realtime: true,
+        };
+        let ok = catch_unwind(AssertUnwindSafe(|| {
+            let ok = self.plugin.prepare(&config);
+            self.plugin.reset();
+            ok
+        }))
+        .unwrap_or(false);
+        self.sample_rate = sample_rate;
+        ok
+    }
+
+    /// Replaces the device input. Off the audio thread.
+    pub fn set_input(&mut self, input: Option<InputAudio>) {
+        let channels = input
+            .as_ref()
+            .map_or(0, |i| i.channels.min(ichos_core::MAX_CHANNELS));
+        self.raw_input = OwnedBuffer::new(channels, MAX_BLOCK_FRAMES);
+        self.input = input;
+    }
+
+    pub fn plugin_mut(&mut self) -> &mut P {
+        &mut self.plugin
+    }
+
     /// Set once the plugin panics. After that the engine outputs silence.
     pub fn failed_flag(&self) -> Arc<AtomicBool> {
         self.failed.clone()

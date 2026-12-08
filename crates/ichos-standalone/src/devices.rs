@@ -63,30 +63,57 @@ pub(crate) fn output_device(host: &Host, name: Option<&str>) -> Result<Device, S
     }
 }
 
-pub(crate) fn build_output_stream<P: Plugin>(
+/// Something that fills interleaved device buffers on the audio thread.
+pub(crate) trait Render: Send + 'static {
+    fn render<T: SizedSample + FromSample<f32>>(&mut self, out: &mut [T], channels: usize);
+}
+
+impl<P: Plugin> Render for Engine<P> {
+    fn render<T: SizedSample + FromSample<f32>>(&mut self, out: &mut [T], channels: usize) {
+        Engine::render(self, out, channels);
+    }
+}
+
+pub(crate) fn build_output_stream<R: Render>(
     device: &Device,
     config: &StreamConfig,
     format: SampleFormat,
-    engine: Engine<P>,
+    engine: R,
 ) -> Result<Stream, StandaloneError> {
     match format {
-        SampleFormat::F32 => output_stream::<f32, P>(device, config, engine),
-        SampleFormat::F64 => output_stream::<f64, P>(device, config, engine),
-        SampleFormat::I16 => output_stream::<i16, P>(device, config, engine),
-        SampleFormat::I32 => output_stream::<i32, P>(device, config, engine),
-        SampleFormat::U16 => output_stream::<u16, P>(device, config, engine),
+        SampleFormat::F32 => output_stream::<f32, R>(device, config, engine),
+        SampleFormat::F64 => output_stream::<f64, R>(device, config, engine),
+        SampleFormat::I16 => output_stream::<i16, R>(device, config, engine),
+        SampleFormat::I32 => output_stream::<i32, R>(device, config, engine),
+        SampleFormat::U16 => output_stream::<u16, R>(device, config, engine),
         other => Err(fail(format!("unsupported output sample format {other:?}"))),
     }
 }
 
-fn output_stream<T, P>(
+/// Every output device's name, default first.
+pub(crate) fn output_names(host: &Host) -> Vec<String> {
+    let default = host.default_output_device().map(|d| d.to_string());
+    let mut names: Vec<String> = host
+        .output_devices()
+        .map(|d| d.map(|d| d.to_string()).collect())
+        .unwrap_or_default();
+    if let Some(default) = default {
+        if let Some(i) = names.iter().position(|n| *n == default) {
+            let d = names.remove(i);
+            names.insert(0, d);
+        }
+    }
+    names
+}
+
+fn output_stream<T, R>(
     device: &Device,
     config: &StreamConfig,
-    mut engine: Engine<P>,
+    mut engine: R,
 ) -> Result<Stream, StandaloneError>
 where
     T: SizedSample + FromSample<f32>,
-    P: Plugin,
+    R: Render,
 {
     let channels = config.channels as usize;
     device
