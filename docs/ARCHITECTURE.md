@@ -150,6 +150,6 @@ Deliberately left behind:
 - a 35-crate, ~2,500-item public API. Ichos aims for a small surface and adds crates only when a feature needs one
 - dense single-letter naming and 70 KB files
 
-Soniclaw's larger DSP modules (convolution, oversampling, sampler, granular,
-NAM models and so on) can be ported into `ichos-dsp` one at a time, each with
-tests, as examples need them.
+Larger DSP modules (sampler, granular, NAM models and so on) are written fresh
+for `ichos-dsp` one at a time, each with tests, as examples need them, rather
+than ported from Soniclaw. Oversampling and convolution are done.

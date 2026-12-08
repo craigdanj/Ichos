@@ -75,6 +75,41 @@ pub fn read_file(path: impl AsRef<Path>) -> Result<AudioData> {
     )))
 }
 
+/// Below this, relative to the peak (-120 dB), an IR's tail is cut off.
+const IR_FLOOR: f32 = 1e-6;
+
+/// Reads an impulse response (WAV or FLAC) for convolution at `sample_rate`:
+/// resampled if the file is at another rate, and with the inaudible tail
+/// (below -120 dB of the peak) trimmed, since every sample of an IR costs CPU.
+/// Hand the channels to `ichos_dsp::fx::Impulse::new`. Allocates: call off the
+/// audio thread.
+pub fn read_impulse_response(path: impl AsRef<Path>, sample_rate: u32) -> Result<AudioData> {
+    let audio = read_file(path)?.resampled(sample_rate);
+    Ok(audio.trimmed_tail(IR_FLOOR))
+}
+
+impl AudioData {
+    /// A copy without the trailing frames whose every channel is below
+    /// `floor` times the loudest sample. Keeps at least one frame.
+    pub fn trimmed_tail(&self, floor: f32) -> Self {
+        let peak = self
+            .channels
+            .iter()
+            .flatten()
+            .fold(0.0f32, |m, v| m.max(v.abs()));
+        let limit = peak * floor;
+        let end = (0..self.frames())
+            .rev()
+            .find(|&i| self.channels.iter().any(|c| c[i].abs() > limit))
+            .map_or(1, |i| i + 1)
+            .min(self.frames());
+        Self {
+            sample_rate: self.sample_rate,
+            channels: self.channels.iter().map(|c| c[..end].to_vec()).collect(),
+        }
+    }
+}
+
 /// Writes `audio` to `path` in `format`, replacing any existing file.
 pub fn write_file(path: impl AsRef<Path>, audio: &AudioData, format: FileFormat) -> Result<()> {
     let channels = audio.channels.len();
@@ -140,6 +175,32 @@ mod tests {
             read_file(dir.join("x.txt")),
             Err(IoError::Unsupported(_))
         ));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn impulse_responses_are_resampled_and_trimmed() {
+        let dir = std::env::temp_dir().join(format!("ichos-ir-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // 0.5 s of decay, then 0.5 s of near-silence on both channels
+        let decay = |i: usize| (i as f32 * 0.3).sin() * (-(i as f32) / 2000.0).exp();
+        let left: Vec<f32> = (0..44_100).map(|i| if i < 22_050 { decay(i) } else { 1e-8 }).collect();
+        let right: Vec<f32> = (0..44_100).map(|i| if i < 11_025 { decay(i) * 0.5 } else { 0.0 }).collect();
+        let audio = AudioData { sample_rate: 44_100, channels: vec![left, right] };
+        let path = dir.join("ir.wav");
+        write_file(&path, &audio, FileFormat::Wav(SampleFormat::Float32)).unwrap();
+
+        let same_rate = read_impulse_response(&path, 44_100).unwrap();
+        // the 1e-8 floor after the decay is below -120 dB of the peak, so it's cut
+        assert_eq!(same_rate.frames(), 22_050);
+        assert_eq!(same_rate.channels.len(), 2);
+
+        let resampled = read_impulse_response(&path, 48_000).unwrap();
+        assert_eq!(resampled.sample_rate, 48_000);
+        assert!((23_900..24_100).contains(&resampled.frames()), "{}", resampled.frames());
+
+        let silent = AudioData { sample_rate: 48_000, channels: vec![vec![0.0; 10]] };
+        assert_eq!(silent.trimmed_tail(IR_FLOOR).frames(), 1);
         let _ = std::fs::remove_dir_all(dir);
     }
 
