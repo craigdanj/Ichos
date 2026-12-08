@@ -10,7 +10,7 @@
 //! |---|---|
 //! | crate root | [`Plugin`], buffers, events, transport ([`ichos_core`]) |
 //! | [`params`] | Thread-safe parameters and preset state |
-//! | [`dsp`] | Oscillators, filters, envelopes, smoothing |
+//! | [`dsp`] | Oscillators, filters, envelopes, smoothing, FFT |
 //! | `gui` | egui editors and widgets (feature `egui`) |
 //! | `standalone` | Desktop app runner (feature `standalone`) |
 //! | `clap` | CLAP plugin export (feature `clap`) |

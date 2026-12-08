@@ -2,11 +2,13 @@
 //! and safe to use on the audio thread.
 
 mod envelope;
+pub mod fft;
 mod filter;
 mod oscillator;
 mod smoother;
 
 pub use envelope::{Adsr, AdsrSettings};
+pub use fft::{Complex32, Fft, FftError};
 pub use filter::{FilterMode, Svf};
 pub use oscillator::{Oscillator, Waveform};
 pub use smoother::Smoother;
