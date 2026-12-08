@@ -308,6 +308,24 @@ fn behaves_like_a_vst3_plugin() {
         );
         assert_eq!(wide(&text), "0.25 x");
         assert_eq!(controller.normalizedParamToPlain(mode_id, 0.5), 2.0);
+        // text a parameter shows reads back as its value (hosts let users type values)
+        let mut all_ids: Vec<ParamID> = infos.iter().map(|i| i.id).collect();
+        let mut midi: ParameterInfo = std::mem::zeroed();
+        assert_eq!(controller.getParameterInfo(3, &mut midi), kResultOk);
+        all_ids.push(midi.id);
+        for id in all_ids {
+            for v in [0.0, 1.0] {
+                assert_eq!(controller.getParamStringByValue(id, v, &mut text), kResultOk);
+                let mut back = -1.0;
+                assert_eq!(
+                    controller.getParamValueByString(id, text.as_mut_ptr(), &mut back),
+                    kResultOk,
+                    "id {id}: {:?} doesn't read back",
+                    wide(&text)
+                );
+                assert!((back - v).abs() < 1e-6, "id {id}: {v} -> {:?} -> {back}", wide(&text));
+            }
+        }
 
         let expressions = component
             .cast::<INoteExpressionController>()

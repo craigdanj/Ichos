@@ -876,15 +876,24 @@ impl<P: Plugin> IEditControllerTrait for Component<P> {
         let (Some(text), false) = (unsafe { read_wstr(string) }, value.is_null()) else {
             return kInvalidArgument;
         };
-        match self
+        let parsed = match self
             .shared
             .ids
             .index_of(id)
             .and_then(|i| self.shared.table.get(i))
-            .and_then(|p| p.parse(&text))
         {
+            Some(p) => p.parse(&text).map(f64::from),
+            // the hidden MIDI controllers read as 0..127, like `getParamStringByValue` writes them
+            None if self.shared.ids.midi_of(id).is_some() => text
+                .trim()
+                .parse::<f64>()
+                .ok()
+                .map(|v| (v / 127.0).clamp(0.0, 1.0)),
+            None => None,
+        };
+        match parsed {
             Some(n) => {
-                unsafe { *value = n as f64 };
+                unsafe { *value = n };
                 kResultOk
             }
             None => kResultFalse,
