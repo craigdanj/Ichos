@@ -45,6 +45,9 @@ pub(crate) fn build(pkg: &Package, clap: &Path, out: &Path) -> Result<PathBuf> {
         r#"cmake_minimum_required(VERSION 3.21)
 project({name}_au LANGUAGES C CXX OBJC OBJCXX)
 set(CMAKE_OSX_DEPLOYMENT_TARGET 10.15)
+# Apple's AudioUnitSDK (fetched by clap-wrapper) is C++17.
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
 include(FetchContent)
 set(CLAP_WRAPPER_DOWNLOAD_DEPENDENCIES TRUE)
 set(CLAP_WRAPPER_BUILD_AUV2 TRUE)
