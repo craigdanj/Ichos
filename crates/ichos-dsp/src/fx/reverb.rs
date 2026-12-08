@@ -2,7 +2,6 @@
 
 use super::{DelayLine, Lfo, MAX_FX_CHANNELS, OutOfRange, flush, for_each_frame, in_ranges};
 use crate::Smoother;
-use std::f32::consts::TAU;
 
 const LINES: usize = 8;
 /// Line lengths in ms: spread between 31 and 74 ms with no common ratios,
@@ -44,9 +43,10 @@ impl AllPass {
 /// A stereo feedback-delay-network reverb.
 ///
 /// Signal path: predelay → four series all-pass diffusers per channel →
-/// eight modulated delay lines mixed by an orthogonal (Hadamard) matrix, each
-/// with a decay gain set from the RT60 and a one-pole damping filter in its
-/// loop, so highs die away faster than lows as in real rooms. Six early
+/// eight modulated delay lines mixed by an orthogonal (Hadamard) matrix.
+/// Each line has a gain and an absorption filter computed from its length,
+/// so lows decay over the RT60 and highs over a shorter time set by the
+/// damping frequency, the same for every line, as in real rooms. Six early
 /// reflections, slightly different per side, are added to the late tail.
 /// Left and right outputs take orthogonal combinations of the lines, which
 /// keeps the tail wide even from a mono source.
@@ -60,8 +60,9 @@ pub struct Reverb {
     line_len: [f32; LINES],
     gain: [f32; LINES],
     damp_state: [f32; LINES],
+    /// Per-line pole of the absorption filter.
+    damp_pole: [f32; LINES],
     lfos: [Lfo; LINES],
-    damp_k: f32,
     // settings
     rt60: f32,
     mix: f32,
@@ -86,8 +87,8 @@ impl Default for Reverb {
             line_len: [0.0; LINES],
             gain: [0.0; LINES],
             damp_state: [0.0; LINES],
+            damp_pole: [0.0; LINES],
             lfos: [Lfo::default(); LINES],
-            damp_k: 1.0,
             rt60: 2.0,
             mix: 0.25,
             damping: 6000.0,
@@ -138,14 +139,29 @@ impl Reverb {
         Ok(())
     }
 
+    /// Decay time at the top of the spectrum, relative to `rt60`: `damping`
+    /// is roughly where the decay starts to shorten.
+    fn high_ratio(&self) -> f32 {
+        (self.damping / 16_000.0).powf(0.8).clamp(0.02, 1.0)
+    }
+
     fn update_decay(&mut self) {
+        let rt_high = self.rt60 * self.high_ratio();
         for i in 0..LINES {
             // −60 dB after rt60 seconds: each pass through a line of length
-            // L loses 60·L/(sr·rt60) dB
-            self.gain[i] = 10f32.powf(-3.0 * self.line_len[i] / (self.sr * self.rt60));
+            // L loses 60·L/(sr·rt60) dB. Low frequencies decay over rt60,
+            // the highest over rt_high; a one-pole low-pass per line with
+            // those gains at DC and Nyquist keeps the two decay times
+            // consistent across lines of different lengths.
+            let g0 = 10f32.powf(-3.0 * self.line_len[i] / (self.sr * self.rt60));
+            let g1 = 10f32.powf(-3.0 * self.line_len[i] / (self.sr * rt_high));
+            self.gain[i] = g0;
+            self.damp_pole[i] = if g0 + g1 > 0.0 {
+                (g0 - g1) / (g0 + g1)
+            } else {
+                0.0
+            };
         }
-        let fc = self.damping.min(self.sr * 0.45);
-        self.damp_k = 1.0 - (-TAU * fc / self.sr).exp();
     }
 
     /// Allocates the network. Call off the audio thread.
@@ -230,9 +246,10 @@ impl Reverb {
                 .map(|(t, g)| line.read(pre + t * ms * skew) * g)
                 .sum::<f32>();
             let mut x = line.read(pre.max(1.0));
+            // all-passes keep the energy at any setting; diffusion sets how
+            // far each one smears the signal (0 passes it straight through)
             for d in &mut self.diffusers[c] {
-                let wet = d.tick(x, 0.7 * diffusion);
-                x += (wet - x) * diffusion;
+                x = d.tick(x, 0.75 * diffusion);
             }
             diffused[c] = x;
         }
@@ -245,7 +262,9 @@ impl Reverb {
             let m = mod_depth * self.lfos[i].at(0.0);
             self.lfos[i].advance(LINE_LFO_HZ[i], self.sr);
             let y = self.lines[i].read(self.line_len[i] + m) * self.gain[i];
-            self.damp_state[i] = flush(self.damp_state[i] + self.damp_k * (y - self.damp_state[i]));
+            let p = self.damp_pole[i];
+            // DC gain 1 (the line gain is applied above), Nyquist (1-p)/(1+p)
+            self.damp_state[i] = flush((1.0 - p) * y + p * self.damp_state[i]);
             v[i] = self.damp_state[i];
         }
         // outputs: two orthogonal sign patterns over the lines
@@ -255,13 +274,15 @@ impl Reverb {
             out_r += if i & 1 == 0 { *x } else { -*x };
         }
         let scale = 1.0 / (LINES as f32).sqrt();
+        // the late tail at about the dry level for a 2 s decay
+        const LATE_GAIN: f32 = 0.5;
         // mix the lines with a normalized Hadamard matrix and feed them back
         hadamard8(&mut v);
         for (i, x) in v.iter().enumerate() {
             let input = if i & 2 == 0 { left } else { right } * 0.5;
             self.lines[i].push(flush(x * scale + input));
         }
-        let late = [out_l * scale, out_r * scale];
+        let late = [out_l * scale * LATE_GAIN, out_r * scale * LATE_GAIN];
         for c in 0..n {
             let wet = late[c % 2] + early[c];
             frame[c] = frame[c] * (1.0 - mix) + wet * mix;
