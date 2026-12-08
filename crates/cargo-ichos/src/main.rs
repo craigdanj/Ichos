@@ -63,6 +63,8 @@ impl Format {
 pub(crate) struct Options {
     pub package: String,
     pub formats: Vec<Format>,
+    /// `--format` was given, so every format in it is required.
+    pub formats_given: bool,
     pub release: bool,
 }
 
@@ -113,7 +115,9 @@ fn take_flag(args: &mut Vec<String>, flag: &str) -> bool {
 }
 
 fn options(mut args: Vec<String>) -> Result<(Options, Vec<String>)> {
-    let formats = match take_value(&mut args, "--format")? {
+    let format = take_value(&mut args, "--format")?;
+    let formats_given = format.is_some();
+    let formats = match format {
         Some(f) => Format::parse_list(&f)?,
         None => Format::defaults(),
     };
@@ -126,6 +130,7 @@ fn options(mut args: Vec<String>) -> Result<(Options, Vec<String>)> {
         Options {
             package,
             formats,
+            formats_given,
             release,
         },
         args,
@@ -215,6 +220,10 @@ mod tests {
             (o.package.as_str(), o.release, o.formats.clone(), rest),
             ("synth", true, vec![Format::Lv2], vec!["x".to_string()])
         );
+        assert!(o.formats_given);
+        let (o, _) = options(vec!["synth".into()]).unwrap();
+        assert!(!o.formats_given);
+        assert_eq!(o.formats, Format::defaults());
         assert!(options(vec![]).is_err());
     }
 }

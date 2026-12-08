@@ -51,7 +51,7 @@ pub(crate) fn install(bundle: &Bundle) -> Result<PathBuf> {
     Ok(dest)
 }
 
-fn on_path(tool: &str) -> bool {
+pub(crate) fn on_path(tool: &str) -> bool {
     std::env::var_os("PATH").is_some_and(|paths| {
         std::env::split_paths(&paths)
             .any(|p| p.join(tool).is_file() || p.join(format!("{tool}.exe")).is_file())

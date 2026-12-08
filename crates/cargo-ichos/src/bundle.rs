@@ -84,6 +84,16 @@ fn library_file(pkg: &Package, release: bool) -> PathBuf {
 /// Builds the package and writes one bundle per requested format.
 pub(crate) fn bundle(opts: &Options) -> Result<Vec<Bundle>> {
     let pkg = package(&opts.package)?;
+    let mut formats = opts.formats.clone();
+    if formats.contains(&Format::Au) {
+        if let Err(e) = crate::au::check_tools() {
+            if opts.formats_given {
+                return Err(e);
+            }
+            eprintln!("note: skipping the AU: {e}");
+            formats.retain(|&f| f != Format::Au);
+        }
+    }
     let mut build = Command::new(cargo());
     build.args(["build", "-p", &pkg.name, "--lib"]);
     if opts.release {
@@ -103,7 +113,7 @@ pub(crate) fn bundle(opts: &Options) -> Result<Vec<Bundle>> {
     std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
 
     let mut bundles = Vec::new();
-    for &format in &opts.formats {
+    for &format in &formats {
         let path = match format {
             Format::Clap => clap(&pkg, &lib, &out)?,
             Format::Vst3 => vst3(&pkg, &lib, &out)?,
