@@ -147,6 +147,24 @@ presets.show(ui, &*params, None);
 Loading a preset sends each change through the host as an edit, so DAWs
 record it. See `examples/poly-synth`.
 
+Return the same presets from `Plugin::factory_presets()` and they also show up
+in each DAW's own preset browser, followed by the user's saved ones:
+
+- **CLAP**: a preset-discovery factory (factory presets inside the plugin, the
+  user folder as files) and the `preset-load` extension.
+- **AU**: factory presets, through clap-wrapper's mapping of the CLAP ones.
+- **VST3**: a program list on the root unit and a program-change parameter.
+
+```rust
+fn factory_presets() -> Vec<Preset> {
+    FACTORY.iter().map(|t| Preset::parse(t).expect("valid")).collect()
+}
+```
+
+A preset chosen in the DAW sets every parameter except bypass and tells the
+host to re-read the values. The VST3 list is read when the plugin loads, so
+presets saved later appear once the plugin is reloaded.
+
 ## Undo and redo
 
 Every egui editor records its parameter edits: one step per drag, click or

@@ -3,11 +3,13 @@
 //! Plugin authors don't need this module.
 
 mod denormals;
+mod presets;
 mod shell;
 mod state;
 mod table;
 
 pub use denormals::DenormalGuard;
+pub use presets::{apply_preset, host_presets, read_preset_file};
 pub use shell::Shell;
 pub use state::{load_state, save_state};
 pub use table::{ParamTable, WrapperParams};

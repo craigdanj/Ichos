@@ -29,8 +29,10 @@ Features:
 - LV2 UI (X11UI) so LV2 builds get editors.
 - `ichos-host`: MIDI CC/pitch bend to VST3 plugins via IMidiMapping; scanning in a
   helper process so a crashing plugin can't take the host down.
-- 64-bit (double) processing, CLAP preset discovery, VST3 units/program lists (presets
-  themselves are done: `Preset`, `PresetLibrary`, the egui `PresetBar`).
+- 64-bit (double) processing; LV2 presets (`presets.ttl`). Done: presets (`Preset`,
+  `PresetLibrary`, the egui `PresetBar`) and publishing them to DAW browsers (CLAP
+  preset discovery and preset-load, AU factory presets via clap-wrapper, VST3 program
+  lists).
 - A crug example (skeuomorphic knobs bound to parameters via `gui_host`).
 - Hi-DPI testing at 150%/200% on each OS; resize handling against real hosts.
 - More `ichos-dsp` building blocks as examples need them (sampler, granular). Done:

@@ -17,8 +17,9 @@
 //!
 //! What's supported: audio ports (main in/out + sidechain), note ports (CLAP
 //! notes and MIDI in, MIDI out), parameters with sample-accurate automation
-//! and GUI gestures, a bypass parameter, state, latency, tail, and (with an
-//! editor) the GUI extension.
+//! and GUI gestures, a bypass parameter, state, latency, tail, presets in the
+//! host's browser (preset discovery and preset-load), and (with an editor) the
+//! GUI extension.
 
 #![allow(unsafe_code)] // This crate is the C ABI boundary; every entry point is guarded.
 
@@ -26,6 +27,7 @@ mod events;
 mod gui;
 mod instance;
 mod params;
+mod presets;
 mod state;
 mod util;
 
@@ -74,12 +76,19 @@ unsafe extern "C" fn entry_deinit() {}
 static FACTORY: OnceLock<Box<dyn Any + Send + Sync>> = OnceLock::new();
 
 unsafe extern "C" fn get_factory<P: Plugin>(factory_id: *const c_char) -> *const c_void {
-    if factory_id.is_null() || unsafe { CStr::from_ptr(factory_id) } != CLAP_PLUGIN_FACTORY_ID {
+    use clap_sys::factory::preset_discovery::{
+        CLAP_PRESET_DISCOVERY_FACTORY_ID, CLAP_PRESET_DISCOVERY_FACTORY_ID_COMPAT,
+    };
+    if factory_id.is_null() {
         return std::ptr::null();
     }
-    match factory::<P>() {
-        Some(f) => (f as *const Factory<P>).cast(),
-        None => std::ptr::null(),
+    let id = unsafe { CStr::from_ptr(factory_id) };
+    if id == CLAP_PLUGIN_FACTORY_ID {
+        factory::<P>().map_or(std::ptr::null(), |f| (f as *const Factory<P>).cast())
+    } else if id == CLAP_PRESET_DISCOVERY_FACTORY_ID || id == CLAP_PRESET_DISCOVERY_FACTORY_ID_COMPAT {
+        presets::discovery_factory::<P>().map_or(std::ptr::null(), |f| (f as *const presets::DiscoveryFactory<P>).cast())
+    } else {
+        std::ptr::null()
     }
 }
 
