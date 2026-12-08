@@ -10,6 +10,25 @@ use crate::Result;
 use crate::bundle::Package;
 use std::path::{Path, PathBuf};
 
+/// Checks the tools the AU build needs, before anything is built.
+pub(crate) fn check_tools() -> Result<()> {
+    if !cfg!(target_os = "macos") {
+        return Err("AU plugins can only be built on macOS".into());
+    }
+    let missing: Vec<&str> = ["cmake", "git"]
+        .into_iter()
+        .filter(|t| !crate::tools::on_path(t))
+        .collect();
+    if missing.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "the AU build needs {} (brew install cmake; git comes with `xcode-select --install`)",
+            missing.join(" and ")
+        ))
+    }
+}
+
 #[cfg(not(target_os = "macos"))]
 pub(crate) fn build(_pkg: &Package, _clap: &Path, _out: &Path) -> Result<PathBuf> {
     Err("AU plugins can only be built on macOS".into())

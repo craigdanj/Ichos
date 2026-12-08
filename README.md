@@ -60,6 +60,9 @@ cargo ichos install my-synth                # copies bundles to your plugin fold
 cargo ichos sign my-synth --identity "Developer ID Application: …" --notarize my-profile   # macOS
 ```
 
+On macOS the AU (`.component`) is built with CMake (`brew install cmake`). Without it,
+`bundle` and `install` skip the AU and still build CLAP and VST3; `--format au` makes it required.
+
 To export formats yourself, add `crate-type = ["cdylib", "rlib"]` and:
 
 ```rust
