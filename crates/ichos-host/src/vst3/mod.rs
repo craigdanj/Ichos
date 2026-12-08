@@ -753,6 +753,37 @@ impl HostedPlugin for Vst3Plugin {
         self._frame = None;
     }
 
+    fn can_resize_editor(&self) -> bool {
+        self.view
+            .as_ref()
+            .is_some_and(|v| unsafe { v.canResize() } == kResultTrue)
+    }
+
+    fn resize_editor(&mut self, width: u32, height: u32) -> Option<(u32, u32)> {
+        if !self.can_resize_editor() {
+            return None;
+        }
+        let view = self.view.as_ref()?;
+        let mut rect = ViewRect {
+            left: 0,
+            top: 0,
+            right: width as i32,
+            bottom: height as i32,
+        };
+        unsafe {
+            // The plugin may change the rect to a size it supports.
+            view.checkSizeConstraint(&mut rect);
+            if view.onSize(&mut rect) != kResultOk {
+                return None;
+            }
+            view.getSize(&mut rect);
+        }
+        Some((
+            (rect.right - rect.left).max(0) as u32,
+            (rect.bottom - rect.top).max(0) as u32,
+        ))
+    }
+
     fn idle(&mut self) {
         #[cfg(target_os = "linux")]
         com::pump(&self.run_loop);

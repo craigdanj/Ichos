@@ -772,6 +772,26 @@ impl HostedPlugin for ClapPlugin {
         }
     }
 
+    fn can_resize_editor(&self) -> bool {
+        self.gui_open && unsafe { (*self.gui_ext).can_resize.is_some_and(|f| f(self.plugin)) }
+    }
+
+    fn resize_editor(&mut self, width: u32, height: u32) -> Option<(u32, u32)> {
+        if !self.can_resize_editor() {
+            return None;
+        }
+        let gui = unsafe { &*self.gui_ext };
+        let (mut w, mut h) = (width, height);
+        unsafe {
+            if !gui.adjust_size.is_some_and(|a| a(self.plugin, &mut w, &mut h)) {
+                return None;
+            }
+            gui.set_size
+                .is_some_and(|s| s(self.plugin, w, h))
+                .then_some((w, h))
+        }
+    }
+
     fn idle(&mut self) {
         if self.host.callback.swap(false, Ordering::AcqRel) {
             unsafe { (*self.plugin).on_main_thread.map(|f| f(self.plugin)) };
