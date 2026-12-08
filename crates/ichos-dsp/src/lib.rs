@@ -6,6 +6,7 @@ pub mod fft;
 mod filter;
 pub mod fx;
 mod oscillator;
+pub mod oversample;
 mod smoother;
 
 pub use envelope::{Adsr, AdsrSettings};
@@ -13,6 +14,7 @@ pub use fft::{Complex32, Fft, FftError};
 pub use filter::{FilterMode, Svf};
 pub use fx::{Chorus, DelayLine, Phaser, Reverb};
 pub use oscillator::{Oscillator, Waveform};
+pub use oversample::{Downsampler, Oversampler, Phase, Upsampler};
 pub use smoother::Smoother;
 
 /// Decibels to linear gain. `-inf` dB gives `0.0`.

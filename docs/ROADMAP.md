@@ -33,7 +33,8 @@ Features:
 - 64-bit (double) processing, CLAP preset discovery, VST3 units/program lists.
 - A crug example (skeuomorphic knobs bound to parameters via `gui_host`).
 - Hi-DPI testing at 150%/200% on each OS; resize handling against real hosts.
-- Port selected Soniclaw DSP into `ichos-dsp` as examples need it (oversampling, convolution).
+- More `ichos-dsp` building blocks as examples need them (convolution). Oversampling is done:
+  linear- and minimum-phase half-band cascades to 16×.
 - API review, docs site, publish to crates.io.
 
 Out of scope for 1.0: iOS AUv3, Android, web, AAX (needs an Avid agreement and PACE signing).

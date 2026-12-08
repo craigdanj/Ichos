@@ -134,7 +134,7 @@ noise. The poly-synth example shows how.
 | `ichos` | The one to depend on. Re-exports everything below. |
 | `ichos-core` | `Plugin` trait, planar `Buffer`, events, transport, offline `render` |
 | `ichos-params` | Lock-free parameters, ranges, text formatting, preset state |
-| `ichos-dsp` | Oscillators, state-variable filter, ADSR, smoothing |
+| `ichos-dsp` | Oscillators, state-variable filter, ADSR, smoothing, oversampling, effects, FFT |
 | `ichos-derive` | `#[derive(Params)]` |
 | `ichos-standalone` | Desktop runner: audio devices (cpal), MIDI (midir), editor window, recording |
 | `ichos-egui` | egui editors (standalone and embedded), parameter widgets with automation gestures, generic editor, on-screen keyboard |
