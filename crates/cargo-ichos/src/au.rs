@@ -51,7 +51,8 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 include(FetchContent)
 set(CLAP_WRAPPER_DOWNLOAD_DEPENDENCIES TRUE)
 set(CLAP_WRAPPER_BUILD_AUV2 TRUE)
-FetchContent_Declare(clap-wrapper GIT_REPOSITORY https://github.com/free-audio/clap-wrapper.git GIT_TAG main)
+# clap-wrapper v0.18.0, pinned by commit (the version the AU build is tested with).
+FetchContent_Declare(clap-wrapper GIT_REPOSITORY https://github.com/free-audio/clap-wrapper.git GIT_TAG c3a2531a5e66572b4246fc64271e2103d0de37bb)
 FetchContent_MakeAvailable(clap-wrapper)
 add_library({name}_au MODULE)
 target_add_auv2_wrapper(
