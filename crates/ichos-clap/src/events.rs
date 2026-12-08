@@ -1,7 +1,7 @@
 use crate::params::{from_clap_value, to_clap_value};
 use clap_sys::events::*;
 use ichos_core::wrapper::Shell;
-use ichos_core::{Event, EventKind, ParamEdit, Plugin, QueuedHost};
+use ichos_core::{Event, EventKind, NoteExpression, ParamEdit, Plugin, QueuedHost};
 use std::sync::Arc;
 
 /// Converts host events into shell events and parameter changes.
@@ -56,6 +56,25 @@ pub(crate) unsafe fn read_input_events<P: Plugin>(
                     shell.push_event(Event::new(h.time, kind));
                 }
             }
+            CLAP_EVENT_NOTE_EXPRESSION => {
+                let e = unsafe { &*(header as *const clap_event_note_expression) };
+                if let Some(expression) = from_clap_expression(e.expression_id) {
+                    let r = expression.range();
+                    let value = (e.value as f32).clamp(*r.start(), *r.end());
+                    if value.is_finite() {
+                        shell.push_event(Event::new(
+                            h.time,
+                            EventKind::NoteExpression {
+                                note_id: e.note_id.max(-1),
+                                channel: e.channel.clamp(-1, 15),
+                                key: e.key.clamp(-1, 127),
+                                expression,
+                                value,
+                            },
+                        ));
+                    }
+                }
+            }
             CLAP_EVENT_MIDI => {
                 let midi = unsafe { &*(header as *const clap_event_midi) };
                 if let Some(kind) = EventKind::from_midi(&midi.data) {
@@ -72,6 +91,31 @@ pub(crate) unsafe fn read_input_events<P: Plugin>(
             }
             _ => {}
         }
+    }
+}
+
+pub(crate) fn from_clap_expression(id: clap_note_expression) -> Option<NoteExpression> {
+    Some(match id {
+        CLAP_NOTE_EXPRESSION_VOLUME => NoteExpression::Volume,
+        CLAP_NOTE_EXPRESSION_PAN => NoteExpression::Pan,
+        CLAP_NOTE_EXPRESSION_TUNING => NoteExpression::Tuning,
+        CLAP_NOTE_EXPRESSION_VIBRATO => NoteExpression::Vibrato,
+        CLAP_NOTE_EXPRESSION_EXPRESSION => NoteExpression::Expression,
+        CLAP_NOTE_EXPRESSION_BRIGHTNESS => NoteExpression::Brightness,
+        CLAP_NOTE_EXPRESSION_PRESSURE => NoteExpression::Pressure,
+        _ => return None,
+    })
+}
+
+pub(crate) fn to_clap_expression(e: NoteExpression) -> clap_note_expression {
+    match e {
+        NoteExpression::Volume => CLAP_NOTE_EXPRESSION_VOLUME,
+        NoteExpression::Pan => CLAP_NOTE_EXPRESSION_PAN,
+        NoteExpression::Tuning => CLAP_NOTE_EXPRESSION_TUNING,
+        NoteExpression::Vibrato => CLAP_NOTE_EXPRESSION_VIBRATO,
+        NoteExpression::Expression => CLAP_NOTE_EXPRESSION_EXPRESSION,
+        NoteExpression::Brightness => CLAP_NOTE_EXPRESSION_BRIGHTNESS,
+        NoteExpression::Pressure => CLAP_NOTE_EXPRESSION_PRESSURE,
     }
 }
 
@@ -136,6 +180,27 @@ pub(crate) unsafe fn write_output_events<P: Plugin>(
                     velocity: velocity as f64,
                 };
                 unsafe { push(list, &note) }
+            }
+            EventKind::NoteExpression {
+                note_id,
+                channel,
+                key,
+                expression,
+                value,
+            } => {
+                let event = clap_event_note_expression {
+                    header: header::<clap_event_note_expression>(
+                        CLAP_EVENT_NOTE_EXPRESSION,
+                        e.time,
+                    ),
+                    expression_id: to_clap_expression(expression),
+                    note_id,
+                    port_index: 0,
+                    channel,
+                    key,
+                    value: value as f64,
+                };
+                unsafe { push(list, &event) }
             }
             other => {
                 let (data, _) = other.to_midi();

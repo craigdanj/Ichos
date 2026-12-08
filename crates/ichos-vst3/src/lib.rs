@@ -13,7 +13,9 @@
 //! Design: one class acts as both processor and edit controller (a "single
 //! component" plugin). MIDI CC, pitch bend and channel pressure reach VST3
 //! plugins only as parameters, so they're mapped (IMidiMapping) to hidden
-//! parameters and turned back into events before `process`.
+//! parameters and turned back into events before `process`. Plugins with
+//! `PluginInfo::note_expressions` set advertise VST3 note expressions
+//! (INoteExpressionController).
 
 #![allow(unsafe_code)] // This crate is the COM boundary.
 #![allow(non_snake_case)]
@@ -23,6 +25,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 mod component;
+mod expression;
 mod factory;
 mod ids;
 mod util;

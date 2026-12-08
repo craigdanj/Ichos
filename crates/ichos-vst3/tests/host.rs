@@ -55,6 +55,7 @@ impl Plugin for Probe {
         id: "dev.ichos.test.probe",
         output_channels: 2,
         produces_midi: true,
+        note_expressions: true,
         ..PluginInfo::instrument()
     };
     type Params = TestParams;
@@ -73,7 +74,9 @@ impl Plugin for Probe {
         for e in ctx.events {
             match e.kind {
                 EventKind::NoteOn { .. } => buffer.channel_mut(0)[e.time as usize] += 1.0,
-                EventKind::ControlChange { .. } | EventKind::PitchBend { .. } => {
+                EventKind::ControlChange { .. }
+                | EventKind::PitchBend { .. }
+                | EventKind::NoteExpression { .. } => {
                     ctx.output_events.push(*e);
                 }
                 _ => {}
@@ -289,6 +292,23 @@ fn behaves_like_a_vst3_plugin() {
         assert_eq!(wide(&text), "0.25 x");
         assert_eq!(controller.normalizedParamToPlain(mode_id, 0.5), 2.0);
 
+        let expressions = component
+            .cast::<INoteExpressionController>()
+            .expect("INoteExpressionController");
+        assert_eq!(expressions.getNoteExpressionCount(0, 0), 6);
+        let mut x: NoteExpressionTypeInfo = std::mem::zeroed();
+        assert_eq!(
+            expressions.getNoteExpressionInfo(0, 0, 2, &mut x),
+            kResultOk
+        );
+        assert_eq!(wide(&x.title), "Tuning");
+        assert_eq!(x.valueDesc.defaultValue, 0.5);
+        assert_eq!(
+            expressions.getNoteExpressionStringByValue(0, 0, x.typeId, 0.75, &mut text),
+            kResultOk
+        );
+        assert_eq!(wide(&text), "+60.00");
+
         let mut cc7 = 0;
         assert_eq!(
             mapping.getMidiControllerAssignment(0, 0, 7, &mut cc7),
@@ -323,7 +343,15 @@ fn behaves_like_a_vst3_plugin() {
             length: 0,
             noteId: 7,
         };
-        let input_events = ComWrapper::new(Events(RefCell::new(vec![note])))
+        let mut tuning: vst3::Steinberg::Vst::Event = std::mem::zeroed();
+        tuning.sampleOffset = 10;
+        tuning.r#type = Event_::EventTypes_::kNoteExpressionValueEvent as u16;
+        tuning.__field0.noteExpressionValue = NoteExpressionValueEvent {
+            typeId: NoteExpressionTypeIDs_::kTuningTypeID as u32,
+            noteId: 7,
+            value: 0.75,
+        };
+        let input_events = ComWrapper::new(Events(RefCell::new(vec![note, tuning])))
             .to_com_ptr::<IEventList>()
             .unwrap();
         let output_events = ComWrapper::new(Events(RefCell::new(Vec::new())));
@@ -352,7 +380,7 @@ fn behaves_like_a_vst3_plugin() {
         // CC 7 came in as a parameter, reached the plugin as an event, and went
         // back out as a legacy MIDI CC event at the same time.
         let sent = output_events.0.borrow();
-        assert_eq!(sent.len(), 1);
+        assert_eq!(sent.len(), 2);
         assert_eq!(sent[0].sampleOffset, 3);
         assert_eq!(
             sent[0].r#type,
@@ -360,6 +388,15 @@ fn behaves_like_a_vst3_plugin() {
         );
         let cc = sent[0].__field0.midiCCOut;
         assert_eq!((cc.controlNumber, cc.value), (7, 127));
+        // The note expression reached the plugin as +60 semitones on note 7
+        // and went back out unchanged.
+        assert_eq!(sent[1].sampleOffset, 10);
+        assert_eq!(
+            sent[1].r#type,
+            Event_::EventTypes_::kNoteExpressionValueEvent as u16
+        );
+        let x = sent[1].__field0.noteExpressionValue;
+        assert_eq!((x.noteId, x.value), (7, 0.75));
         drop(sent);
 
         // State round trip through a stream that only reads 7 bytes at a time.

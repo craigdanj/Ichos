@@ -53,6 +53,74 @@ pub enum EventKind {
         channel: u8,
         program: u8,
     },
+    /// A per-note expression change (CLAP note expressions, VST3 note
+    /// expressions). `note_id`, `channel` and `key` select the notes it applies
+    /// to; `-1` in any of them matches everything. `value` is in the
+    /// expression's [`NoteExpression::range`].
+    NoteExpression {
+        note_id: i32,
+        channel: i16,
+        key: i16,
+        expression: NoteExpression,
+        value: f32,
+    },
+}
+
+/// The kinds of per-note expression.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum NoteExpression {
+    /// Pitch offset in semitones, `-120..=120`.
+    Tuning,
+    /// Gain, `0..=4` (1 is unity).
+    Volume,
+    /// Pan, `0..=1` (0.5 is centre).
+    Pan,
+    /// `0..=1`.
+    Vibrato,
+    /// `0..=1`.
+    Expression,
+    /// Timbre or "slide", `0..=1`.
+    Brightness,
+    /// Per-note aftertouch, `0..=1`.
+    Pressure,
+}
+
+impl NoteExpression {
+    pub const ALL: [Self; 7] = [
+        Self::Tuning,
+        Self::Volume,
+        Self::Pan,
+        Self::Vibrato,
+        Self::Expression,
+        Self::Brightness,
+        Self::Pressure,
+    ];
+
+    /// The range of [`EventKind::NoteExpression`] values.
+    pub fn range(self) -> std::ops::RangeInclusive<f32> {
+        match self {
+            Self::Tuning => -120.0..=120.0,
+            Self::Volume => 0.0..=4.0,
+            _ => 0.0..=1.0,
+        }
+    }
+
+    /// The value a note starts with.
+    pub fn default_value(self) -> f32 {
+        match self {
+            Self::Tuning => 0.0,
+            Self::Volume => 1.0,
+            Self::Pan | Self::Brightness => 0.5,
+            _ => 0.0,
+        }
+    }
+
+    /// Whether this expression applies to a note.
+    pub fn matches(note_id: i32, channel: i16, key: i16, note: (i32, u8, u8)) -> bool {
+        (note_id < 0 || note_id == note.0)
+            && (channel < 0 || channel == note.1 as i16)
+            && (key < 0 || key == note.2 as i16)
+    }
 }
 
 impl EventKind {
@@ -124,7 +192,8 @@ impl EventKind {
 
 impl EventKind {
     /// Encodes as a MIDI 1.0 message: the bytes and how many of them are used.
-    /// Note IDs are lost.
+    /// Note IDs are lost. Note expressions have no MIDI 1.0 form and give a
+    /// length of `0`.
     pub fn to_midi(&self) -> ([u8; 3], usize) {
         let byte = |v: f32| (v.clamp(0.0, 1.0) * 127.0).round() as u8;
         let ch = |c: u8| c & 0x0F;
@@ -162,6 +231,7 @@ impl EventKind {
                     3,
                 )
             }
+            Self::NoteExpression { .. } => ([0; 3], 0),
         }
     }
 }
@@ -245,6 +315,23 @@ impl EventReceiver {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn note_expressions_match_wildcards_and_have_no_midi_form() {
+        let e = NoteExpression::Tuning;
+        assert!(NoteExpression::matches(-1, -1, 60, (3, 0, 60)));
+        assert!(!NoteExpression::matches(4, -1, -1, (3, 0, 60)));
+        assert!(NoteExpression::matches(3, 0, -1, (3, 0, 61)));
+        assert!(e.range().contains(&e.default_value()));
+        let kind = EventKind::NoteExpression {
+            note_id: 1,
+            channel: 0,
+            key: 60,
+            expression: e,
+            value: 2.0,
+        };
+        assert_eq!(kind.to_midi().1, 0);
+    }
+
     use super::*;
 
     #[test]
