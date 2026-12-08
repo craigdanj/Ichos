@@ -611,6 +611,10 @@ impl<P: Plugin> Component<P> {
                 let n = src.len().min(frames);
                 dst[..n].copy_from_slice(&src[..n]);
                 dst[n..].fill(0.0);
+                // tell the host which channels are silent, so it can skip work downstream
+                if c < 64 && dst.iter().all(|&x| x == 0.0) {
+                    b.silenceFlags |= 1 << c;
+                }
             }
         }
 
