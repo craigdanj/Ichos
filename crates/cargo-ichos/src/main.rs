@@ -2,9 +2,9 @@
 //!
 //! ```text
 //! cargo ichos new <name> [--instrument | --effect] [--ichos-path <path>]
-//! cargo ichos bundle <package> [--format clap,vst3,lv2,au | all] [--release]
-//! cargo ichos install <package> [--format ...] [--release]
-//! cargo ichos validate <package> [--format ...] [--release]
+//! cargo ichos bundle <package> [--format clap,vst3,lv2,au | all] [--release] [--universal]
+//! cargo ichos install <package> [--format ...] [--release] [--universal]
+//! cargo ichos validate <package> [--format ...] [--release] [--universal]
 //! cargo ichos sign <package> --identity <id> [--notarize <keychain-profile>]   (macOS)
 //! ```
 //!
@@ -66,16 +66,18 @@ pub(crate) struct Options {
     /// `--format` was given, so every format in it is required.
     pub formats_given: bool,
     pub release: bool,
+    /// macOS: build arm64 and x86_64 and merge them into one binary.
+    pub universal: bool,
 }
 
 pub(crate) type Result<T> = std::result::Result<T, String>;
 
 const USAGE: &str = "\
 cargo ichos new <name> [--instrument | --effect] [--ichos-path <path>]
-cargo ichos bundle <package> [--format clap,vst3,lv2,au | all] [--release]
-cargo ichos install <package> [--format ...] [--release]
-cargo ichos validate <package> [--format ...] [--release]
-cargo ichos sign <package> --identity <codesign identity> [--notarize <keychain profile>]";
+cargo ichos bundle <package> [--format clap,vst3,lv2,au | all] [--release] [--universal]
+cargo ichos install <package> [--format ...] [--release] [--universal]
+cargo ichos validate <package> [--format ...] [--release] [--universal]
+cargo ichos sign <package> --identity <codesign identity> [--notarize <keychain profile>] [--universal]";
 
 fn main() -> ExitCode {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
@@ -122,6 +124,10 @@ fn options(mut args: Vec<String>) -> Result<(Options, Vec<String>)> {
         None => Format::defaults(),
     };
     let release = take_flag(&mut args, "--release");
+    let universal = take_flag(&mut args, "--universal");
+    if universal && !cfg!(target_os = "macos") {
+        return Err("--universal builds macOS binaries, so it only works on macOS".into());
+    }
     if args.is_empty() {
         return Err(format!("missing package name\n{USAGE}"));
     }
@@ -132,6 +138,7 @@ fn options(mut args: Vec<String>) -> Result<(Options, Vec<String>)> {
             formats,
             formats_given,
             release,
+            universal,
         },
         args,
     ))
@@ -223,7 +230,13 @@ mod tests {
         assert!(o.formats_given);
         let (o, _) = options(vec!["synth".into()]).unwrap();
         assert!(!o.formats_given);
+        assert!(!o.universal);
         assert_eq!(o.formats, Format::defaults());
+        if cfg!(target_os = "macos") {
+            assert!(options(vec!["synth".into(), "--universal".into()]).unwrap().0.universal);
+        } else {
+            assert!(options(vec!["synth".into(), "--universal".into()]).is_err());
+        }
         assert!(options(vec![]).is_err());
     }
 }
