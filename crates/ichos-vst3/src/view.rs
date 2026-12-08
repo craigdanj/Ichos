@@ -6,8 +6,10 @@ use std::cell::{Cell, RefCell};
 use std::ffi::{CStr, c_char, c_void};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
+#[cfg(target_os = "linux")]
+use vst3::ComWrapper;
 use vst3::Steinberg::*;
-use vst3::{Class, ComPtr, ComRef, ComWrapper};
+use vst3::{Class, ComPtr, ComRef};
 
 #[cfg(target_os = "linux")]
 use vst3::Steinberg::Linux::{IRunLoop, IRunLoopTrait, ITimerHandler, ITimerHandlerTrait};

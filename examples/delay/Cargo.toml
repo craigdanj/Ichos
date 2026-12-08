@@ -20,3 +20,6 @@ vendor = "Ichos"
 au-type = "aufx"
 au-subtype = "Dely"
 au-manufacturer = "Ichs"
+
+[lints]
+workspace = true
