@@ -139,6 +139,12 @@ pub trait HostedPlugin: Send {
     /// Opens the editor inside `parent`. Returns its size in pixels.
     fn open_editor(&mut self, parent: ParentWindow) -> Result<(u32, u32), EditorError>;
     fn close_editor(&mut self);
+    /// Whether the open editor can be resized.
+    fn can_resize_editor(&self) -> bool;
+    /// Resizes the open editor, letting the plugin adjust the size first.
+    /// Returns the size it took, or `None` if it can't be resized (size the
+    /// window to what [`HostedPlugin::open_editor`] returned instead).
+    fn resize_editor(&mut self, width: u32, height: u32) -> Option<(u32, u32)>;
     /// Main-thread housekeeping (editor timers, deferred callbacks).
     fn idle(&mut self);
 }
