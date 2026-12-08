@@ -30,6 +30,9 @@ pub struct PluginInfo {
     pub wants_midi: bool,
     /// Whether the plugin sends note and MIDI events (arpeggiators, sequencers).
     pub produces_midi: bool,
+    /// Whether the plugin handles per-note [`crate::EventKind::NoteExpression`]
+    /// events. VST3 hosts only send them to plugins that advertise them.
+    pub note_expressions: bool,
 }
 
 impl PluginInfo {
@@ -48,6 +51,7 @@ impl PluginInfo {
             sidechain_channels: 0,
             wants_midi: false,
             produces_midi: false,
+            note_expressions: false,
         }
     }
 

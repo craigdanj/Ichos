@@ -318,6 +318,7 @@ mod tests {
             sidechain_channels: 0,
             wants_midi: true,
             produces_midi: false,
+            note_expressions: false,
         };
         type Params = NoParams;
         fn params(&self) -> Arc<NoParams> {

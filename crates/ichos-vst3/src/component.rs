@@ -73,6 +73,7 @@ impl<P: Plugin> Class for Component<P> {
         IProcessContextRequirements,
         IEditController,
         IMidiMapping,
+        INoteExpressionController,
     );
 }
 
@@ -525,6 +526,20 @@ impl<P: Plugin> Component<P> {
                                 note_id: n.noteId,
                             })
                         }
+                        t if t == Event_::EventTypes_::kNoteExpressionValueEvent as u32
+                            && P::INFO.note_expressions =>
+                        {
+                            let n = e.__field0.noteExpressionValue;
+                            crate::expression::from_type_id(n.typeId).map(|expression| {
+                                EventKind::NoteExpression {
+                                    note_id: n.noteId,
+                                    channel: -1,
+                                    key: -1,
+                                    expression,
+                                    value: crate::expression::to_plain(expression, n.value),
+                                }
+                            })
+                        }
                         t if t == Event_::EventTypes_::kPolyPressureEvent as u32 => {
                             let n = e.__field0.polyPressure;
                             Some(EventKind::PolyPressure {
@@ -654,6 +669,20 @@ fn to_vst_event(e: &Event) -> Option<vst3::Steinberg::Vst::Event> {
                 pitch: key as i16,
                 pressure,
                 noteId: -1,
+            };
+        }
+        EventKind::NoteExpression {
+            note_id,
+            expression,
+            value,
+            ..
+        } => {
+            let type_id = crate::expression::to_type_id(expression)?;
+            out.r#type = Event_::EventTypes_::kNoteExpressionValueEvent as u16;
+            out.__field0.noteExpressionValue = NoteExpressionValueEvent {
+                typeId: type_id,
+                noteId: note_id,
+                value: crate::expression::to_normalized(expression, value),
             };
         }
         other => {

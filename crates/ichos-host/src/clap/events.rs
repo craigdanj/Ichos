@@ -2,7 +2,7 @@
 
 use crate::ParamChange;
 use clap_sys::events::*;
-use ichos_core::{Event, EventKind};
+use ichos_core::{Event, EventKind, NoteExpression};
 
 /// Storage big enough for any event we send.
 #[repr(C)]
@@ -12,7 +12,19 @@ union Slot {
     note: clap_event_note,
     midi: clap_event_midi,
     param: clap_event_param_value,
+    expression: clap_event_note_expression,
 }
+
+/// CLAP's expression IDs, indexed by the ID.
+const EXPRESSIONS: [NoteExpression; 7] = [
+    NoteExpression::Volume,
+    NoteExpression::Pan,
+    NoteExpression::Tuning,
+    NoteExpression::Vibrato,
+    NoteExpression::Expression,
+    NoteExpression::Brightness,
+    NoteExpression::Pressure,
+];
 
 fn header<T>(type_: u16, time: u32) -> clap_event_header {
     clap_event_header {
@@ -99,6 +111,29 @@ impl InputEvents {
                 velocity,
                 note_id,
             } => note(CLAP_EVENT_NOTE_OFF, channel, key, velocity, note_id),
+            EventKind::NoteExpression {
+                note_id,
+                channel,
+                key,
+                expression,
+                value,
+            } => Slot {
+                expression: clap_event_note_expression {
+                    header: header::<clap_event_note_expression>(
+                        CLAP_EVENT_NOTE_EXPRESSION,
+                        e.time,
+                    ),
+                    expression_id: EXPRESSIONS
+                        .iter()
+                        .position(|x| *x == expression)
+                        .unwrap_or(0) as i32,
+                    note_id,
+                    port_index: 0,
+                    channel,
+                    key,
+                    value: value as f64,
+                },
+            },
             other => {
                 let (data, _) = other.to_midi();
                 Slot {
@@ -191,6 +226,24 @@ unsafe extern "C" fn try_push(
             let m = unsafe { &*(event as *const clap_event_midi) };
             if let Some(kind) = EventKind::from_midi(&m.data) {
                 c.events.push(Event::new(h.time, kind));
+            }
+        }
+        CLAP_EVENT_NOTE_EXPRESSION => {
+            let n = unsafe { &*(event as *const clap_event_note_expression) };
+            if let Some(&expression) = usize::try_from(n.expression_id)
+                .ok()
+                .and_then(|i| EXPRESSIONS.get(i))
+            {
+                c.events.push(Event::new(
+                    h.time,
+                    EventKind::NoteExpression {
+                        note_id: n.note_id,
+                        channel: n.channel,
+                        key: n.key,
+                        expression,
+                        value: n.value as f32,
+                    },
+                ));
             }
         }
         CLAP_EVENT_PARAM_VALUE => {

@@ -316,6 +316,9 @@ impl<P: Plugin> Instance<P> {
         let header = std::mem::size_of::<LV2_Atom_Event>() as u32;
         for e in self.shell.output_events() {
             let (bytes, len) = e.kind.to_midi();
+            if len == 0 {
+                continue; // no MIDI 1.0 form (note expressions)
+            }
             let size = unsafe { (*seq).atom.size };
             let needed = header + pad(len as u32);
             if size + needed > self.midi_capacity {
