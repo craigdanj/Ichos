@@ -18,3 +18,7 @@ workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
+
+[dev-dependencies]
+# The `editor` example's window.
+winit = "0.30"

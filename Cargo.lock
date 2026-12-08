@@ -1854,6 +1854,7 @@ dependencies = [
  "libc",
  "libloading",
  "vst3",
+ "winit",
 ]
 
 [[package]]
