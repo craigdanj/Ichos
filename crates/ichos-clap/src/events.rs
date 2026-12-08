@@ -224,6 +224,21 @@ pub(crate) unsafe fn write_output_events<P: Plugin>(
                 };
                 unsafe { push(list, &event) }
             }
+            EventKind::NoteEnd {
+                channel,
+                key,
+                note_id,
+            } => {
+                let note = clap_event_note {
+                    header: header::<clap_event_note>(CLAP_EVENT_NOTE_END, e.time),
+                    note_id,
+                    port_index: 0,
+                    channel: channel as i16,
+                    key: key as i16,
+                    velocity: 0.0,
+                };
+                unsafe { push(list, &note) }
+            }
             other => {
                 let (data, _) = other.to_midi();
                 let midi = clap_event_midi {

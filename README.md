@@ -175,6 +175,35 @@ itself. Undo replays the old values through the host, so automation
 recording sees them. To record your own multi-parameter actions as one
 step, wrap them in `GuiHost::begin_group` / `end_group`.
 
+## Voices for instruments
+
+`ichos::voices::Voices<V>` runs a fixed pool of your voices. You implement
+`Voice` (`start`, `release`, `is_active`, `reset`), and it decides which voice
+plays which note:
+
+- polyphonic, mono or legato modes, with stealing by oldest, quietest, lowest
+  or highest note (released notes go first);
+- glide (always, or legato only), unison with a spread for detune and pan,
+  and the sustain and sostenuto pedals;
+- pitch bend, channel pressure, poly aftertouch, and per-note expressions
+  (MPE and CLAP/VST3 note expressions) matched by note ID;
+- note ends reported back to the host, so CLAP polyphonic modulation knows
+  when a voice finishes.
+
+`process` splits the block at events and every few frames (`control_frames`),
+so a voice reads `note.frequency()` and its expressions once per chunk. It
+never allocates. `examples/poly-synth` uses it:
+
+```rust
+self.voices.process(context.events, frames, |voices, range| {
+    for (voice, note) in voices.active_mut() {
+        voice.osc.set_frequency(note.frequency(), sample_rate);
+        // render `range` of the output
+    }
+});
+self.voices.take_note_ends(context.output_events, 0);
+```
+
 ## MIDI learn
 
 Every plugin that takes MIDI input can have hardware controllers linked to its

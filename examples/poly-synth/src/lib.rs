@@ -1,16 +1,17 @@
 //! A 16-voice subtractive synth: oscillator → low-pass filter → amp envelope.
 //!
 //! Shows the pieces most Ichos plugins use: parameters, smoothing,
-//! sample-accurate events, voice allocation without allocating, factory and
+//! sample-accurate events, voice management (`ichos::voices`), factory and
 //! user presets, undo and redo, and an egui editor with an on-screen keyboard.
 
 use ichos::dsp::{
-    Adsr, AdsrSettings, FilterMode, Oscillator, Smoother, Svf, Waveform, db_to_gain, note_to_hz,
+    Adsr, AdsrSettings, FilterMode, Oscillator, Smoother, Svf, Waveform, db_to_gain,
 };
 use ichos::dsp::monitor::{Scope, TapReader, TapWriter, audio_tap};
 use ichos::gui::{Keyboard, PresetBar, create_editor, param_choice, param_slider, scope, undo_buttons};
 use ichos::{Preset, PresetLibrary};
 use ichos::prelude::*;
+use ichos::voices::{NoteState, Voice, VoiceConfig, Voices};
 use ichos::{EventReceiver, EventSender, event_queue};
 use std::sync::Mutex;
 
@@ -129,25 +130,20 @@ pub fn factory_presets() -> Vec<Preset> {
         .collect()
 }
 
+/// One voice: oscillator → filter → amp envelope. Which note it plays is
+/// `ichos::voices::Voices`' business.
 #[derive(Debug, Clone)]
-struct Voice {
-    note: u8,
-    channel: u8,
+struct SynthVoice {
     velocity: f32,
-    /// Higher is newer. Used to steal the oldest voice.
-    started: u64,
     osc: Oscillator,
     filter: Svf,
     env: Adsr,
 }
 
-impl Voice {
+impl SynthVoice {
     fn new() -> Self {
         Self {
-            note: 0,
-            channel: 0,
             velocity: 0.0,
-            started: 0,
             osc: Oscillator::default(),
             filter: Svf::new(FilterMode::LowPass),
             env: Adsr::new(48_000.0),
@@ -155,13 +151,35 @@ impl Voice {
     }
 }
 
+impl Voice for SynthVoice {
+    fn start(&mut self, note: &NoteState) {
+        if !self.env.is_active() {
+            self.osc.reset(0.0);
+            self.filter.reset();
+        }
+        self.velocity = note.velocity;
+        self.env.note_on();
+    }
+
+    fn release(&mut self, _: &NoteState) {
+        self.env.note_off();
+    }
+
+    fn is_active(&self) -> bool {
+        self.env.is_active()
+    }
+
+    fn reset(&mut self) {
+        self.env.reset();
+        self.filter.reset();
+    }
+}
+
 #[derive(Debug)]
 pub struct PolySynth {
     params: Arc<SynthParams>,
-    voices: [Voice; VOICES],
+    voices: Voices<SynthVoice>,
     sample_rate: f32,
-    note_counter: u64,
-    pitch_bend: f32,
     gain: Smoother,
     cutoff: Smoother,
     /// Notes from the on-screen keyboard. The GUI end is shared because hosts
@@ -182,10 +200,17 @@ impl Default for PolySynth {
         let (tap, tap_reader) = audio_tap(1, 8192);
         Self {
             params: Arc::new(SynthParams::default()),
-            voices: std::array::from_fn(|_| Voice::new()),
+            voices: Voices::new(
+                VoiceConfig {
+                    polyphony: VOICES,
+                    pitch_bend_range: PITCH_BEND_SEMITONES,
+                    control_frames: CONTROL_RATE,
+                    ..VoiceConfig::default()
+                },
+                48_000.0,
+                |_| SynthVoice::new(),
+            ),
             sample_rate: 48_000.0,
-            note_counter: 0,
-            pitch_bend: 0.0,
             gain: Smoother::new(20.0),
             cutoff: Smoother::new(10.0),
             keyboard_tx: Arc::new(Mutex::new(tx)),
@@ -198,61 +223,6 @@ impl Default for PolySynth {
 }
 
 impl PolySynth {
-    fn handle(&mut self, event: EventKind) {
-        match event {
-            EventKind::NoteOn {
-                channel,
-                key,
-                velocity,
-                ..
-            } => {
-                self.note_counter += 1;
-                // Reuse a voice already playing this note, else a free one, else the oldest.
-                let index = self
-                    .voices
-                    .iter()
-                    .position(|v| v.env.is_active() && v.note == key && v.channel == channel)
-                    .or_else(|| self.voices.iter().position(|v| !v.env.is_active()))
-                    .unwrap_or_else(|| {
-                        let oldest = self
-                            .voices
-                            .iter()
-                            .enumerate()
-                            .min_by_key(|(_, v)| v.started);
-                        oldest.map_or(0, |(i, _)| i)
-                    });
-                let voice = &mut self.voices[index];
-                if !voice.env.is_active() {
-                    voice.osc.reset(0.0);
-                    voice.filter.reset();
-                }
-                voice.note = key;
-                voice.channel = channel;
-                voice.velocity = velocity;
-                voice.started = self.note_counter;
-                voice.env.note_on();
-            }
-            EventKind::NoteOff { channel, key, .. } => {
-                for v in self
-                    .voices
-                    .iter_mut()
-                    .filter(|v| v.note == key && v.channel == channel)
-                {
-                    v.env.note_off();
-                }
-            }
-            EventKind::PitchBend { value, .. } => self.pitch_bend = value * PITCH_BEND_SEMITONES,
-            // CC 120 all sound off, CC 123 all notes off.
-            EventKind::ControlChange { cc: 120, .. } => {
-                self.voices.iter_mut().for_each(|v| v.env.reset())
-            }
-            EventKind::ControlChange { cc: 123, .. } => {
-                self.voices.iter_mut().for_each(|v| v.env.note_off())
-            }
-            _ => {}
-        }
-    }
-
     /// Reads parameters once per block and pushes them into every voice.
     fn apply_block_params(&mut self) {
         let p = &self.params;
@@ -263,7 +233,7 @@ impl PolySynth {
             release: p.release.value(),
         };
         let wave = Waveform::from(p.wave.value());
-        for v in &mut self.voices {
+        for v in self.voices.voices_mut() {
             v.env.set(settings);
             v.osc.waveform = wave;
         }
@@ -296,7 +266,8 @@ impl Plugin for PolySynth {
 
     fn prepare(&mut self, config: &ProcessConfig) -> bool {
         self.sample_rate = config.sample_rate as f32;
-        for v in &mut self.voices {
+        self.voices.set_sample_rate(self.sample_rate);
+        for v in self.voices.voices_mut() {
             v.env.set_sample_rate(self.sample_rate);
         }
         self.gain.prepare(config.sample_rate);
@@ -305,12 +276,8 @@ impl Plugin for PolySynth {
     }
 
     fn reset(&mut self) {
-        for v in &mut self.voices {
-            v.env.reset();
-            v.filter.reset();
-        }
+        self.voices.reset();
         self.snap = true;
-        self.pitch_bend = 0.0;
     }
 
     fn process(
@@ -319,43 +286,41 @@ impl Plugin for PolySynth {
         context: &mut ProcessContext<'_>,
     ) -> ProcessStatus {
         while let Some(event) = self.keyboard_rx.try_recv() {
-            self.handle(event);
+            self.voices.handle(&event);
         }
         self.apply_block_params();
 
         let resonance = self.params.resonance.value();
-        let mut events = context.events.iter().peekable();
+        let sample_rate = self.sample_rate;
         let frames = buffer.frames();
-        let out = buffer.channel_mut(0);
-
-        for (i, sample) in out.iter_mut().enumerate().take(frames) {
-            while let Some(e) = events.next_if(|e| e.time as usize <= i) {
-                self.handle(e.kind);
+        let out = &mut buffer.channel_mut(0)[..frames];
+        out.fill(0.0);
+        let cutoff = &mut self.cutoff;
+        // Voices plays the notes and splits the block at each event and
+        // every CONTROL_RATE frames; filters and pitches update per chunk.
+        self.voices.process(context.events, frames, |voices, range| {
+            let cutoff_now = cutoff.current();
+            for _ in range.clone() {
+                cutoff.next_sample();
             }
-            let cutoff = self.cutoff.next_sample();
-            let update_controls = i % CONTROL_RATE == 0;
-            let mut mix = 0.0;
-            for v in self.voices.iter_mut().filter(|v| v.env.is_active()) {
-                if update_controls {
-                    v.osc.set_frequency(
-                        note_to_hz(v.note as f32 + self.pitch_bend),
-                        self.sample_rate,
-                    );
-                    v.filter.set(cutoff, resonance, self.sample_rate);
+            for (v, note) in voices.active_mut() {
+                v.osc.set_frequency(note.frequency(), sample_rate);
+                v.filter.set(cutoff_now, resonance, sample_rate);
+                for sample in &mut out[range.clone()] {
+                    let level = v.env.next_sample() * v.velocity;
+                    *sample += v.filter.process(v.osc.next_sample()) * level;
                 }
-                let level = v.env.next_sample() * v.velocity;
-                mix += v.filter.process(v.osc.next_sample()) * level;
             }
-            *sample = mix * self.gain.next_sample();
+        });
+        for sample in out.iter_mut() {
+            *sample *= self.gain.next_sample();
         }
-        // Events timed past the end of the block (shouldn't happen) still count.
-        for e in events {
-            self.handle(e.kind);
-        }
+        // so hosts that track notes (CLAP) know which have finished
+        self.voices.take_note_ends(context.output_events, frames.saturating_sub(1) as u32);
         buffer.copy_to_all(0);
         self.tap.write(&[buffer.channel(0)]);
 
-        if self.voices.iter().any(|v| v.env.is_active()) {
+        if self.voices.is_active() {
             ProcessStatus::Normal
         } else {
             ProcessStatus::Sleep

@@ -23,6 +23,10 @@ Verification (highest priority):
 - Run a `--universal` bundle's x86_64 slice in a DAW under Rosetta (bundles build,
   link and sign; the x86_64 half hasn't been run yet).
 - Load the example plugins in Ableton Live, Logic Pro, Reaper and Bitwig.
+- In a DAW, check what the new integration pieces only have automated tests for:
+  presets in each host's browser (and AU factory presets through clap-wrapper), MIDI
+  learn recording automation, the native file dialog inside a plugin window (macOS
+  sheet, Windows, Linux portal), and CLAP note-end events with polyphonic modulation.
 - Host a separate-controller VST3 (the most common layout in commercial plugins) with `ichos-host`.
 
 Features:
