@@ -1,9 +1,10 @@
 use crate::ids::IdMap;
 use crate::util::{SendPtr, copy_wstr, read_wstr};
 use crate::view::View;
-use ichos_core::wrapper::{ParamTable, Shell, WrapperParams};
-use ichos_core::{Editor, Event, EventKind, ParamEdit, Plugin, QueuedHost, Tail, Transport};
-use ichos_params::{load_state, save_state};
+use ichos_core::wrapper::{ParamTable, Shell, WrapperParams, load_state, save_state};
+use ichos_core::{
+    Editor, Event, EventKind, ParamEdit, Plugin, PluginState, QueuedHost, Tail, Transport,
+};
 use std::ffi::{CStr, c_char, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::AtomicBool;
@@ -20,6 +21,8 @@ pub(crate) struct Shared<P: Plugin> {
     pub ids: IdMap,
     pub shell: Mutex<Shell<P>>,
     pub editor: Mutex<Option<Box<dyn Editor>>>,
+    /// The plugin's own saved state ([`Plugin::state`]).
+    pub state: Option<Arc<dyn PluginState>>,
     pub gui_host: Arc<QueuedHost>,
     pub handler: Mutex<Option<SendPtr<ComPtr<IComponentHandler>>>>,
     /// Set while the host is drawing the editor via a run-loop timer (Linux).
@@ -84,6 +87,7 @@ impl<P: Plugin> Component<P> {
         let table = Arc::new(table);
         let ids = IdMap::new(&table, P::INFO.wants_midi);
         let editor = plugin.editor();
+        let state = plugin.state();
         let shared = Arc::new_cyclic(|weak: &std::sync::Weak<Shared<P>>| {
             let weak = weak.clone();
             let gui_host = Arc::new(QueuedHost::new(move || {
@@ -101,6 +105,7 @@ impl<P: Plugin> Component<P> {
                 ids,
                 shell: Mutex::new(Shell::new(plugin, table)),
                 editor: Mutex::new(editor),
+                state,
                 gui_host,
                 handler: Mutex::new(None),
                 has_timer: AtomicBool::new(false),
@@ -299,12 +304,10 @@ impl<P: Plugin> IComponentTrait for Component<P> {
             return kResultFalse;
         };
         guard(kResultFalse, || {
-            let Ok(text) = std::str::from_utf8(&data) else {
-                return kResultFalse;
-            };
-            match load_state(self.shared.table.params(), text) {
-                Ok(()) => kResultOk,
-                Err(_) => kResultFalse,
+            if load_state(&self.shared.table, self.shared.state.as_deref(), &data) {
+                kResultOk
+            } else {
+                kResultFalse
             }
         })
     }
@@ -313,8 +316,10 @@ impl<P: Plugin> IComponentTrait for Component<P> {
         let Some(stream) = (unsafe { ComRef::from_raw(state) }) else {
             return kInvalidArgument;
         };
-        let text = guard(String::new(), || save_state(self.shared.table.params()));
-        let mut bytes = text.as_bytes();
+        let data = guard(Vec::new(), || {
+            save_state(&self.shared.table, self.shared.state.as_deref())
+        });
+        let mut bytes = &data[..];
         while !bytes.is_empty() {
             let mut written = 0;
             let result = unsafe {

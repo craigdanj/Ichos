@@ -165,6 +165,13 @@ pub trait Plugin: Default + Send + 'static {
         None
     }
 
+    /// State that isn't a parameter (loaded samples or wavetables, MIDI-learn
+    /// links, a preset name), saved with the parameters in the host's
+    /// project. Called once, on the main thread, right after [`Plugin::editor`].
+    fn state(&mut self) -> Option<Arc<dyn PluginState>> {
+        None
+    }
+
     /// Processing delay in samples, so hosts can compensate for it.
     /// Read after each [`Plugin::prepare`].
     fn latency_samples(&self) -> u32 {
@@ -175,4 +182,21 @@ pub trait Plugin: Default + Send + 'static {
     fn tail(&self) -> Tail {
         Tail::None
     }
+}
+
+/// Extra plugin state, returned by [`Plugin::state`].
+///
+/// Both methods run on the main thread, possibly while audio is running, so
+/// share data with the audio thread the same way the editor does (atomics,
+/// queues, `Arc` swaps).
+///
+/// On load, wrappers restore the parameters first and then call
+/// [`PluginState::load`], so it may override parameter values.
+pub trait PluginState: Send + Sync + 'static {
+    /// The current state as bytes.
+    fn save(&self) -> Vec<u8>;
+
+    /// Restores bytes from [`PluginState::save`], possibly from an older
+    /// version of the plugin. Return `false` if they can't be used.
+    fn load(&self, data: &[u8]) -> bool;
 }
