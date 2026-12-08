@@ -5,10 +5,13 @@
 //! reads, resamples and prepares it; `process` picks the result up without
 //! blocking and crossfades to it; and the replaced IR goes back to the worker
 //! thread to be freed. The file's path is saved with the project
-//! ([`PluginState`]) and reloaded when the sample rate changes.
+//! ([`PluginState`]) and reloaded when the sample rate changes. The editor
+//! shows the output's levels and spectrum, fed from the audio thread through a
+//! [`LevelMeter`] and an [`audio_tap`].
 
 use ichos::dsp::fx::{ConvolutionReverb, Impulse};
-use ichos::gui::{create_editor, param_slider, undo_buttons};
+use ichos::dsp::monitor::{LevelMeter, MeterBallistics, Spectrum, TapReader, TapWriter, audio_tap};
+use ichos::gui::{create_editor, level_meter, param_slider, spectrum, undo_buttons};
 use ichos::prelude::*;
 use ichos::{LoadReceiver, LoadStatus, Loader, PluginState, loader};
 use std::path::PathBuf;
@@ -128,11 +131,28 @@ pub struct Convolver {
     reverb: Option<ConvolutionReverb>,
     /// A loaded IR waiting for the previous crossfade to finish.
     pending: Option<Impulse>,
+    /// Output levels and samples for the editor's meter and spectrum.
+    meter: Arc<LevelMeter>,
+    tap: TapWriter,
+    /// The editor's end of the tap, until `editor` takes it.
+    tap_reader: Option<TapReader>,
+}
+
+/// The editor's state.
+struct View {
+    params: Arc<ConvolverParams>,
+    shared: Arc<Shared>,
+    typed: String,
+    meter: Arc<LevelMeter>,
+    ballistics: MeterBallistics,
+    tap: Option<TapReader>,
+    spectrum: Spectrum,
 }
 
 impl Default for Convolver {
     fn default() -> Self {
         let (loader, receiver) = loader();
+        let (tap, tap_reader) = audio_tap(2, 16_384);
         Self {
             params: Arc::new(ConvolverParams::default()),
             shared: Arc::new(Shared {
@@ -143,6 +163,9 @@ impl Default for Convolver {
             receiver,
             reverb: None,
             pending: None,
+            meter: Arc::new(LevelMeter::new(2)),
+            tap,
+            tap_reader: Some(tap_reader),
         }
     }
 }
@@ -219,10 +242,15 @@ impl Plugin for Convolver {
             self.receiver.retire(old); // freed on the loader's thread
         }
         let _ = reverb.set(self.params.mix.value());
-        let mut channels = buffer.channels_mut();
-        if let (Some(left), Some(right)) = (channels.next(), channels.next()) {
-            reverb.process(&mut [left, right]);
+        {
+            let mut channels = buffer.channels_mut();
+            if let (Some(left), Some(right)) = (channels.next(), channels.next()) {
+                reverb.process(&mut [left, right]);
+            }
         }
+        let output = [buffer.channel(0), buffer.channel(1)];
+        self.meter.write(&output);
+        self.tap.write(&output);
         ProcessStatus::Normal
     }
 
@@ -236,37 +264,65 @@ impl Plugin for Convolver {
     }
 
     fn editor(&mut self) -> Option<Box<dyn Editor>> {
-        let state = (self.params.clone(), self.shared.clone(), String::new());
-        Some(create_editor((460, 220), state, |ui, (params, shared, typed)| {
+        let view = View {
+            params: self.params.clone(),
+            shared: self.shared.clone(),
+            typed: String::new(),
+            meter: self.meter.clone(),
+            ballistics: MeterBallistics::new(2),
+            tap: self.tap_reader.take(),
+            spectrum: Spectrum::new(4096, 48_000.0),
+        };
+        Some(create_editor((520, 330), view, |ui, v| {
             ui.horizontal(|ui| {
                 ui.heading("Ichos Convolver");
-                undo_buttons(ui, &**params);
+                undo_buttons(ui, &*v.params);
             });
-            param_slider(ui, &params.mix);
+            param_slider(ui, &v.params.mix);
             ui.add_space(8.0);
             ui.label("Impulse response: type a path, or drop a WAV or FLAC file on this window.");
             ui.horizontal(|ui| {
-                let field = ui.add(egui_text(typed));
+                let field = ui.add(egui_text(&mut v.typed));
                 let enter = field.lost_focus() && ui.input(|i| i.key_pressed(ichos::gui::egui::Key::Enter));
-                if (ui.button("Load").clicked() || enter) && !typed.trim().is_empty() {
-                    shared.request(Some(PathBuf::from(typed.trim())));
+                if (ui.button("Load").clicked() || enter) && !v.typed.trim().is_empty() {
+                    v.shared.request(Some(PathBuf::from(v.typed.trim())));
                 }
                 if ui.button(BUILT_IN).clicked() {
-                    shared.request(None);
+                    v.shared.request(None);
                 }
             });
             let dropped = ui.input(|i| i.raw.dropped_files.first().map(|f| f.path().to_path_buf()).filter(|p| !p.as_os_str().is_empty()));
             if let Some(path) = dropped {
-                *typed = path.display().to_string();
-                shared.request(Some(path));
+                v.typed = path.display().to_string();
+                v.shared.request(Some(path));
             }
-            let status = match shared.status() {
+            let status = match v.shared.status() {
                 LoadStatus::Idle => BUILT_IN.to_string(),
                 LoadStatus::Loading(name) => format!("Loading {name}…"),
                 LoadStatus::Ready(name) | LoadStatus::Loaded(name) => format!("Playing {name}"),
                 LoadStatus::Failed { label, error } => format!("Couldn't load {label}: {error}"),
             };
             ui.label(status);
+            ui.add_space(8.0);
+
+            // output monitoring: levels and spectrum, read at the GUI's frame rate
+            let sr = v.shared.sample_rate.load(Ordering::Acquire);
+            if sr > 0 && v.spectrum.sample_rate() != sr as f32 {
+                v.spectrum.set_sample_rate(sr as f32);
+            }
+            if let Some(tap) = &mut v.tap {
+                let spectrum = &mut v.spectrum;
+                tap.drain(|frame| spectrum.push((frame[0] + frame[1]) * 0.5));
+            }
+            let dt = ui.input(|i| i.unstable_dt);
+            v.ballistics.update(&v.meter.take(), dt);
+            ui.horizontal(|ui| {
+                if level_meter(ui, v.ballistics.readings(), 120.0).clicked() {
+                    v.ballistics.reset_clip();
+                }
+                let width = ui.available_width();
+                spectrum(ui, &v.spectrum, ichos::gui::egui::vec2(width, 120.0));
+            });
         }))
     }
 }

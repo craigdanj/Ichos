@@ -7,7 +7,8 @@
 use ichos::dsp::{
     Adsr, AdsrSettings, FilterMode, Oscillator, Smoother, Svf, Waveform, db_to_gain, note_to_hz,
 };
-use ichos::gui::{Keyboard, PresetBar, create_editor, param_choice, param_slider, undo_buttons};
+use ichos::dsp::monitor::{Scope, TapReader, TapWriter, audio_tap};
+use ichos::gui::{Keyboard, PresetBar, create_editor, param_choice, param_slider, scope, undo_buttons};
 use ichos::{Preset, PresetLibrary};
 use ichos::prelude::*;
 use ichos::{EventReceiver, EventSender, event_queue};
@@ -170,11 +171,15 @@ pub struct PolySynth {
     /// Set by `reset`: start the next block at the parameter values rather
     /// than gliding (hosts often set parameters just before playback).
     snap: bool,
+    /// The output, for the editor's oscilloscope.
+    tap: TapWriter,
+    tap_reader: Option<TapReader>,
 }
 
 impl Default for PolySynth {
     fn default() -> Self {
         let (tx, rx) = event_queue(256);
+        let (tap, tap_reader) = audio_tap(1, 8192);
         Self {
             params: Arc::new(SynthParams::default()),
             voices: std::array::from_fn(|_| Voice::new()),
@@ -186,6 +191,8 @@ impl Default for PolySynth {
             keyboard_tx: Arc::new(Mutex::new(tx)),
             keyboard_rx: rx,
             snap: true,
+            tap,
+            tap_reader: Some(tap_reader),
         }
     }
 }
@@ -342,6 +349,7 @@ impl Plugin for PolySynth {
             self.handle(e.kind);
         }
         buffer.copy_to_all(0);
+        self.tap.write(&[buffer.channel(0)]);
 
         if self.voices.iter().any(|v| v.env.is_active()) {
             ProcessStatus::Normal
@@ -356,11 +364,13 @@ impl Plugin for PolySynth {
             self.keyboard_tx.clone(),
             Keyboard::default(),
             PresetBar::new(PresetLibrary::new(&Self::INFO, factory_presets())),
+            self.tap_reader.take(),
+            Scope::new(1, 600),
         );
         Some(create_editor(
-            (560, 340),
+            (560, 420),
             state,
-            |ui, (params, keyboard_tx, keyboard, presets)| {
+            |ui, (params, keyboard_tx, keyboard, presets, tap, wave)| {
                 ui.horizontal(|ui| {
                     ui.heading(Self::INFO.name);
                     undo_buttons(ui, &**params);
@@ -384,7 +394,12 @@ impl Plugin for PolySynth {
                         param_slider(ui, &params.release);
                     });
                 });
-                ui.add_space(12.0);
+                if let Some(tap) = tap {
+                    tap.drain(|frame| wave.push(frame));
+                }
+                ui.add_space(6.0);
+                scope(ui, &wave.window(), ichos::gui::egui::vec2(ui.available_width(), 70.0));
+                ui.add_space(6.0);
                 ui.label("Play with the mouse, a MIDI keyboard, or A–L on your keyboard (Z / X change octave).");
                 if let Ok(mut tx) = keyboard_tx.lock() {
                     keyboard.show(ui, &mut tx);

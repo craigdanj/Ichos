@@ -1823,6 +1823,7 @@ name = "ichos-dsp"
 version = "0.2.0"
 dependencies = [
  "realfft",
+ "rtrb",
  "rustfft",
 ]
 
@@ -1833,6 +1834,7 @@ dependencies = [
  "eframe",
  "egui",
  "ichos-core",
+ "ichos-dsp",
  "ichos-egui-baseview",
  "ichos-params",
  "raw-window-handle",
