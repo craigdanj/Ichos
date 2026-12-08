@@ -4,12 +4,14 @@
 mod envelope;
 pub mod fft;
 mod filter;
+pub mod fx;
 mod oscillator;
 mod smoother;
 
 pub use envelope::{Adsr, AdsrSettings};
 pub use fft::{Complex32, Fft, FftError};
 pub use filter::{FilterMode, Svf};
+pub use fx::{Chorus, DelayLine, Phaser, Reverb};
 pub use oscillator::{Oscillator, Waveform};
 pub use smoother::Smoother;
 
