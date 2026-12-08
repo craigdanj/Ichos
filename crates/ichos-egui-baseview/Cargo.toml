@@ -23,3 +23,7 @@ log = []
 tracing = []
 ## Works around keyboard input sometimes not reaching the editor (upstream issue #20).
 keyboard_focus_workaround = []
+
+# Vendored upstream code: deliberately not held to the workspace lints
+# (they deny `unsafe`, which the window and GL code needs).
+[lints]
