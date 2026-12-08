@@ -749,6 +749,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "convolver"
+version = "0.2.0"
+dependencies = [
+ "ichos",
+]
+
+[[package]]
 name = "copypasta"
 version = "0.10.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

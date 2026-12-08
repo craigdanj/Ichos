@@ -8,11 +8,13 @@
 //! [`Plugin::process`] runs on the audio thread. Inside it, never allocate,
 //! lock a mutex, do file or network I/O, or wait on another thread. Do those
 //! in [`Plugin::prepare`] or on another thread, and pass data in through
-//! atomics or lock-free queues such as [`event_queue`].
+//! atomics or lock-free queues such as [`event_queue`]. To load files (or
+//! build anything slow) for the audio thread, use a [`loader`].
 
 mod buffer;
 mod editor;
 mod event;
+pub mod loader;
 mod offline;
 mod plugin;
 pub mod preset;
@@ -29,6 +31,7 @@ pub use editor::{
 pub use event::{
     Event, EventKind, EventOutput, EventReceiver, EventSender, NoteExpression, event_queue,
 };
+pub use loader::{LoadReceiver, LoadStatus, Loader, loader};
 pub use offline::{OfflineRender, Rendered, render, render_offline};
 pub use plugin::{
     BYPASS_ID, Plugin, PluginInfo, PluginKind, PluginState, ProcessConfig, ProcessContext,
