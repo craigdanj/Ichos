@@ -1,6 +1,6 @@
 # Ichos
 
-A Rust framework for audio applications and plugins, in the spirit of JUCE.
+A Rust framework for audio applications and plugins.
 
 Write your audio code once as a `Plugin`, and run it as:
 
