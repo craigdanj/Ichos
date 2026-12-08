@@ -18,6 +18,7 @@
 
 mod embed;
 mod keyboard;
+mod midi_learn;
 mod monitor;
 mod presets;
 mod undo;
@@ -26,6 +27,7 @@ mod widgets;
 pub use egui;
 pub use ichos_core::GuiHost;
 pub use keyboard::Keyboard;
+pub use midi_learn::midi_learn_menu;
 pub use monitor::{level_meter, scope, spectrum};
 pub use presets::PresetBar;
 pub use undo::{undo_buttons, undo_host, undo_shortcuts};

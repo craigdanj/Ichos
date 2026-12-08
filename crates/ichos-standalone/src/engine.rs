@@ -3,8 +3,9 @@
 use crate::MAX_BLOCK_FRAMES;
 use crate::devices::InputAudio;
 use cpal::{FromSample, SizedSample};
+use ichos_core::wrapper::ParamTable;
 use ichos_core::{
-    Event, EventOutput, EventReceiver, OwnedBuffer, Plugin, ProcessConfig, ProcessContext,
+    Event, EventKind, EventOutput, EventReceiver, MidiMap, OwnedBuffer, Plugin, ProcessConfig, ProcessContext,
     ProcessStatus, Transport,
 };
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -30,6 +31,8 @@ pub(crate) struct Engine<P: Plugin> {
     sample_rate: f64,
     position: i64,
     failed: Arc<AtomicBool>,
+    /// Finds parameters by hash for MIDI-mapped controllers.
+    table: ParamTable,
 }
 
 impl<P: Plugin> Engine<P> {
@@ -43,7 +46,9 @@ impl<P: Plugin> Engine<P> {
         let input_channels = input
             .as_ref()
             .map_or(0, |i| i.channels.min(ichos_core::MAX_CHANNELS));
+        let table = ParamTable::new(plugin.params());
         Self {
+            table,
             plugin,
             scratch: OwnedBuffer::new(config.output_channels, MAX_BLOCK_FRAMES),
             events: Vec::with_capacity(MAX_EVENTS),
@@ -90,6 +95,11 @@ impl<P: Plugin> Engine<P> {
 
     pub fn plugin_mut(&mut self) -> &mut P {
         &mut self.plugin
+    }
+
+    /// The MIDI controller links applied to incoming control changes.
+    pub fn midi_map(&self) -> Arc<MidiMap> {
+        self.table.midi_map().clone()
     }
 
     /// Set once the plugin panics. After that the engine outputs silence.
@@ -205,6 +215,22 @@ impl<P: Plugin> Engine<P> {
                 }
             }
         }
+        // Mapped controllers set their parameter instead of reaching the plugin.
+        let table = &self.table;
+        self.events.retain(|e| {
+            let EventKind::ControlChange { channel, cc, value } = e.kind else {
+                return true;
+            };
+            match table.midi_map().handle_cc(channel, cc, value) {
+                Some((hash, normalized)) => {
+                    if let Some(p) = table.by_hash(hash) {
+                        p.set_normalized(normalized);
+                    }
+                    false
+                }
+                None => true,
+            }
+        });
     }
 
     /// Input and output devices run on separate clocks. If input piles up
