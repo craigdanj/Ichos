@@ -184,7 +184,8 @@ impl Preset {
 
     /// Applies the preset. Each parameter that changes goes through `host` as a
     /// complete edit, so a DAW records it and an undo history can take it back
-    /// as one step. Then the plugin state, if both sides have one. Nothing
+    /// as one step (it's one [`GuiHost::begin_group`]). Then the plugin state,
+    /// if both sides have one. Nothing
     /// changes if the preset is malformed. Main thread only.
     pub fn apply(
         &self,
@@ -193,6 +194,7 @@ impl Preset {
         state: Option<&dyn PluginState>,
     ) -> Result<(), PresetError> {
         let values = self.values(params)?;
+        host.begin_group(&format!("Preset: {}", self.name));
         for (p, value) in params.list().into_iter().zip(values) {
             if (p.normalized() - value).abs() > 1e-6 {
                 host.begin_edit(p);
@@ -200,6 +202,7 @@ impl Preset {
                 host.end_edit(p);
             }
         }
+        host.end_group();
         match (state, &self.state) {
             (Some(state), Some(bytes)) if !state.load(bytes) => Err(PresetError::StateRejected),
             _ => Ok(()),

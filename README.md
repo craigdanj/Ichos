@@ -147,6 +147,16 @@ presets.show(ui, &*params, None);
 Loading a preset sends each change through the host as an edit, so DAWs
 record it. See `examples/poly-synth`.
 
+## Undo and redo
+
+Every egui editor records its parameter edits: one step per drag, click or
+typed value (quick repeats of one control merge), and one step per preset
+load. `ichos::gui::undo_buttons(ui, &*params)` adds ↶ ↷ buttons and the
+⌘Z / ⇧⌘Z (Ctrl+Z / Ctrl+Y) shortcuts; `generic_ui` handles the shortcuts by
+itself. Undo replays the old values through the host, so automation
+recording sees them. To record your own multi-parameter actions as one
+step, wrap them in `GuiHost::begin_group` / `end_group`.
+
 ## Crates
 
 | Crate | Purpose |

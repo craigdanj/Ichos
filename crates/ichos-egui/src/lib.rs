@@ -18,15 +18,17 @@
 mod embed;
 mod keyboard;
 mod presets;
+mod undo;
 mod widgets;
 
 pub use egui;
 pub use ichos_core::GuiHost;
 pub use keyboard::Keyboard;
 pub use presets::PresetBar;
+pub use undo::{undo_buttons, undo_host, undo_shortcuts};
 pub use widgets::{generic_ui, param_choice, param_slider, param_toggle};
 
-use ichos_core::{DirectHost, Editor, EditorError, EditorWindow, ParentWindow};
+use ichos_core::{DirectHost, Editor, EditorError, EditorWindow, ParentWindow, UndoHistory, UndoHost};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -42,7 +44,7 @@ pub(crate) struct Inner<S> {
 
 impl<S> Inner<S> {
     /// Draws one frame into `ui` with `host` available to the widgets.
-    pub(crate) fn draw(&mut self, ui: &mut egui::Ui, host: &Arc<dyn GuiHost>) {
+    pub(crate) fn draw(&mut self, ui: &mut egui::Ui, host: &Arc<UndoHost>) {
         set_host(ui.ctx(), host.clone());
         (self.ui)(ui, &mut self.state);
     }
@@ -54,6 +56,8 @@ pub struct EguiEditor<S> {
     min_size: (u32, u32),
     resizable: bool,
     inner: Arc<Mutex<Inner<S>>>,
+    /// Edits made in this editor, kept while its window closes and reopens.
+    history: Arc<UndoHistory>,
 }
 
 impl<S> std::fmt::Debug for EguiEditor<S> {
@@ -113,14 +117,20 @@ impl<S> EguiEditor<S> {
                 state,
                 ui: Box::new(ui),
             })),
+            history: Arc::new(UndoHistory::new()),
         }
+    }
+
+    /// Wraps the host a window gets so its edits are recorded for undo.
+    fn recording(&self, host: Arc<dyn GuiHost>) -> Arc<UndoHost> {
+        Arc::new(UndoHost::new(host, self.history.clone()))
     }
 }
 
 #[derive(Clone)]
-struct HostHandle(Arc<dyn GuiHost>);
+struct HostHandle(Arc<UndoHost>);
 
-fn set_host(ctx: &egui::Context, host: Arc<dyn GuiHost>) {
+fn set_host(ctx: &egui::Context, host: Arc<UndoHost>) {
     ctx.data_mut(|d| d.insert_temp(egui::Id::NULL, HostHandle(host)));
 }
 
@@ -128,7 +138,12 @@ fn set_host(ctx: &egui::Context, host: Arc<dyn GuiHost>) {
 /// edits through it. Falls back to [`DirectHost`] outside an Ichos editor.
 pub fn gui_host(ctx: &egui::Context) -> Arc<dyn GuiHost> {
     ctx.data(|d| d.get_temp::<HostHandle>(egui::Id::NULL))
-        .map_or_else(|| Arc::new(DirectHost) as Arc<dyn GuiHost>, |h| h.0)
+        .map_or_else(|| Arc::new(DirectHost) as Arc<dyn GuiHost>, |h| h.0 as Arc<dyn GuiHost>)
+}
+
+/// The undo-recording host of the editor currently drawing.
+pub(crate) fn current_undo_host(ctx: &egui::Context) -> Option<Arc<UndoHost>> {
+    ctx.data(|d| d.get_temp::<HostHandle>(egui::Id::NULL)).map(|h| h.0)
 }
 
 impl<S: Send + 'static> Editor for EguiEditor<S> {
@@ -139,6 +154,7 @@ impl<S: Send + 'static> Editor for EguiEditor<S> {
     fn run_window(&mut self, title: &str, host: Arc<dyn GuiHost>) -> Result<(), EditorError> {
         let size = self.size;
         let inner = self.inner.clone();
+        let host = self.recording(host);
         let options = eframe::NativeOptions {
             viewport: egui::ViewportBuilder::default()
                 .with_title(title)
@@ -169,7 +185,7 @@ impl<S: Send + 'static> Editor for EguiEditor<S> {
             self.min_size,
             self.resizable,
             parent,
-            host,
+            self.recording(host),
             scale,
         )
     }

@@ -2,12 +2,12 @@
 //!
 //! Shows the pieces most Ichos plugins use: parameters, smoothing,
 //! sample-accurate events, voice allocation without allocating, factory and
-//! user presets, and an egui editor with an on-screen keyboard.
+//! user presets, undo and redo, and an egui editor with an on-screen keyboard.
 
 use ichos::dsp::{
     Adsr, AdsrSettings, FilterMode, Oscillator, Smoother, Svf, Waveform, db_to_gain, note_to_hz,
 };
-use ichos::gui::{Keyboard, PresetBar, create_editor, param_choice, param_slider};
+use ichos::gui::{Keyboard, PresetBar, create_editor, param_choice, param_slider, undo_buttons};
 use ichos::{Preset, PresetLibrary};
 use ichos::prelude::*;
 use ichos::{EventReceiver, EventSender, event_queue};
@@ -361,7 +361,10 @@ impl Plugin for PolySynth {
             (560, 340),
             state,
             |ui, (params, keyboard_tx, keyboard, presets)| {
-                ui.heading(Self::INFO.name);
+                ui.horizontal(|ui| {
+                    ui.heading(Self::INFO.name);
+                    undo_buttons(ui, &**params);
+                });
                 presets.show(ui, &**params, None);
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {

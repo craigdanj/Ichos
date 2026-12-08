@@ -3,7 +3,7 @@
 #![allow(unsafe_code)] // Wrapping a host-supplied native window handle.
 
 use crate::Inner;
-use ichos_core::{EditorError, EditorWindow, GuiHost, ParentWindow};
+use ichos_core::{EditorError, EditorWindow, ParentWindow, UndoHost};
 use ichos_egui_baseview::baseview::{Window, dpi::LogicalSize};
 use ichos_egui_baseview::{EguiWindow, EguiWindowSettings, Frame};
 use raw_window_handle::{HandleError, HasWindowHandle, RawWindowHandle, WindowHandle};
@@ -45,7 +45,7 @@ const MAX_FRAME_RATE: f64 = 60.0;
 
 struct PluginApp<S> {
     inner: Arc<Mutex<Inner<S>>>,
-    host: Arc<dyn GuiHost>,
+    host: Arc<UndoHost>,
 }
 
 impl<S: Send + 'static> ichos_egui_baseview::App for PluginApp<S> {
@@ -99,7 +99,7 @@ pub(crate) fn attach<S: Send + 'static>(
     min_size: (u32, u32),
     resizable: bool,
     parent: ParentWindow,
-    host: Arc<dyn GuiHost>,
+    host: Arc<UndoHost>,
     scale: f64,
 ) -> Result<Box<dyn EditorWindow>, EditorError> {
     let parent = Parent(raw_handle(parent)?);
