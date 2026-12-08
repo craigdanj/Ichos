@@ -21,7 +21,7 @@ the DSP and the interface, using egui or any egui widget library (crug included)
 | Part | Verified on Linux | Not yet verified |
 |---|---|---|
 | CLAP export | clap-validator: 0 failures (instrument and effects) | macOS/Windows; real DAWs |
-| VST3 export | host-style integration test; loads and renders in the Ichos host; editor embeds | **Steinberg's validator**; real DAWs |
+| VST3 export | host-style integration test; loads and renders in the Ichos host; editor embeds; Steinberg's validator 47/47 (macOS) | real DAWs |
 | LV2 export | lilv (`lv2ls`, `lv2info`, `lv2apply`) processes audio correctly | lv2lint; an LV2 UI doesn't exist yet |
 | AU (Logic) | — | built with clap-wrapper via `cargo ichos bundle --format au`; needs macOS to test |
 | Editors in plugins | CLAP and VST3 editors embed in X11 windows | macOS (NSView), Windows (HWND) |
@@ -58,8 +58,10 @@ cargo ichos bundle my-synth --release       # .clap, .vst3 (+ .lv2 on Linux, .co
 cargo ichos validate my-synth               # runs whatever validators you have installed
 cargo ichos install my-synth                # copies bundles to your plugin folders
 cargo ichos sign my-synth --identity "Developer ID Application: …" --notarize my-profile   # macOS
+cargo ichos bundle my-synth --release --universal   # macOS: arm64 + x86_64 in one binary
 ```
 
+`--universal` needs both Rust targets (`rustup target add aarch64-apple-darwin x86_64-apple-darwin`).
 On macOS the AU (`.component`) is built with CMake (`brew install cmake`). Without it,
 `bundle` and `install` skip the AU and still build CLAP and VST3; `--format au` makes it required.
 

@@ -10,19 +10,18 @@ That needs VST3 (Ableton, Reaper, Cubase), AU (Logic), and CLAP (Bitwig, Reaper)
 | 2 | CLAP export | Done, clap-validator clean |
 | 3 | Embedded editors (baseview + egui 0.38), parameter gestures | Done on Linux/X11 and macOS (NSView, CLAP and VST3) |
 | 4 | Multichannel input, recording, WAV/FLAC, resampling, file playback | Done |
-| 5 | VST3, LV2, AU | Done; AU via clap-wrapper v0.18.0, `auval` clean on macOS |
+| 5 | VST3, LV2, AU | Done; Steinberg's VST3 validator 47/47, AU via clap-wrapper v0.18.0, `auval` clean on macOS |
 | 6 | `ichos-host`: scan and load CLAP/VST3 | Done (in-process) |
-| 7 | `cargo ichos`: new, bundle, install, validate, sign | Done; docs site and API freeze remain |
+| 7 | `cargo ichos`: new, bundle, install, validate, sign, universal macOS bundles | Done; docs site and API freeze remain |
 
 ## What's left before 1.0
 
 Verification (highest priority):
-- Run Steinberg's VST3 validator on the VST3 builds (not run yet; `cargo ichos
-  validate` uses it automatically once `validator` is on your PATH).
 - Test on Windows: editors in HWND, VST3 module entry points. macOS is done (tests,
   NSView editors via the `ichos-host` `editor` example, ad-hoc signed bundles, AU passing
   `auval`) except notarization with a Developer ID.
-- Universal (arm64 + x86_64) macOS bundles, for DAWs running under Rosetta.
+- Run a `--universal` bundle's x86_64 slice in a DAW under Rosetta (bundles build,
+  link and sign; the x86_64 half hasn't been run yet).
 - Load the example plugins in Ableton Live, Logic Pro, Reaper and Bitwig.
 - Host a separate-controller VST3 (the most common layout in commercial plugins) with `ichos-host`.
 
