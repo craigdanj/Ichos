@@ -89,12 +89,25 @@ target_add_auv2_wrapper(
             Err(format!("cmake {} failed", args.join(" ")))
         }
     };
-    run(&["-B", "build", "-DCMAKE_BUILD_TYPE=Release"])?;
-    run(&["--build", "build", "--config", "Release"])?;
-
     let built = work
         .join("build")
         .join(format!("{}.component", pkg.bundle_name));
+    // clap-wrapper copies its Info.plist (with the AudioComponents entry) into
+    // the bundle only when the component links, but every configure rewrites
+    // it from CMake's default template. Removing the old component makes each
+    // build relink, so the plist is always clap-wrapper's.
+    if built.exists() {
+        std::fs::remove_dir_all(&built).map_err(|e| format!("{}: {e}", built.display()))?;
+    }
+    run(&["-B", "build", "-DCMAKE_BUILD_TYPE=Release"])?;
+    run(&["--build", "build", "--config", "Release"])?;
+    let plist = std::fs::read_to_string(built.join("Contents/Info.plist")).unwrap_or_default();
+    if !plist.contains("<key>AudioComponents</key>") {
+        return Err(format!(
+            "{} has no AudioComponents entry in its Info.plist, so hosts won't find it",
+            built.display()
+        ));
+    }
     let dest = out.join(format!("{}.component", pkg.bundle_name));
     if dest.exists() {
         std::fs::remove_dir_all(&dest).map_err(|e| e.to_string())?;
