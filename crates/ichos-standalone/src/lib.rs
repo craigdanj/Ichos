@@ -20,13 +20,19 @@
 //!
 //! Command-line flags: `--list-devices`, `--output <name>`, `--input <name>`,
 //! `--buffer <frames>`, `--no-midi`, `--help`.
+//!
+//! Apps with their own window and device menus use a [`Session`] instead: it
+//! owns the plugin, switches output devices and MIDI inputs while running,
+//! and falls back to a preview mode when there's no audio device.
 
 mod devices;
 mod engine;
 mod midi;
 mod options;
+mod session;
 
 pub use options::Options;
+pub use session::{PREVIEW_SAMPLE_RATE, Session, SessionState};
 
 use cpal::traits::{DeviceTrait, StreamTrait};
 use ichos_core::{Plugin, ProcessConfig};
