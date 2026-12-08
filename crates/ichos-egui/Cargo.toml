@@ -15,6 +15,7 @@ egui.workspace = true
 eframe.workspace = true
 ichos-egui-baseview = { path = "../ichos-egui-baseview", version = "0.2.0" }
 raw-window-handle = "0.6"
+rfd.workspace = true
 
 [lints]
 workspace = true

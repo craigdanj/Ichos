@@ -220,6 +220,19 @@ whether it's loading, loaded or failed. `examples/convolver` loads impulse
 response files this way, saves the path with the project, and reloads it
 when the sample rate changes.
 
+To choose the file, `ichos::gui::FileDialog` shows the system's open, save or
+folder dialog without blocking the editor. On macOS it's a sheet; the editor
+polls for the answer each frame. It works the same in a plugin window and a
+standalone app. `file_slot` combines a Browse… button, the file's name, the
+loader's status and drag-and-drop (filtered by the dialog's file types):
+
+```rust
+// editor state: FileDialog::new("Load sample").filter("Audio", &["wav", "flac"])
+if let Some(path) = file_slot(ui, &mut v.dialog, &v.loader.status(), "No sample") {
+    v.loader.load(name_of(&path), move || read_sample(&path));
+}
+```
+
 ## Crates
 
 | Crate | Purpose |
