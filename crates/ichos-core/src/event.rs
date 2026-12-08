@@ -53,6 +53,15 @@ pub enum EventKind {
         channel: u8,
         program: u8,
     },
+    /// An instrument's voice for this note has finished (its release is
+    /// over, or it was stolen). Output only: sent so hosts that track notes,
+    /// such as CLAP hosts with note IDs and polyphonic modulation, know it
+    /// ended. Has no MIDI form. See [`crate::voices`].
+    NoteEnd {
+        channel: u8,
+        key: u8,
+        note_id: i32,
+    },
     /// A per-note expression change (CLAP note expressions, VST3 note
     /// expressions). `note_id`, `channel` and `key` select the notes it applies
     /// to; `-1` in any of them matches everything. `value` is in the
@@ -231,7 +240,7 @@ impl EventKind {
                     3,
                 )
             }
-            Self::NoteExpression { .. } => ([0; 3], 0),
+            Self::NoteExpression { .. } | Self::NoteEnd { .. } => ([0; 3], 0),
         }
     }
 }
