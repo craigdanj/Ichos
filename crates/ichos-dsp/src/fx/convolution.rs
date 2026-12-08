@@ -209,6 +209,8 @@ pub struct ConvolutionReverb {
     fade_pos: usize,
     fade_len: usize,
     mix: Smoother,
+    /// The mix last asked for (where `reset` jumps to).
+    mix_target: f32,
     wet: [Vec<f32>; 2],
     old_wet: [Vec<f32>; 2],
 }
@@ -226,6 +228,7 @@ impl ConvolutionReverb {
             fade_pos: 0,
             fade_len: ((SWAP_MS * 0.001 * sample_rate) as usize).max(1),
             mix,
+            mix_target: 0.5,
             wet: [vec![0.0; CHUNK], vec![0.0; CHUNK]],
             old_wet: [vec![0.0; CHUNK], vec![0.0; CHUNK]],
         }
@@ -235,6 +238,7 @@ impl ConvolutionReverb {
     pub fn set(&mut self, mix: f32) -> Result<(), OutOfRange> {
         in_ranges(&[mix], &[(0.0, 1.0)])?;
         self.mix.set_target(mix);
+        self.mix_target = mix;
         Ok(())
     }
 
@@ -268,13 +272,14 @@ impl ConvolutionReverb {
         self.retired.take()
     }
 
-    /// Clears the reverb tail (and finishes any crossfade).
+    /// Clears the reverb tail, finishes any crossfade, and jumps to the mix
+    /// last [`set`](Self::set) instead of gliding there.
     pub fn reset(&mut self) {
         self.current.reset();
         if let Some(old) = self.fading.take() {
             self.retired = Some(old);
         }
-        self.mix.reset(self.mix.current());
+        self.mix.reset(self.mix_target);
     }
 
     /// Processes planar channel slices in place: one or two, as prepared.
