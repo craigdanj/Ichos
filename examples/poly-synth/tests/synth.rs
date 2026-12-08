@@ -9,20 +9,20 @@ use ichos::{EventOutput, OwnedBuffer, Transport, render};
 use poly_synth::PolySynth;
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// Counts allocations made on the current thread while `TRACKING` is on.
 struct CountingAllocator;
 
-static ALLOCATIONS: AtomicUsize = AtomicUsize::new(0);
 thread_local! {
     static TRACKING: Cell<bool> = const { Cell::new(false) };
+    // per thread, so tests running in parallel don't reset each other's count
+    static ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
 }
 
 unsafe impl GlobalAlloc for CountingAllocator {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         if TRACKING.with(Cell::get) {
-            ALLOCATIONS.fetch_add(1, Ordering::Relaxed);
+            ALLOCATIONS.with(|a| a.set(a.get() + 1));
         }
         unsafe { System.alloc(layout) }
     }
@@ -125,12 +125,12 @@ fn state_round_trips() {
 
 #[test]
 fn allocation_counter_detects_allocations() {
-    let before = ALLOCATIONS.load(Ordering::Relaxed);
+    let before = ALLOCATIONS.with(Cell::get);
     TRACKING.with(|t| t.set(true));
     let v = std::hint::black_box(vec![1u8; 64]);
     TRACKING.with(|t| t.set(false));
     drop(v);
-    assert!(ALLOCATIONS.load(Ordering::Relaxed) > before);
+    assert!(ALLOCATIONS.with(Cell::get) > before);
 }
 
 #[test]
@@ -153,7 +153,7 @@ fn process_never_allocates() {
     let transport = Transport::default();
     let mut output_events = EventOutput::with_capacity(64);
 
-    ALLOCATIONS.store(0, Ordering::Relaxed);
+    ALLOCATIONS.with(|a| a.set(0));
     for block in 0..50 {
         let block_events = if block == 0 { &events[..] } else { &[][..] };
         let mut context = ProcessContext {
@@ -170,7 +170,7 @@ fn process_never_allocates() {
         });
     }
     assert_eq!(
-        ALLOCATIONS.load(Ordering::Relaxed),
+        ALLOCATIONS.with(Cell::get),
         0,
         "process() allocated on the audio thread"
     );
