@@ -122,6 +122,11 @@ pub struct EguiWindowSettings {
     ///
     /// Defaults to `1.0 / 64.0` seconds.
     pub repaint_poll_interval: Duration,
+
+    /// The shortest time between frames when egui asks to repaint straight
+    /// away, for example an app that animates by repainting every frame.
+    /// `None` (the default) draws at the display's refresh rate.
+    pub min_frame_interval: Option<Duration>,
 }
 
 impl EguiWindowSettings {
@@ -242,6 +247,15 @@ impl EguiWindowSettings {
         self.repaint_poll_interval = interval;
         self
     }
+
+    /// Sets [`min_frame_interval`](Self::min_frame_interval) from a maximum
+    /// frame rate.
+    #[inline]
+    pub fn with_max_frame_rate(mut self, frames_per_second: f64) -> Self {
+        self.min_frame_interval =
+            (frames_per_second > 0.0).then(|| Duration::from_secs_f64(1.0 / frames_per_second));
+        self
+    }
 }
 
 impl Default for EguiWindowSettings {
@@ -262,6 +276,7 @@ impl Default for EguiWindowSettings {
             fallback_scale_factor: None,
             repaint_notifier: None,
             repaint_poll_interval: Duration::from_secs_f64(1.0 / 64.0),
+            min_frame_interval: None,
         }
     }
 }
@@ -351,6 +366,11 @@ pub struct EguiWindow<A: App> {
     repaint_notifier: Option<RepaintNotifier>,
     modifiers: Cell<egui::Modifiers>,
     poll_repaint_timer_handle: baseview::TimerHandle,
+    min_frame_interval: Option<Duration>,
+    /// When the pending capped redraw is due. Only one is kept pending, or
+    /// every frame triggered some other way (input, a resize) would add one
+    /// more and the frame rate would creep up past the cap.
+    next_wake: Cell<Option<Instant>>,
 
     // Re-use the allocations from the previous output.
     full_output: RefCell<FullOutput>,
@@ -367,6 +387,7 @@ impl<A: App> EguiWindow<A> {
         zoom_factor: f32,
         repaint_notifier: Option<RepaintNotifier>,
         repaint_poll_interval: Duration,
+        min_frame_interval: Option<Duration>,
     ) -> Result<EguiWindow<A>, HandlerError> {
         let renderer = Renderer::new(window.clone(), graphics_config)?;
         let egui_ctx = egui::Context::default();
@@ -449,6 +470,8 @@ impl<A: App> EguiWindow<A> {
             modifiers: Cell::new(egui::Modifiers::default()),
             full_output: RefCell::new(FullOutput::default()),
             poll_repaint_timer_handle,
+            min_frame_interval,
+            next_wake: Cell::new(None),
         })
     }
 
@@ -502,6 +525,7 @@ impl<A: App> EguiWindow<A> {
                     settings.zoom_factor,
                     settings.repaint_notifier,
                     settings.repaint_poll_interval,
+                    settings.min_frame_interval,
                 )
             },
             host,
@@ -552,6 +576,7 @@ impl<A: App> WindowHandler for EguiWindow<A> {
     }
 
     fn draw(&self) -> Result<(), HandlerError> {
+        let frame_start = Instant::now();
         let egui_input = {
             let mut egui_input = self.egui_input.borrow_mut();
             egui_input.time = Some(self.start_time.elapsed().as_secs_f64());
@@ -599,7 +624,25 @@ impl<A: App> WindowHandler for EguiWindow<A> {
         // made during a frame, since the display link pauses once the frame
         // ends unless the window itself was asked to redraw.
         if viewport_output.repaint_delay.is_zero() {
-            self.window.request_redraw();
+            match self.min_frame_interval {
+                // Wait out the rest of the interval, counted from this
+                // frame's start. A delayed request survives the display
+                // link pausing, so it isn't lost like an immediate one.
+                Some(interval) => {
+                    let wait = interval.saturating_sub(frame_start.elapsed());
+                    let pending = self
+                        .next_wake
+                        .get()
+                        .is_some_and(|due| due > Instant::now());
+                    if wait.is_zero() {
+                        self.window.request_redraw();
+                    } else if !pending {
+                        self.next_wake.set(Some(Instant::now() + wait));
+                        self.window.request_redraw_after(wait);
+                    }
+                }
+                None => self.window.request_redraw(),
+            }
         }
 
         let mut new_size = None;

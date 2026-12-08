@@ -40,6 +40,9 @@ fn raw_handle(parent: ParentWindow) -> Result<RawWindowHandle, EditorError> {
     })
 }
 
+/// The most frames a second an embedded editor draws.
+const MAX_FRAME_RATE: f64 = 60.0;
+
 struct PluginApp<S> {
     inner: Arc<Mutex<Inner<S>>>,
     host: Arc<dyn GuiHost>,
@@ -102,6 +105,8 @@ pub(crate) fn attach<S: Send + 'static>(
         .with_size(LogicalSize::new(size.0 as f64, size.1 as f64))
         .with_resizable(resizable)
         .with_fallback_scale_factor((scale > 0.0).then_some(scale))
+        // Plenty for animation, and spares the DAW's CPU on 120 Hz displays.
+        .with_max_frame_rate(MAX_FRAME_RATE)
         .with_parent(&parent);
     let window = EguiWindow::create(settings, PluginApp { inner, host })
         .map_err(|e| EditorError(format!("couldn't open editor window: {e}")))?;
