@@ -129,6 +129,24 @@ fn main() {
 Real code would smooth the gain with `ichos::dsp::Smoother` to avoid zipper
 noise. The poly-synth example shows how.
 
+## Presets
+
+A `Preset` is a named snapshot of the parameters (plus any `PluginState`),
+stored as a small `.ichospreset` text file. A `PresetLibrary` holds the
+factory presets you ship (embedded with `include_str!`) and the user's own,
+saved in the platform's preset folder (`~/Library/Audio/Presets/<vendor>/<name>`
+on macOS). `ichos::gui::PresetBar` gives an editor `◀ ▶`, a menu by category,
+Save and Delete:
+
+```rust
+let presets = PresetBar::new(PresetLibrary::new(&Self::INFO, factory_presets()));
+// in the editor closure:
+presets.show(ui, &*params, None);
+```
+
+Loading a preset sends each change through the host as an edit, so DAWs
+record it. See `examples/poly-synth`.
+
 ## Crates
 
 | Crate | Purpose |

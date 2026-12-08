@@ -1,0 +1,14 @@
+ichos-preset 1
+name = Bright Lead
+category = Leads
+author = Ichos
+comment = Saw with a resonant, open filter.
+ichos-state 1
+wave = 2
+cutoff = 6500
+resonance = 4
+attack = 0.005
+decay = 0.3
+sustain = 0.75
+release = 0.25
+gain = -12

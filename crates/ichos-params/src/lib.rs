@@ -39,7 +39,7 @@ pub use ichos_derive::Params;
 pub use atomic::AtomicF32;
 pub use float::{FloatParam, FloatRange};
 pub use int::{BoolParam, EnumParam, IntParam, ParamEnum};
-pub use state::{StateError, load_state, save_state};
+pub use state::{StateError, load_state, parse_state, save_state};
 
 /// The object-safe view of a parameter, used by hosts, GUIs and state saving.
 ///

@@ -1,13 +1,14 @@
 //! A 16-voice subtractive synth: oscillator → low-pass filter → amp envelope.
 //!
 //! Shows the pieces most Ichos plugins use: parameters, smoothing,
-//! sample-accurate events, voice allocation without allocating, and an egui
-//! editor with an on-screen keyboard.
+//! sample-accurate events, voice allocation without allocating, factory and
+//! user presets, and an egui editor with an on-screen keyboard.
 
 use ichos::dsp::{
     Adsr, AdsrSettings, FilterMode, Oscillator, Smoother, Svf, Waveform, db_to_gain, note_to_hz,
 };
-use ichos::gui::{Keyboard, create_editor, param_choice, param_slider};
+use ichos::gui::{Keyboard, PresetBar, create_editor, param_choice, param_slider};
+use ichos::{Preset, PresetLibrary};
 use ichos::prelude::*;
 use ichos::{EventReceiver, EventSender, event_queue};
 use std::sync::Mutex;
@@ -110,6 +111,21 @@ impl Default for SynthParams {
             .with_unit(" dB"),
         }
     }
+}
+
+/// Presets that ship with the plugin, embedded at compile time.
+const FACTORY_PRESETS: [&str; 3] = [
+    include_str!("../presets/bright-lead.ichospreset"),
+    include_str!("../presets/soft-pad.ichospreset"),
+    include_str!("../presets/square-pluck.ichospreset"),
+];
+
+/// The factory presets, parsed.
+pub fn factory_presets() -> Vec<Preset> {
+    FACTORY_PRESETS
+        .iter()
+        .map(|text| Preset::parse(text).expect("factory presets are valid"))
+        .collect()
 }
 
 #[derive(Debug, Clone)]
@@ -339,12 +355,14 @@ impl Plugin for PolySynth {
             self.params.clone(),
             self.keyboard_tx.clone(),
             Keyboard::default(),
+            PresetBar::new(PresetLibrary::new(&Self::INFO, factory_presets())),
         );
         Some(create_editor(
-            (560, 300),
+            (560, 340),
             state,
-            |ui, (params, keyboard_tx, keyboard)| {
+            |ui, (params, keyboard_tx, keyboard, presets)| {
                 ui.heading(Self::INFO.name);
+                presets.show(ui, &**params, None);
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {

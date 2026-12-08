@@ -1,0 +1,14 @@
+ichos-preset 1
+name = Soft Pad
+category = Pads
+author = Ichos
+comment = Slow attack and release over a mellow triangle.
+ichos-state 1
+wave = 1
+cutoff = 1400
+resonance = 0.8
+attack = 0.9
+decay = 1.2
+sustain = 0.8
+release = 2.5
+gain = -14

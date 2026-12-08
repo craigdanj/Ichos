@@ -1,5 +1,5 @@
 //! egui support for Ichos: an [`Editor`] built from a UI closure, widgets
-//! bound to parameters, a generic editor, and an on-screen keyboard.
+//! bound to parameters, a generic editor, a preset bar, and an on-screen keyboard.
 //!
 //! Any egui widget library works inside the closure, including crug.
 //!
@@ -17,11 +17,13 @@
 
 mod embed;
 mod keyboard;
+mod presets;
 mod widgets;
 
 pub use egui;
 pub use ichos_core::GuiHost;
 pub use keyboard::Keyboard;
+pub use presets::PresetBar;
 pub use widgets::{generic_ui, param_choice, param_slider, param_toggle};
 
 use ichos_core::{DirectHost, Editor, EditorError, EditorWindow, ParentWindow};

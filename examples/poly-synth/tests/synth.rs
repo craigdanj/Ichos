@@ -69,6 +69,25 @@ fn parameters_are_valid() {
 }
 
 #[test]
+fn factory_presets_set_only_real_parameters() {
+    let synth = PolySynth::default();
+    let params = synth.params();
+    let presets = poly_synth::factory_presets();
+    assert!(!presets.is_empty());
+    for preset in &presets {
+        for (id, plain) in ichos::params::parse_state(&preset.params).unwrap() {
+            let p = params.find(id).unwrap_or_else(|| panic!("{}: unknown parameter {id}", preset.name));
+            assert!(
+                (p.plain_of(p.normalized_of(plain)) - plain).abs() <= plain.abs() * 1e-3 + 1e-3,
+                "{}: {id} = {plain} is out of range",
+                preset.name
+            );
+        }
+        preset.apply(&*params, &ichos::DirectHost, None).unwrap();
+    }
+}
+
+#[test]
 fn plays_a_note_then_falls_silent() {
     let mut synth = PolySynth::default();
     let sr = 48_000.0;

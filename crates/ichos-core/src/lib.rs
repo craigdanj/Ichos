@@ -15,6 +15,7 @@ mod editor;
 mod event;
 mod offline;
 mod plugin;
+pub mod preset;
 mod transport;
 #[doc(hidden)]
 pub mod wrapper;
@@ -32,4 +33,5 @@ pub use plugin::{
     BYPASS_ID, Plugin, PluginInfo, PluginKind, PluginState, ProcessConfig, ProcessContext,
     ProcessStatus, Tail,
 };
+pub use preset::{Preset, PresetError, PresetLibrary};
 pub use transport::Transport;

@@ -1,0 +1,635 @@
+//! Presets: named snapshots of a plugin's parameters (and its own
+//! [`PluginState`]), saved as small text files and grouped into a
+//! [`PresetLibrary`] of factory and user presets.
+//!
+//! # File format
+//!
+//! A `.ichospreset` file is UTF-8 text: a header, `key = value` metadata, then
+//! the parameters in the same `ichos-state` format hosts save:
+//!
+//! ```text
+//! ichos-preset 1
+//! name = Warm Pad
+//! category = Pads
+//! author = CJ
+//! comment = Slow attack, dark filter.
+//! state = SGVsbG8=
+//! ichos-state 1
+//! cutoff = 1200
+//! wave = 2
+//! ```
+//!
+//! `state` (optional) is the plugin's [`PluginState`] bytes in base64. Values
+//! are stored in plain units, so presets keep sounding the same if a range
+//! changes; parameters a preset doesn't mention go to their defaults, so a
+//! preset made before a parameter existed still sounds as it did.
+
+use crate::{GuiHost, PluginInfo, PluginState};
+use ichos_params::{Params, StateError, parse_state, save_state};
+use std::fmt;
+use std::path::{Path, PathBuf};
+
+const HEADER: &str = "ichos-preset 1";
+const STATE_HEADER: &str = "ichos-state 1";
+/// The file extension of saved presets.
+pub const PRESET_EXTENSION: &str = "ichospreset";
+
+/// Why a preset couldn't be read, applied or saved.
+#[derive(Debug)]
+pub enum PresetError {
+    /// The text isn't an Ichos preset.
+    UnknownFormat,
+    /// The parameter section is malformed.
+    Params(StateError),
+    /// The `state` value isn't valid base64.
+    BadState,
+    /// The plugin refused the preset's [`PluginState`] bytes.
+    StateRejected,
+    /// A preset needs a name.
+    EmptyName,
+    /// Factory presets can't be changed or deleted.
+    Factory,
+    /// No preset at that index.
+    NotFound,
+    Io(std::io::Error),
+}
+
+impl fmt::Display for PresetError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UnknownFormat => write!(f, "not an Ichos preset (missing '{HEADER}' header)"),
+            Self::Params(e) => write!(f, "preset parameters: {e}"),
+            Self::BadState => f.write_str("the preset's plugin state isn't valid base64"),
+            Self::StateRejected => f.write_str("the plugin couldn't use the preset's state"),
+            Self::EmptyName => f.write_str("a preset needs a name"),
+            Self::Factory => f.write_str("factory presets can't be changed"),
+            Self::NotFound => f.write_str("no such preset"),
+            Self::Io(e) => e.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for PresetError {}
+
+impl From<std::io::Error> for PresetError {
+    fn from(e: std::io::Error) -> Self {
+        Self::Io(e)
+    }
+}
+
+/// A named snapshot of a plugin's sound.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Preset {
+    pub name: String,
+    /// Free-form group for browsing, such as "Pads" or "Bass". May be empty.
+    pub category: String,
+    pub author: String,
+    pub comment: String,
+    /// Parameter values in `ichos-state` text (see [`ichos_params::save_state`]).
+    pub params: String,
+    /// The plugin's [`PluginState`] bytes, if it has any.
+    pub state: Option<Vec<u8>>,
+}
+
+impl Preset {
+    /// Captures the current parameter values (and plugin state) under `name`.
+    pub fn capture(name: impl Into<String>, params: &dyn Params, state: Option<&dyn PluginState>) -> Self {
+        Self {
+            name: name.into(),
+            params: save_state(params),
+            state: state.map(|s| s.save()),
+            ..Self::default()
+        }
+    }
+
+    /// Reads a preset file's text. Factory presets are often embedded with
+    /// `include_str!` and read with this.
+    pub fn parse(text: &str) -> Result<Self, PresetError> {
+        let mut lines = text.lines();
+        if lines.next().map(str::trim) != Some(HEADER) {
+            return Err(PresetError::UnknownFormat);
+        }
+        let mut preset = Self::default();
+        let mut params = String::new();
+        for line in lines.by_ref() {
+            let line = line.trim();
+            if line == STATE_HEADER {
+                params.push_str(STATE_HEADER);
+                params.push('\n');
+                break;
+            }
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let Some((key, value)) = line.split_once('=') else {
+                return Err(PresetError::UnknownFormat);
+            };
+            let value = unescape(value.trim());
+            match key.trim() {
+                "name" => preset.name = value,
+                "category" => preset.category = value,
+                "author" => preset.author = value,
+                "comment" => preset.comment = value,
+                "state" => preset.state = Some(base64_decode(&value).ok_or(PresetError::BadState)?),
+                _ => {} // metadata from a newer version
+            }
+        }
+        if params.is_empty() {
+            return Err(PresetError::UnknownFormat);
+        }
+        for line in lines {
+            params.push_str(line);
+            params.push('\n');
+        }
+        parse_state(&params).map_err(PresetError::Params)?;
+        preset.params = params;
+        Ok(preset)
+    }
+
+    /// The preset as file text.
+    pub fn to_text(&self) -> String {
+        let mut out = format!("{HEADER}\nname = {}\n", escape(&self.name));
+        for (key, value) in [("category", &self.category), ("author", &self.author), ("comment", &self.comment)] {
+            if !value.is_empty() {
+                out.push_str(&format!("{key} = {}\n", escape(value)));
+            }
+        }
+        if let Some(state) = &self.state {
+            out.push_str(&format!("state = {}\n", base64_encode(state)));
+        }
+        if !self.params.starts_with(STATE_HEADER) {
+            out.push_str(STATE_HEADER);
+            out.push('\n');
+        }
+        out.push_str(&self.params);
+        out
+    }
+
+    /// The preset's value for each parameter, as `(index in params.list(),
+    /// normalized value)`; parameters it doesn't mention get their default.
+    pub fn values(&self, params: &dyn Params) -> Result<Vec<f32>, PresetError> {
+        let saved = parse_state(&self.params).map_err(PresetError::Params)?;
+        Ok(params
+            .list()
+            .iter()
+            .map(|p| {
+                saved
+                    .iter()
+                    .rev()
+                    .find(|(id, _)| *id == p.id())
+                    .map_or(p.default_normalized(), |(_, plain)| p.normalized_of(*plain))
+            })
+            .collect())
+    }
+
+    /// Applies the preset. Each parameter that changes goes through `host` as a
+    /// complete edit, so a DAW records it and an undo history can take it back
+    /// as one step. Then the plugin state, if both sides have one. Nothing
+    /// changes if the preset is malformed. Main thread only.
+    pub fn apply(
+        &self,
+        params: &dyn Params,
+        host: &dyn GuiHost,
+        state: Option<&dyn PluginState>,
+    ) -> Result<(), PresetError> {
+        let values = self.values(params)?;
+        for (p, value) in params.list().into_iter().zip(values) {
+            if (p.normalized() - value).abs() > 1e-6 {
+                host.begin_edit(p);
+                host.set_param(p, value);
+                host.end_edit(p);
+            }
+        }
+        match (state, &self.state) {
+            (Some(state), Some(bytes)) if !state.load(bytes) => Err(PresetError::StateRejected),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// Keeps values on one line: `\n` and `\\` are escaped.
+fn escape(s: &str) -> String {
+    s.replace('\\', "\\\\").replace('\n', "\\n").replace('\r', "")
+}
+
+fn unescape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut chars = s.chars();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            match chars.next() {
+                Some('n') => out.push('\n'),
+                Some(other) => out.push(other),
+                None => out.push('\\'),
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+fn base64_encode(data: &[u8]) -> String {
+    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
+    for chunk in data.chunks(3) {
+        let b = [chunk[0], *chunk.get(1).unwrap_or(&0), *chunk.get(2).unwrap_or(&0)];
+        let n = (b[0] as u32) << 16 | (b[1] as u32) << 8 | b[2] as u32;
+        for i in 0..4 {
+            if i <= chunk.len() {
+                out.push(B64[(n >> (18 - 6 * i) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+fn base64_decode(text: &str) -> Option<Vec<u8>> {
+    let digits: Vec<u8> = text.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
+    if digits.len() % 4 != 0 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(digits.len() / 4 * 3);
+    for chunk in digits.chunks(4) {
+        let pad = chunk.iter().rev().take_while(|&&b| b == b'=').count();
+        if pad > 2 {
+            return None;
+        }
+        let mut n = 0u32;
+        for &b in &chunk[..4 - pad] {
+            let v = B64.iter().position(|&c| c == b)? as u32;
+            n = n << 6 | v;
+        }
+        n <<= 6 * pad as u32;
+        let bytes = [(n >> 16) as u8, (n >> 8) as u8, n as u8];
+        out.extend_from_slice(&bytes[..3 - pad]);
+    }
+    Some(out)
+}
+
+/// Where a preset in a [`PresetLibrary`] came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PresetSource {
+    /// Built into the plugin.
+    Factory,
+    /// A file in the user's preset folder.
+    User,
+}
+
+/// One preset in a [`PresetLibrary`].
+#[derive(Debug, Clone)]
+pub struct PresetEntry {
+    pub preset: Preset,
+    pub source: PresetSource,
+    /// The file it was read from (user presets).
+    pub path: Option<PathBuf>,
+}
+
+/// The folder user presets are saved in, following each platform's convention:
+///
+/// * macOS: `~/Library/Audio/Presets/<vendor>/<name>` (where AU presets live too)
+/// * Windows: `%APPDATA%\<vendor>\<name>\Presets`
+/// * Linux and others: `$XDG_DATA_HOME/<vendor>/<name>/presets`
+///   (`~/.local/share/…` by default)
+pub fn user_preset_dir(info: &PluginInfo) -> Option<PathBuf> {
+    let env = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
+    let (vendor, name) = (file_name(info.vendor), file_name(info.name));
+    if cfg!(target_os = "macos") {
+        Some(env("HOME")?.join("Library/Audio/Presets").join(vendor).join(name))
+    } else if cfg!(target_os = "windows") {
+        Some(env("APPDATA")?.join(vendor).join(name).join("Presets"))
+    } else {
+        let data = env("XDG_DATA_HOME").or_else(|| env("HOME").map(|h| h.join(".local/share")))?;
+        Some(data.join(vendor).join(name).join("presets"))
+    }
+}
+
+/// A name made safe to use as a file name on every platform.
+fn file_name(name: &str) -> String {
+    let cleaned: String = name
+        .chars()
+        .map(|c| if c.is_control() || "/\\:*?\"<>|".contains(c) { '_' } else { c })
+        .collect();
+    let trimmed = cleaned.trim().trim_matches('.').to_string();
+    if trimmed.is_empty() { "Untitled".into() } else { trimmed }
+}
+
+/// A plugin's factory presets plus the user's saved ones, and which is loaded.
+///
+/// Lives on the main (GUI) thread, typically in the editor's state. Applying a
+/// preset goes through a [`GuiHost`], so the host records the change and an
+/// editor's undo history can take it back.
+#[derive(Debug)]
+pub struct PresetLibrary {
+    factory: Vec<Preset>,
+    dir: Option<PathBuf>,
+    entries: Vec<PresetEntry>,
+    current: Option<usize>,
+    /// Normalized values right after the current preset loaded or saved, to tell
+    /// whether the sound has been edited since.
+    loaded: Vec<f32>,
+}
+
+impl PresetLibrary {
+    /// A library for `info`'s plugin, with user presets in [`user_preset_dir`].
+    pub fn new(info: &PluginInfo, factory: Vec<Preset>) -> Self {
+        Self::with_dir(user_preset_dir(info), factory)
+    }
+
+    /// A library with user presets in `dir` (`None`: factory presets only).
+    pub fn with_dir(dir: Option<PathBuf>, factory: Vec<Preset>) -> Self {
+        let mut lib = Self {
+            factory,
+            dir,
+            entries: Vec::new(),
+            current: None,
+            loaded: Vec::new(),
+        };
+        lib.rescan();
+        lib
+    }
+
+    /// The user preset folder, if there is one.
+    pub fn dir(&self) -> Option<&Path> {
+        self.dir.as_deref()
+    }
+
+    /// Re-reads the user folder (presets saved by another instance, say).
+    /// Unreadable files are skipped. Keeps the current preset selected if it's
+    /// still there.
+    pub fn rescan(&mut self) {
+        let current = self.current.and_then(|i| self.entries.get(i)).map(|e| (e.source, e.preset.name.clone(), e.path.clone()));
+        let mut user = Vec::new();
+        if let Some(Ok(read)) = self.dir.as_ref().map(std::fs::read_dir) {
+            for path in read.flatten().map(|e| e.path()) {
+                if path.extension().and_then(|e| e.to_str()) != Some(PRESET_EXTENSION) {
+                    continue;
+                }
+                if let Some(preset) = std::fs::read_to_string(&path).ok().and_then(|t| Preset::parse(&t).ok()) {
+                    user.push(PresetEntry { preset, source: PresetSource::User, path: Some(path) });
+                }
+            }
+        }
+        let key = |e: &PresetEntry| (e.preset.category.to_lowercase(), e.preset.name.to_lowercase());
+        user.sort_by_key(key);
+        let mut factory: Vec<PresetEntry> = self
+            .factory
+            .iter()
+            .map(|p| PresetEntry { preset: p.clone(), source: PresetSource::Factory, path: None })
+            .collect();
+        factory.sort_by_key(key);
+        self.entries = factory.into_iter().chain(user).collect();
+        self.current = current.and_then(|(source, name, path)| {
+            self.entries
+                .iter()
+                .position(|e| e.source == source && e.preset.name == name && e.path == path)
+        });
+    }
+
+    /// Every preset: factory ones first, each group sorted by category then name.
+    pub fn entries(&self) -> &[PresetEntry] {
+        &self.entries
+    }
+
+    /// The index of the loaded preset in [`entries`](Self::entries).
+    pub fn current(&self) -> Option<usize> {
+        self.current
+    }
+
+    /// The loaded preset's name.
+    pub fn current_name(&self) -> Option<&str> {
+        self.current.map(|i| self.entries[i].preset.name.as_str())
+    }
+
+    /// Whether any parameter changed since the current preset was loaded or saved.
+    pub fn is_modified(&self, params: &dyn Params) -> bool {
+        self.current.is_some()
+            && (params.list().len() != self.loaded.len()
+                || params.list().iter().zip(&self.loaded).any(|(p, v)| (p.normalized() - v).abs() > 1e-6))
+    }
+
+    /// Loads preset `index` (see [`Preset::apply`]).
+    pub fn load(
+        &mut self,
+        index: usize,
+        params: &dyn Params,
+        host: &dyn GuiHost,
+        state: Option<&dyn PluginState>,
+    ) -> Result<(), PresetError> {
+        let entry = self.entries.get(index).ok_or(PresetError::NotFound)?;
+        entry.preset.apply(params, host, state)?;
+        self.current = Some(index);
+        self.remember(params);
+        Ok(())
+    }
+
+    /// Loads the next preset (`step` 1) or previous (`step` -1), wrapping around.
+    pub fn step(
+        &mut self,
+        step: isize,
+        params: &dyn Params,
+        host: &dyn GuiHost,
+        state: Option<&dyn PluginState>,
+    ) -> Result<(), PresetError> {
+        let n = self.entries.len() as isize;
+        if n == 0 {
+            return Err(PresetError::NotFound);
+        }
+        let from = self.current.map_or(if step > 0 { -1 } else { 0 }, |c| c as isize);
+        self.load((from + step).rem_euclid(n) as usize, params, host, state)
+    }
+
+    /// Saves the current sound as a user preset called `name` (replacing a
+    /// user preset of that name), and selects it.
+    pub fn save(
+        &mut self,
+        name: &str,
+        category: &str,
+        params: &dyn Params,
+        state: Option<&dyn PluginState>,
+    ) -> Result<(), PresetError> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err(PresetError::EmptyName);
+        }
+        let dir = self.dir.clone().ok_or(PresetError::Io(std::io::Error::other("no user preset folder")))?;
+        std::fs::create_dir_all(&dir)?;
+        let mut preset = Preset::capture(name, params, state);
+        preset.category = category.trim().to_string();
+        let path = dir.join(format!("{}.{PRESET_EXTENSION}", file_name(name)));
+        // write then rename, so a crash never leaves half a preset
+        let tmp = path.with_extension("tmp");
+        std::fs::write(&tmp, preset.to_text())?;
+        std::fs::rename(&tmp, &path)?;
+        self.current = None;
+        self.rescan();
+        self.current = self.entries.iter().position(|e| e.path.as_deref() == Some(path.as_path()));
+        self.remember(params);
+        Ok(())
+    }
+
+    /// Deletes user preset `index` (moves on to no preset if it was loaded).
+    pub fn delete(&mut self, index: usize) -> Result<(), PresetError> {
+        let entry = self.entries.get(index).ok_or(PresetError::NotFound)?;
+        let path = match (entry.source, &entry.path) {
+            (PresetSource::User, Some(path)) => path.clone(),
+            _ => return Err(PresetError::Factory),
+        };
+        std::fs::remove_file(path)?;
+        if self.current == Some(index) {
+            self.current = None;
+        }
+        self.rescan();
+        Ok(())
+    }
+
+    fn remember(&mut self, params: &dyn Params) {
+        self.loaded = params.list().iter().map(|p| p.normalized()).collect();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::DirectHost;
+    use ichos_params::{FloatParam, FloatRange, IntParam, Param};
+    use std::sync::Mutex;
+
+    struct P {
+        cutoff: FloatParam,
+        voices: IntParam,
+    }
+    impl Params for P {
+        fn list(&self) -> Vec<&dyn Param> {
+            vec![&self.cutoff, &self.voices]
+        }
+    }
+    fn params() -> P {
+        P {
+            cutoff: FloatParam::new("cutoff", "Cutoff", 1000.0, FloatRange::Linear { min: 20.0, max: 20_000.0 }),
+            voices: IntParam::new("voices", "Voices", 8, 1, 16),
+        }
+    }
+
+    #[derive(Default)]
+    struct Extra(Mutex<Vec<u8>>);
+    impl PluginState for Extra {
+        fn save(&self) -> Vec<u8> {
+            self.0.lock().unwrap().clone()
+        }
+        fn load(&self, data: &[u8]) -> bool {
+            *self.0.lock().unwrap() = data.to_vec();
+            true
+        }
+    }
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("ichos-presets-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    #[test]
+    fn base64_round_trips() {
+        for n in 0..40 {
+            let data: Vec<u8> = (0..n).map(|i| (i * 37 + 11) as u8).collect();
+            assert_eq!(base64_decode(&base64_encode(&data)).unwrap(), data);
+        }
+        assert_eq!(base64_encode(b"Hello"), "SGVsbG8=");
+        assert!(base64_decode("SGV").is_none());
+        assert!(base64_decode("S$Vs").is_none());
+    }
+
+    #[test]
+    fn presets_round_trip_through_text() {
+        let p = params();
+        p.cutoff.set_plain(440.0);
+        let extra = Extra(Mutex::new(vec![0, 1, 2, 255]));
+        let mut preset = Preset::capture("Warm = Pad", &p, Some(&extra));
+        preset.category = "Pads".into();
+        preset.comment = "two\nlines \\ slash".into();
+        let back = Preset::parse(&preset.to_text()).unwrap();
+        assert_eq!(back, preset);
+        assert!(matches!(Preset::parse("ichos-state 1\ncutoff = 1"), Err(PresetError::UnknownFormat)));
+        assert!(matches!(
+            Preset::parse("ichos-preset 1\nname = x\nichos-state 1\ncutoff = loud"),
+            Err(PresetError::Params(_))
+        ));
+    }
+
+    #[test]
+    fn applying_sets_mentioned_values_and_defaults_the_rest() {
+        let p = params();
+        p.voices.set_plain(3.0);
+        let extra = Extra::default();
+        let preset = Preset::parse("ichos-preset 1\nname = Bright\nstate = AQI=\nichos-state 1\ncutoff = 5000\nremoved = 1\n").unwrap();
+        preset.apply(&p, &DirectHost, Some(&extra)).unwrap();
+        assert_eq!(p.cutoff.value(), 5000.0);
+        assert_eq!(p.voices.value(), 8, "not in the preset: back to its default");
+        assert_eq!(*extra.0.lock().unwrap(), vec![1, 2]);
+    }
+
+    #[test]
+    fn library_saves_loads_steps_and_deletes() {
+        let dir = temp_dir("lib");
+        let p = params();
+        let factory = vec![
+            Preset::parse("ichos-preset 1\nname = Init\nichos-state 1\n").unwrap(),
+            Preset::parse("ichos-preset 1\nname = Bright\ncategory = Leads\nichos-state 1\ncutoff = 9000\n").unwrap(),
+        ];
+        let mut lib = PresetLibrary::with_dir(Some(dir.clone()), factory);
+        assert_eq!(lib.entries().len(), 2);
+        // sorted by category: "" (Init) before "leads" (Bright)
+        assert_eq!(lib.entries()[0].preset.name, "Init");
+
+        lib.load(1, &p, &DirectHost, None).unwrap();
+        assert_eq!(p.cutoff.value(), 9000.0);
+        assert!(!lib.is_modified(&p));
+        p.cutoff.set_plain(700.0);
+        assert!(lib.is_modified(&p));
+
+        lib.save("My: Sound", "Bass", &p, None).unwrap();
+        assert_eq!(lib.current_name(), Some("My: Sound"));
+        assert!(!lib.is_modified(&p));
+        assert!(dir.join("My_ Sound.ichospreset").exists());
+        assert_eq!(lib.entries().len(), 3);
+        assert_eq!(lib.entries()[lib.current().unwrap()].source, PresetSource::User);
+        // saving the same name replaces it
+        lib.save("My: Sound", "Bass", &p, None).unwrap();
+        assert_eq!(lib.entries().len(), 3);
+
+        // a fresh library finds it on disk
+        let mut other = PresetLibrary::with_dir(Some(dir.clone()), Vec::new());
+        assert_eq!(other.entries().len(), 1);
+        p.cutoff.set_plain(20.0);
+        other.load(0, &p, &DirectHost, None).unwrap();
+        assert!((p.cutoff.value() - 700.0).abs() < 1e-3);
+
+        // stepping wraps around
+        lib.load(0, &p, &DirectHost, None).unwrap();
+        lib.step(-1, &p, &DirectHost, None).unwrap();
+        assert_eq!(lib.current(), Some(2));
+        lib.step(1, &p, &DirectHost, None).unwrap();
+        assert_eq!(lib.current(), Some(0));
+
+        assert!(matches!(lib.delete(0), Err(PresetError::Factory)));
+        lib.delete(2).unwrap();
+        assert_eq!(lib.entries().len(), 2);
+        assert!(matches!(lib.save("  ", "", &p, None), Err(PresetError::EmptyName)));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn preset_folders_follow_platform_conventions() {
+        let info = PluginInfo { name: "Synth/X", vendor: "Acme", ..PluginInfo::instrument() };
+        let dir = user_preset_dir(&info).unwrap();
+        let s = dir.to_string_lossy();
+        assert!(s.contains("Acme") && s.contains("Synth_X"), "{s}");
+        if cfg!(target_os = "macos") {
+            assert!(s.contains("Library/Audio/Presets"));
+        }
+    }
+}
