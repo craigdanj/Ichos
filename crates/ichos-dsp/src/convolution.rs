@@ -359,9 +359,10 @@ impl Convolver {
             for unit in start..end {
                 if unit == 0 {
                     // the last two blocks of input, transformed into the newest slot
-                    let from = pos as usize - 2 * s.block;
+                    // (before the second block, part of that is the ring's initial zeros)
+                    let from = (pos as usize).wrapping_sub(2 * s.block);
                     for (k, v) in s.time.iter_mut().enumerate() {
-                        *v = self.hist[(from + k) & hist_mask];
+                        *v = self.hist[from.wrapping_add(k) & hist_mask];
                     }
                     let _ = s.fwd.process_with_scratch(&mut s.time, &mut s.spec, &mut s.scratch);
                     s.newest = (s.newest + 1) % s.parts;
