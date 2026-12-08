@@ -194,3 +194,20 @@ fn process_never_allocates() {
         "process() allocated on the audio thread"
     );
 }
+
+#[test]
+fn polyphonic_modulation_moves_only_its_note() {
+    let cutoff = PolySynth::default().params().cutoff.hash();
+    let note = |key, note_id| Event::new(0, EventKind::NoteOn { channel: 0, key, velocity: 1.0, note_id });
+    let cut = |note_id| Event::new(0, EventKind::ParamMod { param: cutoff, note_id, channel: -1, key: -1, amount: -0.6 });
+    let play = |events: &[Event]| {
+        let mut synth = PolySynth::default();
+        synth.params().wave.set_normalized(2.0 / 3.0); // saw: plenty of harmonics
+        rms(&render(&mut synth, 48_000.0, 256, 24_000, events)[0][4_800..])
+    };
+    let plain = play(&[note(57, 7)]);
+    let other_note = play(&[note(57, 7), cut(8)]);
+    let this_note = play(&[note(57, 7), cut(7)]);
+    assert_eq!(plain, other_note, "modulating another note changes nothing");
+    assert!(this_note < plain * 0.7, "a darker note: {this_note} vs {plain}");
+}

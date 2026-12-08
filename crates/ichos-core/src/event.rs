@@ -62,6 +62,21 @@ pub enum EventKind {
         key: u8,
         note_id: i32,
     },
+    /// Host modulation of a parameter (CLAP): an offset to add to its
+    /// normalized value without changing the parameter. With `note_id`,
+    /// `channel` and `key` all `-1` it applies to every voice (monophonic
+    /// modulation); otherwise to the matching notes only (polyphonic).
+    /// Only parameters marked [`modulatable`](ichos_params::Param::modulatable)
+    /// get it. [`crate::voices::Voices`] keeps track of it per note.
+    ParamMod {
+        /// The parameter's hash.
+        param: u32,
+        note_id: i32,
+        channel: i16,
+        key: i16,
+        /// Offset in normalized units.
+        amount: f32,
+    },
     /// A per-note expression change (CLAP note expressions, VST3 note
     /// expressions). `note_id`, `channel` and `key` select the notes it applies
     /// to; `-1` in any of them matches everything. `value` is in the
@@ -240,7 +255,7 @@ impl EventKind {
                     3,
                 )
             }
-            Self::NoteExpression { .. } | Self::NoteEnd { .. } => ([0; 3], 0),
+            Self::NoteExpression { .. } | Self::NoteEnd { .. } | Self::ParamMod { .. } => ([0; 3], 0),
         }
     }
 }

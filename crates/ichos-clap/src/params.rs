@@ -61,6 +61,13 @@ unsafe extern "C" fn get_info<P: Plugin>(
         if table.is_bypass(param.hash()) {
             info.flags |= CLAP_PARAM_IS_BYPASS | CLAP_PARAM_IS_STEPPED;
         }
+        if param.modulatable() {
+            info.flags |= CLAP_PARAM_IS_MODULATABLE
+                | CLAP_PARAM_IS_MODULATABLE_PER_NOTE_ID
+                | CLAP_PARAM_IS_MODULATABLE_PER_KEY
+                | CLAP_PARAM_IS_MODULATABLE_PER_CHANNEL
+                | CLAP_PARAM_IS_MODULATABLE_PER_PORT;
+        }
         info.cookie = std::ptr::null_mut();
         write_cstr(&mut info.name, param.name());
         write_cstr(&mut info.module, "");

@@ -82,7 +82,8 @@ impl Default for SynthParams {
                 FloatRange::skewed_around(20.0, 20_000.0, 1_000.0),
             )
             .with_unit(" Hz")
-            .with_decimals(0),
+            .with_decimals(0)
+            .modulatable(),
             resonance: FloatParam::new(
                 "resonance",
                 "Resonance",
@@ -91,7 +92,8 @@ impl Default for SynthParams {
                     min: 0.5,
                     max: 12.0,
                 },
-            ),
+            )
+            .modulatable(),
             attack: time("attack", "Attack", 0.005),
             decay: time("decay", "Decay", 0.25),
             sustain: FloatParam::new(
@@ -296,6 +298,7 @@ impl Plugin for PolySynth {
         let out = &mut buffer.channel_mut(0)[..frames];
         out.fill(0.0);
         let cutoff = &mut self.cutoff;
+        let params = &*self.params;
         // Voices plays the notes and splits the block at each event and
         // every CONTROL_RATE frames; filters and pitches update per chunk.
         self.voices.process(context.events, frames, |voices, range| {
@@ -305,7 +308,10 @@ impl Plugin for PolySynth {
             }
             for (v, note) in voices.active_mut() {
                 v.osc.set_frequency(note.frequency(), sample_rate);
-                v.filter.set(cutoff_now, resonance, sample_rate);
+                // each note's own cutoff and resonance under CLAP polyphonic modulation
+                let note_cutoff = note.modulate(&params.cutoff, cutoff_now);
+                let note_resonance = note.modulate(&params.resonance, resonance);
+                v.filter.set(note_cutoff, note_resonance, sample_rate);
                 for sample in &mut out[range.clone()] {
                     let level = v.env.next_sample() * v.velocity;
                     *sample += v.filter.process(v.osc.next_sample()) * level;

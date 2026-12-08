@@ -81,6 +81,28 @@ pub(crate) unsafe fn read_input_events<P: Plugin>(
                     shell.push_event(Event::new(h.time, kind));
                 }
             }
+            CLAP_EVENT_PARAM_MOD => {
+                let pm = unsafe { &*(header as *const clap_event_param_mod) };
+                if let Some(param) = shell.table().by_hash(pm.param_id).filter(|p| p.modulatable()) {
+                    // CLAP amounts are in the parameter's CLAP units: 0..1, or steps
+                    let amount = match param.step_count() {
+                        Some(steps) if steps > 0 => pm.amount / steps as f64,
+                        _ => pm.amount,
+                    } as f32;
+                    if amount.is_finite() {
+                        shell.push_event(Event::new(
+                            h.time,
+                            EventKind::ParamMod {
+                                param: pm.param_id,
+                                note_id: pm.note_id.max(-1),
+                                channel: pm.channel.clamp(-1, 15),
+                                key: pm.key.clamp(-1, 127),
+                                amount,
+                            },
+                        ));
+                    }
+                }
+            }
             CLAP_EVENT_PARAM_VALUE => {
                 let pv = unsafe { &*(header as *const clap_event_param_value) };
                 // Per-note/per-channel targets aren't supported; apply globally.
