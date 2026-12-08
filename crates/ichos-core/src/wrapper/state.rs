@@ -1,60 +1,101 @@
 //! The bytes wrappers hand to hosts as a plugin's saved state.
 //!
-//! Without a [`PluginState`] this is the parameter text from
-//! [`ichos_params::save_state`] (`ichos-state 1`), as in Ichos 0.2. With one,
-//! it's a small container: `ICHS`, a version (`u32` LE, 2), then the
-//! parameter text and the plugin's bytes, each prefixed by a `u32` LE length.
+//! With nothing but parameters this is the parameter text from
+//! [`ichos_params::save_state`] (`ichos-state 1`), as in Ichos 0.2. Otherwise
+//! it's a small container: `ICHS`, a version (`u32` LE), then parts each
+//! prefixed by a `u32` LE length:
+//!
+//! * version 2: the parameter text, the plugin's [`PluginState`] bytes;
+//! * version 3: flags (`u32` LE; bit 0: there are plugin bytes), the
+//!   parameter text, the plugin bytes (empty without bit 0), and the MIDI
+//!   controller links as [`MidiMap::to_text`](crate::MidiMap::to_text).
+//!
+//! The oldest format that holds everything is written, so projects stay
+//! readable by older versions where possible.
 
 use super::ParamTable;
 use crate::PluginState;
 
 const MAGIC: &[u8; 4] = b"ICHS";
-const VERSION: u32 = 2;
+const HAS_EXTRA: u32 = 1;
 
-/// Saves parameters plus the plugin's own state, if it has any.
+/// Saves parameters, the plugin's own state, if it has any, and MIDI links.
 pub fn save_state(table: &ParamTable, custom: Option<&dyn PluginState>) -> Vec<u8> {
     let text = ichos_params::save_state(table.params());
-    let Some(custom) = custom else {
-        return text.into_bytes();
+    let midi = table.midi_map();
+    let midi = (!midi.mappings().is_empty())
+        .then(|| midi.to_text(|h| table.by_hash(h).map(|p| p.id().to_string())));
+    let extra = custom.map(|c| c.save());
+    let mut out = Vec::new();
+    let part = |out: &mut Vec<u8>, p: &[u8]| {
+        out.extend_from_slice(&(p.len() as u32).to_le_bytes());
+        out.extend_from_slice(p);
     };
-    let extra = custom.save();
-    let mut out = Vec::with_capacity(16 + text.len() + extra.len());
-    out.extend_from_slice(MAGIC);
-    out.extend_from_slice(&VERSION.to_le_bytes());
-    for part in [text.as_bytes(), &extra] {
-        out.extend_from_slice(&(part.len() as u32).to_le_bytes());
-        out.extend_from_slice(part);
+    match (extra, midi) {
+        (None, None) => return text.into_bytes(),
+        (Some(extra), None) => {
+            out.extend_from_slice(MAGIC);
+            out.extend_from_slice(&2u32.to_le_bytes());
+            part(&mut out, text.as_bytes());
+            part(&mut out, &extra);
+        }
+        (extra, Some(midi)) => {
+            out.extend_from_slice(MAGIC);
+            out.extend_from_slice(&3u32.to_le_bytes());
+            let flags = if extra.is_some() { HAS_EXTRA } else { 0 };
+            out.extend_from_slice(&flags.to_le_bytes());
+            part(&mut out, text.as_bytes());
+            part(&mut out, extra.as_deref().unwrap_or_default());
+            part(&mut out, midi.as_bytes());
+        }
     }
     out
 }
 
 /// Restores what [`save_state`] wrote (or plain 0.2 parameter text).
-/// Parameters are restored first, then the plugin's own state.
+/// Parameters are restored first, then the MIDI links (cleared if the state
+/// has none), then the plugin's own state.
 pub fn load_state(table: &ParamTable, custom: Option<&dyn PluginState>, data: &[u8]) -> bool {
-    let (text, extra) = match split(data) {
+    let parts = match split(data) {
         Some(parts) => parts,
         None if data.starts_with(MAGIC) => return false,
-        None => (data, None),
+        None => Parts { text: data, extra: None, midi: None },
     };
-    let Ok(text) = std::str::from_utf8(text) else {
+    let Ok(text) = std::str::from_utf8(parts.text) else {
         return false;
     };
     if ichos_params::load_state(table.params(), text).is_err() {
         return false;
     }
-    match (custom, extra) {
+    let midi = table.midi_map();
+    match parts.midi.map(std::str::from_utf8) {
+        Some(Ok(t)) => {
+            midi.load_text(t, |id| table.params().find(id).map(|p| p.hash()));
+        }
+        Some(Err(_)) => {}
+        None => midi.clear(),
+    }
+    match (custom, parts.extra) {
         (Some(custom), Some(extra)) => custom.load(extra),
         _ => true,
     }
 }
 
-/// `(parameter text, plugin bytes)` of a container.
-fn split(data: &[u8]) -> Option<(&[u8], Option<&[u8]>)> {
+struct Parts<'a> {
+    text: &'a [u8],
+    extra: Option<&'a [u8]>,
+    midi: Option<&'a [u8]>,
+}
+
+/// The parts of a container.
+fn split(data: &[u8]) -> Option<Parts<'_>> {
     let rest = data.strip_prefix(MAGIC)?;
-    let (version, mut rest) = take_u32(rest)?;
-    if version != VERSION {
-        return None;
-    }
+    let (version, rest) = take_u32(rest)?;
+    let (flags, mut rest) = match version {
+        2 => (HAS_EXTRA, rest),
+        3 => take_u32(rest)?,
+        _ => return None,
+    };
     let mut part = || {
         let (len, r) = take_u32(rest)?;
         let len = len as usize;
@@ -67,7 +108,8 @@ fn split(data: &[u8]) -> Option<(&[u8], Option<&[u8]>)> {
     };
     let text = part()?;
     let extra = part()?;
-    Some((text, Some(extra)))
+    let midi = if version >= 3 { Some(part()?) } else { None };
+    Some(Parts { text, extra: (flags & HAS_EXTRA != 0).then_some(extra), midi })
 }
 
 fn take_u32(b: &[u8]) -> Option<(u32, &[u8])> {
@@ -143,5 +185,25 @@ mod tests {
             Some(&restored),
             &packed[..packed.len() - 2]
         ));
+    }
+
+    #[test]
+    fn midi_links_are_saved_and_cleared_on_load() {
+        use crate::CcMapping;
+        let (t, p) = table();
+        let gain = p.gain.hash();
+        t.midi_map().map(CcMapping::new(2, 74, gain));
+        for custom in [None, Some(Notes(Mutex::new(b"x".to_vec())))] {
+            let custom = custom.as_ref().map(|c| c as &dyn PluginState);
+            let saved = save_state(&t, custom);
+            assert_eq!(&saved[4..8], &3u32.to_le_bytes());
+            t.midi_map().clear();
+            assert!(load_state(&t, custom, &saved));
+            assert_eq!(t.midi_map().mappings(), [CcMapping::new(2, 74, gain)]);
+        }
+        // a project saved without links clears the current ones
+        let (other, _) = table();
+        assert!(load_state(&t, None, &save_state(&other, None)));
+        assert!(t.midi_map().mappings().is_empty());
     }
 }

@@ -4,7 +4,7 @@ use ichos_params::{BoolParam, Param, Params, stable_hash};
 use std::ptr::NonNull;
 use std::sync::Arc;
 
-use crate::BYPASS_ID;
+use crate::{BYPASS_ID, MidiMap};
 
 /// A plugin's parameters plus the bypass parameter every wrapper adds.
 pub struct WrapperParams<P: Params> {
@@ -37,6 +37,7 @@ pub struct ParamTable {
     /// `(hash, index)` sorted by hash.
     by_hash: Vec<(u32, usize)>,
     bypass_index: Option<usize>,
+    midi: Arc<MidiMap>,
 }
 
 // SAFETY: the pointers refer to data owned by `owner`, which is `Send + Sync`
@@ -91,6 +92,7 @@ impl ParamTable {
             entries,
             by_hash,
             bypass_index,
+            midi: Arc::new(MidiMap::new()),
         }
     }
 
@@ -131,6 +133,12 @@ impl ParamTable {
 
     pub fn is_bypass(&self, hash: u32) -> bool {
         self.bypass_index.is_some() && hash == stable_hash(BYPASS_ID)
+    }
+
+    /// The instance's MIDI controller links, applied by [`super::Shell`] and
+    /// saved with the state.
+    pub fn midi_map(&self) -> &Arc<MidiMap> {
+        &self.midi
     }
 
     /// The whole parameter set, for state saving.

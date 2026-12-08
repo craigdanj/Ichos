@@ -13,9 +13,7 @@ cpal.workspace = true
 midir.workspace = true
 rtrb.workspace = true
 ichos-io.workspace = true
+ichos-params.workspace = true
 
 [lints]
 workspace = true
-
-[dev-dependencies]
-ichos-params.workspace = true

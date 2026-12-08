@@ -178,7 +178,7 @@ impl<P: Plugin> Instance<P> {
             let _ = this.state.set(plugin.state());
 
             let (host, host_params) = (this.host, exts.params);
-            let gui_host = Arc::new(QueuedHost::new(move || {
+            let mut gui_host = QueuedHost::new(move || {
                 // Thread-safe in CLAP: lets the host call params.flush or process.
                 let hp = host_params.get();
                 if !hp.is_null() {
@@ -188,7 +188,11 @@ impl<P: Plugin> Instance<P> {
                         }
                     }
                 }
-            }));
+            });
+            if P::INFO.wants_midi {
+                gui_host = gui_host.with_midi_map(table.midi_map().clone());
+            }
+            let gui_host = Arc::new(gui_host);
 
             let _ = this.table.set(table.clone());
             let _ = this.params.set(params);

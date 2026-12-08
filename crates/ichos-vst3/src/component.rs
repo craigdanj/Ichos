@@ -100,7 +100,7 @@ impl<P: Plugin> Component<P> {
         let state = plugin.state();
         let shared = Arc::new_cyclic(|weak: &std::sync::Weak<Shared<P>>| {
             let weak = weak.clone();
-            let gui_host = Arc::new(QueuedHost::new(move || {
+            let mut gui_host = QueuedHost::new(move || {
                 // On macOS and Windows the editor runs on the main thread, so
                 // edits can go to the host straight away. On Linux the window
                 // has its own thread; a run-loop timer flushes instead.
@@ -109,7 +109,11 @@ impl<P: Plugin> Component<P> {
                         shared.flush_gui_edits();
                     }
                 }
-            }));
+            });
+            if P::INFO.wants_midi {
+                gui_host = gui_host.with_midi_map(table.midi_map().clone());
+            }
+            let gui_host = Arc::new(gui_host);
             Shared {
                 table: table.clone(),
                 ids,
@@ -626,6 +630,21 @@ impl<P: Plugin> Component<P> {
                 // tell the host which channels are silent, so it can skip work downstream
                 if c < 64 && dst.iter().all(|&x| x == 0.0) {
                     b.silenceFlags |= 1 << c;
+                }
+            }
+        }
+
+        // Parameters moved by mapped MIDI controllers, so the host records them.
+        if let Some(changes) = unsafe { ComRef::from_raw(data.outputParameterChanges) } {
+            for &(time, hash, normalized) in shell.midi_param_changes() {
+                let Some(id) = self.shared.table.index_of(hash).and_then(|i| ids.id_of(i)) else {
+                    continue;
+                };
+                let mut index = 0;
+                let queue = unsafe { changes.addParameterData(&id, &mut index) };
+                if let Some(queue) = unsafe { ComRef::from_raw(queue) } {
+                    let mut point = 0;
+                    unsafe { queue.addPoint(time as int32, normalized as f64, &mut point) };
                 }
             }
         }

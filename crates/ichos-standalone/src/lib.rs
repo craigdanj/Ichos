@@ -152,6 +152,7 @@ pub fn run_with<P: Plugin>(mut plugin: P, options: Options) -> Result<(), Standa
 
     let engine = engine::Engine::new(plugin, process_config, midi_receivers, input_audio, taps);
     let failed = engine.failed_flag();
+    let host = Arc::new(AppHost { midi_map: P::INFO.wants_midi.then(|| engine.midi_map()) });
     let stream =
         devices::build_output_stream(&output, &stream_config, supported.sample_format(), engine)?;
     stream
@@ -166,7 +167,7 @@ pub fn run_with<P: Plugin>(mut plugin: P, options: Options) -> Result<(), Standa
 
     let result = match editor {
         Some(mut editor) => editor
-            .run_window(P::INFO.name, Arc::new(ichos_core::DirectHost))
+            .run_window(P::INFO.name, host)
             .map_err(|e| fail(e.to_string())),
         None => {
             println!("No editor. Press Enter to quit.");
@@ -196,5 +197,22 @@ pub fn run_with<P: Plugin>(mut plugin: P, options: Options) -> Result<(), Standa
 fn report_failure(failed: &Arc<std::sync::atomic::AtomicBool>) {
     if failed.load(Ordering::Relaxed) {
         eprintln!("warning: the plugin panicked during processing and was silenced");
+    }
+}
+
+/// The editor's host in the standalone app: edits set parameters directly,
+/// and MIDI learn reaches the engine's controller links.
+struct AppHost {
+    midi_map: Option<Arc<ichos_core::MidiMap>>,
+}
+
+impl ichos_core::GuiHost for AppHost {
+    fn begin_edit(&self, _: &dyn ichos_params::Param) {}
+    fn set_param(&self, param: &dyn ichos_params::Param, normalized: f32) {
+        param.set_normalized(normalized);
+    }
+    fn end_edit(&self, _: &dyn ichos_params::Param) {}
+    fn midi_map(&self) -> Option<&ichos_core::MidiMap> {
+        self.midi_map.as_deref()
     }
 }

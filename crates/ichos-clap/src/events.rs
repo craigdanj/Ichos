@@ -152,7 +152,29 @@ pub(crate) unsafe fn write_output_events<P: Plugin>(
     if let Some(gui) = gui {
         unsafe { write_param_edits(list, shell.table(), gui) };
     }
+    // Parameters moved by mapped MIDI controllers, in time order with the rest.
+    let midi = shell.midi_param_changes();
+    let mut next_midi = 0;
+    let send_midi = |&(time, hash, normalized): &(u32, u32, f32)| {
+        if let Some(param) = shell.table().by_hash(hash) {
+            let event = clap_event_param_value {
+                header: header::<clap_event_param_value>(CLAP_EVENT_PARAM_VALUE, time),
+                param_id: hash,
+                cookie: std::ptr::null_mut(),
+                note_id: -1,
+                port_index: -1,
+                channel: -1,
+                key: -1,
+                value: to_clap_value(param, normalized),
+            };
+            unsafe { push(list, &event) };
+        }
+    };
     for e in shell.output_events() {
+        while let Some(change) = midi.get(next_midi).filter(|c| c.0 <= e.time) {
+            send_midi(change);
+            next_midi += 1;
+        }
         let sent = match e.kind {
             EventKind::NoteOn {
                 channel,
@@ -216,6 +238,7 @@ pub(crate) unsafe fn write_output_events<P: Plugin>(
             break; // host queue full
         }
     }
+    midi[next_midi.min(midi.len())..].iter().for_each(send_midi);
 }
 
 /// Drains the GUI's queued edits into host events (at time 0).

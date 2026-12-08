@@ -175,6 +175,27 @@ itself. Undo replays the old values through the host, so automation
 recording sees them. To record your own multi-parameter actions as one
 step, wrap them in `GuiHost::begin_group` / `end_group`.
 
+## MIDI learn
+
+Every plugin that takes MIDI input can have hardware controllers linked to its
+parameters. Right-click any `ichos-egui` parameter widget and choose
+**MIDI Learn**, then move a knob on the controller. The same menu lists the
+links and forgets them. For your own widgets, call
+`ichos::gui::midi_learn_menu(ui, &response, param)`.
+
+The wrapper applies the links (a `MidiMap`) before the plugin runs. A linked
+controller becomes a sample-accurate parameter change, and the plugin doesn't
+also get the CC. CLAP and VST3 report the change to the DAW so it can record
+it, and the links are saved with the project. Learning skips bank select, the
+sustain pedal and channel-mode messages. In code, `MidiMap::map` takes a
+channel, a controller number and a range (reversed to invert):
+
+```rust
+if let Some(map) = gui_host(ctx).midi_map() {
+    map.map(CcMapping { min: 1.0, max: 0.0, ..CcMapping::new(0, 74, params.cutoff.hash()) });
+}
+```
+
 ## Meters, scopes and spectra
 
 `ichos::dsp::monitor` gets audio to the GUI without locking. A `LevelMeter`

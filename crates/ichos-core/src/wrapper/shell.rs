@@ -1,6 +1,6 @@
 use super::ParamTable;
 use crate::{
-    Event, EventOutput, MAX_CHANNELS, OwnedBuffer, Plugin, PluginKind, ProcessConfig,
+    Event, EventKind, EventOutput, MAX_CHANNELS, OwnedBuffer, Plugin, PluginKind, ProcessConfig,
     ProcessContext, ProcessStatus, Tail, Transport,
 };
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -23,7 +23,11 @@ struct ParamChange {
 /// 2. copies host input into [`Shell::input_mut`] / [`Shell::sidechain_mut`],
 ///    and queues events with [`Shell::push_event`] / [`Shell::push_param`],
 /// 3. calls [`Shell::run`],
-/// 4. copies [`Shell::output`] back to the host and sends [`Shell::output_events`].
+/// 4. copies [`Shell::output`] back to the host, sends [`Shell::output_events`],
+///    and reports [`Shell::midi_param_changes`] as parameter changes.
+///
+/// Control changes linked in the table's [`MidiMap`](crate::MidiMap) become
+/// parameter changes (and are learned, during MIDI learn) instead of events.
 ///
 /// Copying through scratch buffers means in-place host buffers (input and
 /// output sharing memory) are never borrowed twice. The block is split at each
@@ -38,6 +42,8 @@ pub struct Shell<P: Plugin> {
     events: Vec<Event>,
     segment_events: Vec<Event>,
     params: Vec<ParamChange>,
+    /// `(time, hash, normalized)` set by mapped MIDI controllers this block.
+    midi_changes: Vec<(u32, u32, f32)>,
     output: EventOutput,
     segment_output: EventOutput,
     config: Option<ProcessConfig>,
@@ -66,6 +72,7 @@ impl<P: Plugin> Shell<P> {
             events: Vec::with_capacity(MAX_EVENTS),
             segment_events: Vec::with_capacity(MAX_EVENTS),
             params: Vec::with_capacity(MAX_PARAM_CHANGES),
+            midi_changes: Vec::with_capacity(MAX_PARAM_CHANGES),
             output: EventOutput::with_capacity(MAX_EVENTS),
             segment_output: EventOutput::with_capacity(MAX_EVENTS),
             config: None,
@@ -148,6 +155,7 @@ impl<P: Plugin> Shell<P> {
         }
         self.events.clear();
         self.params.clear();
+        self.midi_changes.clear();
         self.output.clear();
         self.frames
     }
@@ -166,7 +174,18 @@ impl<P: Plugin> Shell<P> {
     }
 
     /// Queues an event. Host events arrive in time order; keep it.
+    ///
+    /// A control change linked in the MIDI map becomes a parameter change
+    /// instead (see [`Shell::midi_param_changes`]).
     pub fn push_event(&mut self, event: Event) -> bool {
+        if let EventKind::ControlChange { channel, cc, value } = event.kind {
+            if let Some((hash, normalized)) = self.table.midi_map().handle_cc(channel, cc, value) {
+                if self.midi_changes.len() < self.midi_changes.capacity() {
+                    self.midi_changes.push((event.time, hash, normalized));
+                }
+                return self.push_param(event.time, hash, normalized);
+            }
+        }
         if self.events.len() < self.events.capacity() {
             self.events.push(event);
             true
@@ -349,6 +368,13 @@ impl<P: Plugin> Shell<P> {
         self.output.events()
     }
 
+    /// Parameter changes made by mapped MIDI controllers this block, as
+    /// `(time, hash, normalized)`, for the wrapper to report to the host so
+    /// it records them and its controls follow.
+    pub fn midi_param_changes(&self) -> &[(u32, u32, f32)] {
+        &self.midi_changes
+    }
+
     /// Whether the plugin has panicked and been silenced.
     pub fn failed(&self) -> bool {
         self.failed
@@ -462,6 +488,30 @@ mod tests {
             s.output_events(),
             &[Event::new(1, note), Event::new(5, note)]
         );
+    }
+
+    #[test]
+    fn mapped_controllers_become_sample_accurate_parameter_changes() {
+        let mut s = shell();
+        let level = stable_hash("level");
+        s.table().midi_map().map(crate::CcMapping::new(0, 7, level));
+        s.begin(6);
+        let cc = |cc, value| EventKind::ControlChange { channel: 0, cc, value };
+        s.push_event(Event::new(2, cc(7, 0.5)));
+        s.push_event(Event::new(3, cc(8, 0.5)));
+        s.run(Transport::default());
+        assert_eq!(s.output(0), &[0.0, 0.0, 0.5, 0.5, 0.5, 0.5]);
+        assert_eq!(s.output_events(), &[Event::new(3, cc(8, 0.5))], "mapped CCs are consumed");
+        assert_eq!(s.midi_param_changes(), &[(2, level, 0.5)]);
+
+        // learning: the next controller is linked and applied at once
+        s.table().midi_map().learn(level);
+        s.begin(2);
+        assert!(s.midi_param_changes().is_empty());
+        s.push_event(Event::new(0, cc(21, 1.0)));
+        s.run(Transport::default());
+        assert_eq!(s.output(0), &[1.0, 1.0]);
+        assert_eq!(s.table().midi_map().mappings_for(level), [crate::CcMapping::new(0, 21, level)]);
     }
 
     #[test]

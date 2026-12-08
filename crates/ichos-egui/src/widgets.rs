@@ -12,7 +12,8 @@ fn edit_once(ui: &Ui, param: &dyn Param, normalized: f32) {
 
 /// A labelled slider for any parameter. Shows the formatted value with its
 /// unit, accepts typed values, and resets to the default on double-click.
-/// Drags are reported to the host as one automation gesture.
+/// Drags are reported to the host as one automation gesture. Right-click for
+/// MIDI learn ([`midi_learn_menu`](crate::midi_learn_menu)).
 pub fn param_slider(ui: &mut Ui, param: &dyn Param) -> Response {
     let mut normalized = param.normalized();
     let mut slider = egui::Slider::new(&mut normalized, 0.0..=1.0)
@@ -24,7 +25,14 @@ pub fn param_slider(ui: &mut Ui, param: &dyn Param) -> Response {
     }
     let response = ui.add(slider);
     let host = gui_host(ui.ctx());
-    if response.double_clicked() {
+    // egui sliders follow any button; the right one opens the menu instead
+    let secondary = ui.input(|i| {
+        i.pointer.button_down(egui::PointerButton::Secondary)
+            || i.pointer.button_released(egui::PointerButton::Secondary)
+    });
+    if secondary && !response.dragged_by(egui::PointerButton::Primary) {
+        // the slider moved only its local copy: nothing to send
+    } else if response.double_clicked() {
         edit_once(ui, param, param.default_normalized());
     } else if response.drag_started() {
         host.begin_edit(param);
@@ -37,6 +45,7 @@ pub fn param_slider(ui: &mut Ui, param: &dyn Param) -> Response {
     } else if response.changed() {
         edit_once(ui, param, normalized);
     }
+    crate::midi_learn_menu(ui, &response, param);
     response
 }
 
@@ -47,6 +56,7 @@ pub fn param_toggle(ui: &mut Ui, param: &BoolParam) -> Response {
     if response.changed() {
         edit_once(ui, param, if on { 1.0 } else { 0.0 });
     }
+    crate::midi_learn_menu(ui, &response, param);
     response
 }
 
@@ -64,6 +74,7 @@ pub fn param_choice<E: ParamEnum + PartialEq>(ui: &mut Ui, param: &EnumParam<E>)
         let steps = (E::NAMES.len() - 1).max(1) as f32;
         edit_once(ui, param, current.index() as f32 / steps);
     }
+    crate::midi_learn_menu(ui, &inner.response, param);
     inner.response
 }
 

@@ -15,6 +15,7 @@ mod buffer;
 mod editor;
 mod event;
 pub mod loader;
+pub mod midi_map;
 mod offline;
 mod plugin;
 pub mod preset;
@@ -32,6 +33,7 @@ pub use event::{
     Event, EventKind, EventOutput, EventReceiver, EventSender, NoteExpression, event_queue,
 };
 pub use loader::{LoadReceiver, LoadStatus, Loader, loader};
+pub use midi_map::{CcMapping, MidiMap};
 pub use offline::{OfflineRender, Rendered, render, render_offline};
 pub use plugin::{
     BYPASS_ID, Plugin, PluginInfo, PluginKind, PluginState, ProcessConfig, ProcessContext,

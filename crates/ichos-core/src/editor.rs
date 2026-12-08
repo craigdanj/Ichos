@@ -1,3 +1,4 @@
+use crate::MidiMap;
 use ichos_params::Param;
 use std::sync::{Arc, Mutex};
 
@@ -104,6 +105,12 @@ pub trait GuiHost: Send + Sync {
         let _ = (width, height);
         false
     }
+
+    /// The instance's MIDI controller links, for MIDI learn. `None` where
+    /// there's no MIDI input to learn from.
+    fn midi_map(&self) -> Option<&MidiMap> {
+        None
+    }
 }
 
 /// A [`GuiHost`] with no host behind it: edits just set the parameter.
@@ -133,6 +140,7 @@ pub enum ParamEdit {
 pub struct QueuedHost {
     queue: Mutex<Vec<ParamEdit>>,
     notify: Box<dyn Fn() + Send + Sync>,
+    midi_map: Option<Arc<MidiMap>>,
 }
 
 impl std::fmt::Debug for QueuedHost {
@@ -148,7 +156,14 @@ impl QueuedHost {
         Self {
             queue: Mutex::new(Vec::with_capacity(1024)),
             notify: Box::new(notify),
+            midi_map: None,
         }
+    }
+
+    /// Offers `map` to the editor through [`GuiHost::midi_map`].
+    pub fn with_midi_map(mut self, map: Arc<MidiMap>) -> Self {
+        self.midi_map = Some(map);
+        self
     }
 
     fn push(&self, edit: ParamEdit) {
@@ -181,6 +196,9 @@ impl GuiHost for QueuedHost {
     }
     fn end_edit(&self, param: &dyn Param) {
         self.push(ParamEdit::End(param.hash()));
+    }
+    fn midi_map(&self) -> Option<&MidiMap> {
+        self.midi_map.as_deref()
     }
 }
 

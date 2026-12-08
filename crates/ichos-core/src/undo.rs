@@ -286,6 +286,10 @@ impl GuiHost for UndoHost {
     fn request_resize(&self, width: u32, height: u32) -> bool {
         self.inner.request_resize(width, height)
     }
+
+    fn midi_map(&self) -> Option<&crate::MidiMap> {
+        self.inner.midi_map()
+    }
 }
 
 #[cfg(test)]
