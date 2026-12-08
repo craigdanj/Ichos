@@ -22,6 +22,7 @@ pub mod wrapper;
 pub use buffer::{Buffer, MAX_CHANNELS, OwnedBuffer};
 pub use editor::{
     DirectHost, Editor, EditorError, EditorWindow, GuiHost, ParamEdit, ParentWindow, QueuedHost,
+    clamp_editor_size,
 };
 pub use event::{
     Event, EventKind, EventOutput, EventReceiver, EventSender, NoteExpression, event_queue,
