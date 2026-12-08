@@ -8,6 +8,7 @@ rust-version.workspace = true
 authors.workspace = true
 
 [dependencies]
+rustfft = "6.4"
 
 [lints]
 workspace = true
