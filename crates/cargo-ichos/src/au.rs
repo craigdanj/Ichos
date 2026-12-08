@@ -30,12 +30,12 @@ pub(crate) fn check_tools() -> Result<()> {
 }
 
 #[cfg(not(target_os = "macos"))]
-pub(crate) fn build(_pkg: &Package, _clap: &Path, _out: &Path) -> Result<PathBuf> {
+pub(crate) fn build(_pkg: &Package, _clap: &Path, _out: &Path, _universal: bool) -> Result<PathBuf> {
     Err("AU plugins can only be built on macOS".into())
 }
 
 #[cfg(target_os = "macos")]
-pub(crate) fn build(pkg: &Package, clap: &Path, out: &Path) -> Result<PathBuf> {
+pub(crate) fn build(pkg: &Package, clap: &Path, out: &Path, universal: bool) -> Result<PathBuf> {
     use std::process::Command;
 
     let codes = au_codes(pkg)?;
@@ -100,7 +100,13 @@ target_add_auv2_wrapper(
     if built.exists() {
         std::fs::remove_dir_all(&built).map_err(|e| format!("{}: {e}", built.display()))?;
     }
-    run(&["-B", "build", "-DCMAKE_BUILD_TYPE=Release"])?;
+    // Set on every configure, since CMake caches it: empty means the host's arch.
+    let archs = if universal {
+        "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64"
+    } else {
+        "-DCMAKE_OSX_ARCHITECTURES="
+    };
+    run(&["-B", "build", "-DCMAKE_BUILD_TYPE=Release", archs])?;
     run(&["--build", "build", "--config", "Release"])?;
     let plist = std::fs::read_to_string(built.join("Contents/Info.plist")).unwrap_or_default();
     if !plist.contains("<key>AudioComponents</key>") {

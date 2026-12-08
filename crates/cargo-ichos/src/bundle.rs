@@ -69,7 +69,11 @@ pub(crate) fn cargo() -> String {
     std::env::var("CARGO").unwrap_or_else(|_| "cargo".into())
 }
 
-fn library_file(pkg: &Package, release: bool) -> PathBuf {
+/// The two halves of a universal macOS binary.
+const MAC_TARGETS: [&str; 2] = ["aarch64-apple-darwin", "x86_64-apple-darwin"];
+
+/// Where cargo leaves the library: `target/<profile>`, or `target/<triple>/<profile>`.
+fn library_file(pkg: &Package, release: bool, triple: Option<&str>) -> PathBuf {
     let profile = if release { "release" } else { "debug" };
     let file = if cfg!(target_os = "windows") {
         format!("{}.dll", pkg.lib_name)
@@ -78,7 +82,79 @@ fn library_file(pkg: &Package, release: bool) -> PathBuf {
     } else {
         format!("lib{}.so", pkg.lib_name)
     };
-    pkg.target_dir.join(profile).join(file)
+    let dir = match triple {
+        Some(t) => pkg.target_dir.join(t),
+        None => pkg.target_dir.clone(),
+    };
+    dir.join(profile).join(file)
+}
+
+/// Builds the plugin library, for the host or for one `--target` triple.
+fn build_library(pkg: &Package, release: bool, triple: Option<&str>) -> Result<PathBuf> {
+    let mut build = Command::new(cargo());
+    build.args(["build", "-p", &pkg.name, "--lib"]);
+    if let Some(t) = triple {
+        build.args(["--target", t]);
+    }
+    if release {
+        build.arg("--release");
+    }
+    let status = build
+        .status()
+        .map_err(|e| format!("couldn't run cargo build: {e}"))?;
+    if !status.success() {
+        return Err("build failed".into());
+    }
+    let lib = library_file(pkg, release, triple);
+    if !lib.exists() {
+        return Err(format!("expected {} after building", lib.display()));
+    }
+    Ok(lib)
+}
+
+/// Builds for Apple silicon and Intel and merges the two with `lipo`.
+fn universal_library(pkg: &Package, release: bool) -> Result<PathBuf> {
+    let missing = missing_targets()?;
+    if !missing.is_empty() {
+        return Err(format!(
+            "--universal needs the {} target (rustup target add {})",
+            missing.join(" and "),
+            missing.join(" ")
+        ));
+    }
+    let halves = MAC_TARGETS
+        .iter()
+        .map(|t| build_library(pkg, release, Some(t)))
+        .collect::<Result<Vec<_>>>()?;
+    let lib = library_file(pkg, release, Some("universal-apple-darwin"));
+    std::fs::create_dir_all(lib.parent().unwrap()).map_err(|e| e.to_string())?;
+    let status = Command::new("lipo")
+        .arg("-create")
+        .args(&halves)
+        .arg("-output")
+        .arg(&lib)
+        .status()
+        .map_err(|e| format!("couldn't run lipo: {e}"))?;
+    if !status.success() {
+        return Err("lipo couldn't merge the arm64 and x86_64 libraries".into());
+    }
+    Ok(lib)
+}
+
+/// The macOS targets rustup hasn't installed. Without rustup, assume they're there
+/// and let cargo report it.
+fn missing_targets() -> Result<Vec<&'static str>> {
+    let Ok(out) = Command::new("rustup")
+        .args(["target", "list", "--installed"])
+        .output()
+    else {
+        return Ok(Vec::new());
+    };
+    let installed = String::from_utf8_lossy(&out.stdout);
+    Ok(MAC_TARGETS
+        .into_iter()
+        .filter(|t| !installed.lines().any(|l| l.trim() == *t))
+        .collect())
 }
 
 /// Builds the package and writes one bundle per requested format.
@@ -94,21 +170,11 @@ pub(crate) fn bundle(opts: &Options) -> Result<Vec<Bundle>> {
             formats.retain(|&f| f != Format::Au);
         }
     }
-    let mut build = Command::new(cargo());
-    build.args(["build", "-p", &pkg.name, "--lib"]);
-    if opts.release {
-        build.arg("--release");
-    }
-    let status = build
-        .status()
-        .map_err(|e| format!("couldn't run cargo build: {e}"))?;
-    if !status.success() {
-        return Err("build failed".into());
-    }
-    let lib = library_file(&pkg, opts.release);
-    if !lib.exists() {
-        return Err(format!("expected {} after building", lib.display()));
-    }
+    let lib = if opts.universal {
+        universal_library(&pkg, opts.release)?
+    } else {
+        build_library(&pkg, opts.release, None)?
+    };
     let out = pkg.target_dir.join("bundled");
     std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
 
@@ -127,7 +193,7 @@ pub(crate) fn bundle(opts: &Options) -> Result<Vec<Bundle>> {
                     Some(c) => c,
                     None => clap_bundle_for_au(&pkg, &lib, &out)?,
                 };
-                crate::au::build(&pkg, &clap, &out)?
+                crate::au::build(&pkg, &clap, &out, opts.universal)?
             }
         };
         bundles.push(Bundle { format, path });
