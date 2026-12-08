@@ -10,6 +10,7 @@ authors.workspace = true
 [dependencies]
 rustfft = "6.4"
 realfft = "3.5"
+rtrb.workspace = true
 
 [lints]
 workspace = true

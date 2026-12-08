@@ -10,6 +10,7 @@ authors.workspace = true
 [dependencies]
 ichos-core.workspace = true
 ichos-params.workspace = true
+ichos-dsp.workspace = true
 egui.workspace = true
 eframe.workspace = true
 ichos-egui-baseview = { path = "../ichos-egui-baseview", version = "0.2.0" }

@@ -157,6 +157,18 @@ itself. Undo replays the old values through the host, so automation
 recording sees them. To record your own multi-parameter actions as one
 step, wrap them in `GuiHost::begin_group` / `end_group`.
 
+## Meters, scopes and spectra
+
+`ichos::dsp::monitor` gets audio to the GUI without locking. A `LevelMeter`
+(shared in an `Arc`) collects peak and RMS per channel; `MeterBallistics`
+turns that into a meter display (falling peaks, peak hold, clip lights). An
+`audio_tap` streams samples to the GUI for a `Scope` (a waveform that starts on
+a zero crossing, so it stands still) or a `Spectrum` (windowed FFTs, in dB,
+with log-spaced bands for drawing). The audio side never allocates or waits;
+the GUI side is plain numbers, so any GUI library can draw it, and
+`ichos::gui` has `level_meter`, `scope` and `spectrum` widgets. The convolver
+example meters its output and shows its spectrum; the poly-synth has a scope.
+
 ## Loading files off the audio thread
 
 `ichos::loader::<T>()` gives a `Loader` for the GUI or main thread and a
