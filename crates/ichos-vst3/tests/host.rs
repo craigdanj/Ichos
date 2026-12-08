@@ -411,6 +411,16 @@ fn behaves_like_a_vst3_plugin() {
         expected_left[5] += 1.0;
         assert_eq!(left, expected_left);
         assert_eq!(right, expected);
+        assert_eq!(out_bus.silenceFlags, 0, "sound on both channels");
+
+        // Level back to 0: silent output, flagged per channel.
+        let to_zero = changes(vec![(level_id, vec![(0, 0.0)])]);
+        data.inputEvents = std::ptr::null_mut();
+        data.inputParameterChanges = to_zero.as_ptr();
+        out_bus.silenceFlags = 0;
+        assert_eq!(processor.process(&mut data), kResultOk);
+        assert!(left.iter().chain(&right).all(|&x| x == 0.0));
+        assert_eq!(out_bus.silenceFlags, 0b11, "both channels flagged silent");
 
         // CC 7 came in as a parameter, reached the plugin as an event, and went
         // back out as a legacy MIDI CC event at the same time.
