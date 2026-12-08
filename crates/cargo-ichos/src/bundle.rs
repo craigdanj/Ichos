@@ -187,7 +187,29 @@ fn mac_bundle(pkg: &Package, lib: &Path, bundle: &Path, suffix: &str) -> Result<
         info_plist(pkg, exe, suffix),
     )
     .map_err(|e| e.to_string())?;
-    std::fs::write(bundle.join("Contents/PkgInfo"), "BNDL????").map_err(|e| e.to_string())
+    std::fs::write(bundle.join("Contents/PkgInfo"), "BNDL????").map_err(|e| e.to_string())?;
+    ad_hoc_sign(bundle)
+}
+
+/// Seals the bundle with an ad-hoc signature. The linker only signs the
+/// binary, which leaves the bundle unsealed (Info.plist not bound), and hosts
+/// and `auval` on Apple Silicon expect a signed bundle. `cargo ichos sign`
+/// replaces this with a real identity.
+fn ad_hoc_sign(bundle: &Path) -> Result<()> {
+    let out = Command::new("codesign")
+        .args(["--force", "--sign", "-"])
+        .arg(bundle)
+        .output()
+        .map_err(|e| format!("codesign: {e}"))?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err(format!(
+            "codesign couldn't sign {}: {}",
+            bundle.display(),
+            String::from_utf8_lossy(&out.stderr).trim()
+        ))
+    }
 }
 
 /// `.clap`: a plain file on Linux and Windows, a bundle on macOS.
