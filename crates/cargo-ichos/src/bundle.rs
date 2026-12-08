@@ -191,11 +191,11 @@ fn mac_bundle(pkg: &Package, lib: &Path, bundle: &Path, suffix: &str) -> Result<
     ad_hoc_sign(bundle)
 }
 
-/// Seals the bundle with an ad-hoc signature. The linker only signs the
-/// binary, which leaves the bundle unsealed (Info.plist not bound), and hosts
-/// and `auval` on Apple Silicon expect a signed bundle. `cargo ichos sign`
-/// replaces this with a real identity.
-fn ad_hoc_sign(bundle: &Path) -> Result<()> {
+/// Seals the bundle with an ad-hoc signature. The linker (and the AU's CMake
+/// build) only signs the binary, which leaves the bundle unsealed (Info.plist
+/// not bound), and hosts and `auval` on Apple Silicon expect a signed bundle.
+/// `cargo ichos sign` replaces this with a real identity.
+pub(crate) fn ad_hoc_sign(bundle: &Path) -> Result<()> {
     let out = Command::new("codesign")
         .args(["--force", "--sign", "-"])
         .arg(bundle)
