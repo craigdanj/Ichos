@@ -31,13 +31,15 @@ Verification (highest priority):
 - Host a separate-controller VST3 (the most common layout in commercial plugins) with `ichos-host`.
 
 Features:
-- LV2 UI (X11UI) so LV2 builds get editors.
+- LV2: check the UI in Ardour, Carla and Reaper on Linux (it reports the host's
+  parent window as its widget, since baseview doesn't expose the editor's own), and run
+  lv2lint. Done: UI, `state:interface` (MIDI links, plugin state), factory presets.
 - `ichos-host`: MIDI CC/pitch bend to VST3 plugins via IMidiMapping; scanning in a
   helper process so a crashing plugin can't take the host down.
-- 64-bit (double) processing; LV2 presets (`presets.ttl`). Done: presets (`Preset`,
+- 64-bit (double) processing. Done: presets (`Preset`,
   `PresetLibrary`, the egui `PresetBar`) and publishing them to DAW browsers (CLAP
   preset discovery and preset-load, AU factory presets via clap-wrapper, VST3 program
-  lists), kept in step with the editor's bar through `PresetSync`.
+  lists, LV2 `pset:Preset`s), kept in step with the editor's bar through `PresetSync`.
 - A crug example (skeuomorphic knobs bound to parameters via `gui_host`).
 - Hi-DPI testing at 150%/200% on each OS; resize handling against real hosts.
 - More `ichos-dsp` building blocks as examples need them (sampler, granular). Done:

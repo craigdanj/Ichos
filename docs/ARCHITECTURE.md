@@ -38,9 +38,9 @@ Format specifics:
 | Parameter IDs | stable hash | hash masked to 31 bits, collisions nudged | port index |
 | Values | 0..1, or whole steps for stepped params | normalized | plain units |
 | MIDI CC / pitch bend | MIDI events | IMidiMapping → hidden params → events | atom MIDI |
-| MIDI-learned params (`MidiMap`, applied in `Shell`) | output param-value events; saved in state | `outputParameterChanges`; saved in state | applied; not reported or saved |
-| GUI edits reach host via | output events / `request_flush` | IComponentHandler on the main thread (Linux: IRunLoop timer) | — (no LV2 UI yet) |
-| State | text stream | IBStream | control ports (host saves them) |
+| MIDI-learned params (`MidiMap`, applied in `Shell`) | output param-value events; saved in state | `outputParameterChanges`; saved in state | applied; saved in state (not reported: LV2 input ports are the host's) |
+| GUI edits reach host via | output events / `request_flush` | IComponentHandler on the main thread (Linux: IRunLoop timer) | the UI's write function (instance-access UI; Linux: `idleInterface`), `ui:touch` gestures |
+| State | text stream | IBStream | control ports, plus a `state:interface` chunk (parameters, MIDI links, plugin state) |
 
 ## Hosting
 

@@ -22,7 +22,7 @@ the DSP and the interface, using egui or any egui widget library (crug included)
 |---|---|---|
 | CLAP export | clap-validator: 0 failures (instrument and effects) | macOS/Windows; real DAWs |
 | VST3 export | host-style integration test; loads and renders in the Ichos host; editor embeds; Steinberg's validator 47/47 (macOS) | real DAWs |
-| LV2 export | lilv (`lv2ls`, `lv2info`, `lv2apply`) processes audio correctly | lv2lint; an LV2 UI doesn't exist yet |
+| LV2 export | lilv (`lv2ls`, `lv2info`, `lv2apply`) processes audio correctly | lv2lint; the LV2 UI in a Linux DAW |
 | AU (Logic) | — | built with clap-wrapper via `cargo ichos bundle --format au`; needs macOS to test |
 | Editors in plugins | CLAP and VST3 editors embed in X11 windows | macOS (NSView), Windows (HWND) |
 | Hosting | CLAP and VST3 (single-component) load, render, save state, show editors | separate-controller VST3s; macOS/Windows |
@@ -154,6 +154,8 @@ in each DAW's own preset browser, followed by the user's saved ones:
   user folder as files) and the `preset-load` extension.
 - **AU**: factory presets, through clap-wrapper's mapping of the CLAP ones.
 - **VST3**: a program list on the root unit and a program-change parameter.
+- **LV2**: `pset:Preset`s in the bundle's Turtle (factory presets only; LV2
+  hosts keep users' presets themselves).
 
 ```rust
 fn factory_presets() -> Vec<Preset> {
