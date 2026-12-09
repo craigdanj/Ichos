@@ -12,16 +12,28 @@
 //! Ports: audio in, sidechain (`lv2:isSideChain`), audio out, an atom MIDI port
 //! in and/or out, one control port per parameter (plain units; the bypass
 //! parameter is the standard `lv2:enabled` port), and a latency port.
-//! Not yet supported: an LV2 UI (use CLAP or VST3 for editors).
+//!
+//! Also:
+//! - **State** (`state:interface`): parameters, MIDI learn links and the
+//!   plugin's own [`PluginState`](ichos_core::PluginState) are saved with the
+//!   host's session.
+//! - **Presets**: [`Plugin::factory_presets`](ichos_core::Plugin::factory_presets)
+//!   appear in the host's preset menu (`pset:Preset`).
+//! - **UI**: the plugin's editor, embedded in the host's window (`ui:X11UI`,
+//!   `ui:CocoaUI` or `ui:WindowsUI`). It needs `instance-access`, so it runs
+//!   in the host's process, as hosts do by default.
 
 #![allow(unsafe_code)] // C ABI boundary.
 
 mod instance;
 mod sys;
 mod ttl;
+mod ui;
 
 #[doc(hidden)]
 pub use instance::descriptor;
+#[doc(hidden)]
+pub use ui::ui_descriptor;
 pub use ttl::{plugin_uri, ttl};
 
 /// Exports `$plugin` as this library's LV2 entry points.
@@ -32,6 +44,12 @@ macro_rules! export_lv2 {
         #[unsafe(no_mangle)]
         pub extern "C" fn lv2_descriptor(index: u32) -> *const ::std::ffi::c_void {
             $crate::descriptor::<$plugin>(index)
+        }
+
+        #[allow(unsafe_code)]
+        #[unsafe(no_mangle)]
+        pub extern "C" fn lv2ui_descriptor(index: u32) -> *const ::std::ffi::c_void {
+            $crate::ui_descriptor::<$plugin>(index)
         }
 
         /// Returns `manifest.ttl` and `<name>.ttl`, each NUL-terminated, one

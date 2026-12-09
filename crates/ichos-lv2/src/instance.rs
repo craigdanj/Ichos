@@ -1,19 +1,55 @@
 use crate::sys::*;
 use crate::ttl::{Layout, plugin_uri};
-use ichos_core::wrapper::{ParamTable, Shell, WrapperParams};
-use ichos_core::{Event, EventKind, Plugin, Transport};
+use ichos_core::wrapper::{ParamTable, Shell, WrapperParams, load_state, save_state};
+use ichos_core::{Editor, Event, EventKind, Plugin, PluginState, Transport};
+use std::cell::UnsafeCell;
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
+
+/// The state property holding everything [`save_state`] writes.
+pub(crate) const STATE_KEY: &str = "urn:ichos:state";
+/// The state property a preset's own [`PluginState`] bytes come in (presets
+/// carry their parameters as port values).
+pub(crate) const PRESET_STATE_KEY: &str = "urn:ichos:preset-state";
 
 struct Urids {
     sequence: u32,
     midi: u32,
     frame_time: u32,
+    chunk: u32,
+    state: u32,
+    preset_state: u32,
+}
+
+/// What the LV2 handle points to: the part the UI shares (reached through
+/// instance-access from the UI thread) and the instance `run` owns.
+pub(crate) struct Handle<P: Plugin> {
+    pub ui: Arc<UiShared>,
+    inner: UnsafeCell<Instance<P>>,
+}
+
+/// The parts of an instance its UI uses.
+pub(crate) struct UiShared {
+    pub table: Arc<ParamTable>,
+    pub layout: Layout,
+    /// Taken by the UI while it's open.
+    pub editor: Mutex<Option<Box<dyn Editor>>>,
+}
+
+/// The instance behind `handle`.
+///
+/// # Safety
+/// `handle` is a live handle from `instantiate::<P>`, and the host calls the
+/// functions using this one at a time (LV2's threading rules).
+unsafe fn instance<'a, P: Plugin>(handle: LV2_Handle) -> &'a mut Instance<P> {
+    unsafe { &mut *(*(handle as *const Handle<P>)).inner.get() }
 }
 
 struct Instance<P: Plugin> {
     shell: Shell<P>,
+    /// The plugin's own saved state ([`Plugin::state`]).
+    custom: Option<Arc<dyn PluginState>>,
     table: Arc<ParamTable>,
     _params: Arc<WrapperParams<P::Params>>,
     layout: Layout,
@@ -41,14 +77,14 @@ pub fn descriptor<P: Plugin>(index: u32) -> *const c_void {
             run: run::<P>,
             deactivate: None,
             cleanup: cleanup::<P>,
-            extension_data: None,
+            extension_data: Some(extension_data::<P>),
         });
         Box::into_raw(descriptor) as usize
     });
     ptr as *const c_void
 }
 
-unsafe fn feature<T>(features: *const *const LV2_Feature, uri: &str) -> Option<*const T> {
+pub(crate) unsafe fn feature<T>(features: *const *const LV2_Feature, uri: &str) -> Option<*const T> {
     if features.is_null() {
         return None;
     }
@@ -87,13 +123,18 @@ unsafe extern "C" fn instantiate<P: Plugin>(
                         sequence: map(m, ATOM_SEQUENCE),
                         midi: map(m, MIDI_EVENT),
                         frame_time: map(m, ATOM_FRAME_TIME),
+                        chunk: map(m, ATOM_CHUNK),
+                        state: map(m, STATE_KEY),
+                        preset_state: map(m, PRESET_STATE_KEY),
                     }
                 }
             });
         if (P::INFO.wants_midi || P::INFO.produces_midi) && urids.is_none() {
             return std::ptr::null_mut(); // urid:map is a required feature
         }
-        let plugin = P::default();
+        let mut plugin = P::default();
+        let editor = plugin.editor();
+        let custom = plugin.state();
         let (table, params) = ParamTable::for_plugin(plugin.params());
         let table = Arc::new(table);
         let layout = Layout::new::<P>(table.len());
@@ -107,8 +148,10 @@ unsafe extern "C" fn instantiate<P: Plugin>(
         // (a host restoring a session may start with non-default values).
         let last = vec![f32::NAN; table.len()];
         let ports = vec![std::ptr::null_mut(); layout.port_count() as usize];
-        let instance = Box::new(Instance {
+        let ui = Arc::new(UiShared { table: table.clone(), layout: layout.clone(), editor: Mutex::new(editor) });
+        let instance = Instance {
             shell,
+            custom,
             table,
             _params: params,
             layout,
@@ -117,8 +160,8 @@ unsafe extern "C" fn instantiate<P: Plugin>(
             urids,
             position: 0,
             midi_capacity: 0,
-        });
-        Box::into_raw(instance) as LV2_Handle
+        };
+        Box::into_raw(Box::new(Handle { ui, inner: UnsafeCell::new(instance) })) as LV2_Handle
     }));
     result.unwrap_or(std::ptr::null_mut())
 }
@@ -127,7 +170,7 @@ unsafe extern "C" fn connect_port<P: Plugin>(handle: LV2_Handle, port: u32, data
     if handle.is_null() {
         return;
     }
-    let this = unsafe { &mut *(handle as *mut Instance<P>) };
+    let this = unsafe { instance::<P>(handle) };
     if let Some(slot) = this.ports.get_mut(port as usize) {
         *slot = data;
     }
@@ -137,14 +180,83 @@ unsafe extern "C" fn activate<P: Plugin>(handle: LV2_Handle) {
     if handle.is_null() {
         return;
     }
-    let this = unsafe { &mut *(handle as *mut Instance<P>) };
+    let this = unsafe { instance::<P>(handle) };
     this.shell.reset();
     this.position = 0;
 }
 
+unsafe extern "C" fn extension_data<P: Plugin>(uri: *const c_char) -> *const c_void {
+    static STATE: OnceLock<usize> = OnceLock::new();
+    if uri.is_null() || unsafe { CStr::from_ptr(uri) }.to_bytes() != STATE_INTERFACE.as_bytes() {
+        return std::ptr::null();
+    }
+    // one plugin per library, like the descriptor
+    *STATE.get_or_init(|| {
+        Box::into_raw(Box::new(LV2_State_Interface { save: save::<P>, restore: restore::<P> })) as usize
+    }) as *const c_void
+}
+
+/// Saves parameters, MIDI controller links and the plugin's own state as one
+/// chunk (hosts save the control ports too).
+unsafe extern "C" fn save<P: Plugin>(
+    handle: LV2_Handle,
+    store: LV2_State_Store_Function,
+    store_handle: LV2_State_Handle,
+    _flags: u32,
+    _features: *const *const LV2_Feature,
+) -> u32 {
+    if handle.is_null() {
+        return STATE_ERR_UNKNOWN;
+    }
+    let this = unsafe { instance::<P>(handle) };
+    let Some(urids) = &this.urids else {
+        return STATE_ERR_NO_FEATURE;
+    };
+    let result = catch_unwind(AssertUnwindSafe(|| save_state(&this.table, this.custom.as_deref())));
+    let Ok(bytes) = result else {
+        return STATE_ERR_UNKNOWN;
+    };
+    let flags = STATE_IS_POD | STATE_IS_PORTABLE;
+    unsafe { store(store_handle, urids.state, bytes.as_ptr().cast(), bytes.len(), urids.chunk, flags) }
+}
+
+/// Restores what [`save`] stored, or a preset's own plugin state.
+unsafe extern "C" fn restore<P: Plugin>(
+    handle: LV2_Handle,
+    retrieve: LV2_State_Retrieve_Function,
+    retrieve_handle: LV2_State_Handle,
+    _flags: u32,
+    _features: *const *const LV2_Feature,
+) -> u32 {
+    if handle.is_null() {
+        return STATE_ERR_UNKNOWN;
+    }
+    let this = unsafe { instance::<P>(handle) };
+    let Some(urids) = &this.urids else {
+        return STATE_ERR_NO_FEATURE;
+    };
+    let get = |key: u32| {
+        let (mut size, mut type_, mut flags) = (0usize, 0u32, 0u32);
+        let ptr = unsafe { retrieve(retrieve_handle, key, &mut size, &mut type_, &mut flags) };
+        (!ptr.is_null()).then(|| unsafe { std::slice::from_raw_parts(ptr.cast::<u8>(), size) })
+    };
+    let (state, preset) = (get(urids.state), get(urids.preset_state));
+    let ok = catch_unwind(AssertUnwindSafe(|| {
+        let mut ok = true;
+        if let Some(bytes) = state {
+            ok &= load_state(&this.table, this.custom.as_deref(), bytes);
+        }
+        if let (Some(bytes), Some(custom)) = (preset, &this.custom) {
+            ok &= custom.load(bytes);
+        }
+        ok
+    }));
+    if matches!(ok, Ok(true)) { STATE_SUCCESS } else { STATE_ERR_UNKNOWN }
+}
+
 unsafe extern "C" fn cleanup<P: Plugin>(handle: LV2_Handle) {
     if !handle.is_null() {
-        let instance = unsafe { Box::from_raw(handle as *mut Instance<P>) };
+        let instance = unsafe { Box::from_raw(handle as *mut Handle<P>) };
         let _ = catch_unwind(AssertUnwindSafe(move || drop(instance)));
     }
 }
@@ -153,7 +265,7 @@ unsafe extern "C" fn run<P: Plugin>(handle: LV2_Handle, sample_count: u32) {
     if handle.is_null() {
         return;
     }
-    let this = unsafe { &mut *(handle as *mut Instance<P>) };
+    let this = unsafe { instance::<P>(handle) };
     let _ = catch_unwind(AssertUnwindSafe(|| {
         let mut done = 0usize;
         let total = sample_count as usize;

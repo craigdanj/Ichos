@@ -80,14 +80,17 @@ fn escape(s: &str) -> String {
 pub fn ttl<P: Plugin>(binary: &str) -> (String, String) {
     let uri = plugin_uri::<P>();
     let stem = ttl_name::<P>();
-    let manifest = format!(
+    let mut manifest = format!(
         "@prefix lv2: <http://lv2plug.in/ns/lv2core#> .\n\
+         @prefix pset: <http://lv2plug.in/ns/ext/presets#> .\n\
          @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .\n\
          @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\n\
          <{uri}>\n    a lv2:Plugin ;\n    lv2:binary <{binary}> ;\n    rdfs:seeAlso <{stem}.ttl> .\n"
     );
 
-    let plugin = P::default();
+    let mut plugin = P::default();
+    let has_editor = plugin.editor().is_some();
+    let custom = plugin.state();
     let (table, _params) = ParamTable::for_plugin(plugin.params());
     let layout = Layout::new::<P>(table.len());
     let info = P::INFO;
@@ -104,10 +107,14 @@ pub fn ttl<P: Plugin>(binary: &str) -> (String, String) {
          @prefix lv2: <http://lv2plug.in/ns/lv2core#> .\n\
          @prefix midi: <http://lv2plug.in/ns/ext/midi#> .\n\
          @prefix pprops: <http://lv2plug.in/ns/ext/port-props#> .\n\
+         @prefix pset: <http://lv2plug.in/ns/ext/presets#> .\n\
          @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .\n\
          @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
+         @prefix state: <http://lv2plug.in/ns/ext/state#> .\n\
+         @prefix ui: <http://lv2plug.in/ns/extensions/ui#> .\n\
          @prefix urid: <http://lv2plug.in/ns/ext/urid#> .\n\
-         @prefix units: <http://lv2plug.in/ns/extensions/units#> .\n\n",
+         @prefix units: <http://lv2plug.in/ns/extensions/units#> .\n\
+         @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n\n",
     );
     let _ = writeln!(
         t,
@@ -124,8 +131,11 @@ pub fn ttl<P: Plugin>(binary: &str) -> (String, String) {
         escape(info.vendor)
     );
     let _ = writeln!(t, "    lv2:optionalFeature lv2:hardRTCapable ;");
-    if info.wants_midi || info.produces_midi {
-        let _ = writeln!(t, "    lv2:requiredFeature urid:map ;");
+    // for MIDI and for saving state (parameters, MIDI learn, the plugin's own)
+    let _ = writeln!(t, "    lv2:requiredFeature urid:map ;");
+    let _ = writeln!(t, "    lv2:extensionData state:interface ;");
+    if has_editor {
+        let _ = writeln!(t, "    ui:ui <{}> ;", crate::ui::ui_uri::<P>());
     }
 
     let mut ports = Vec::new();
@@ -199,20 +209,93 @@ pub fn ttl<P: Plugin>(binary: &str) -> (String, String) {
             if input { "In" } else { "Out" }
         ));
     }
+    let mut symbols = Vec::new();
     for (n, port) in layout.params.clone().enumerate() {
         let Some(p) = table.get(n) else { continue };
-        ports.push(control_port(p, port, table.is_bypass(p.hash()), &mut used));
+        let sym = symbol(p.id(), &mut used);
+        ports.push(control_port(p, port, table.is_bypass(p.hash()), &sym));
+        symbols.push(sym);
     }
     ports.push(format!(
         "    [\n        a lv2:ControlPort , lv2:OutputPort ;\n        lv2:index {} ;\n        lv2:symbol \"latency\" ;\n        lv2:name \"Latency\" ;\n        lv2:designation lv2:latency ;\n        lv2:portProperty lv2:reportsLatency , lv2:integer ;\n        lv2:minimum 0 ;\n        lv2:maximum 192000 ;\n        units:unit units:frame\n    ]",
         layout.latency
     ));
     let _ = writeln!(t, "    lv2:port\n{} .", ports.join(" ,\n"));
+
+    if has_editor {
+        let class = if cfg!(target_os = "macos") {
+            "ui:CocoaUI"
+        } else if cfg!(target_os = "windows") {
+            "ui:WindowsUI"
+        } else {
+            "ui:X11UI"
+        };
+        let _ = writeln!(
+            t,
+            "\n<{}>\n    a {class} ;\n    ui:binary <{binary}> ;\n    \
+             lv2:requiredFeature ui:parent , <http://lv2plug.in/ns/ext/instance-access> ;\n    \
+             lv2:optionalFeature ui:resize , ui:touch , ui:idleInterface ;\n    \
+             lv2:extensionData ui:idleInterface .",
+            crate::ui::ui_uri::<P>()
+        );
+    }
+
+    // factory presets, for the host's preset menu
+    for (n, preset) in P::factory_presets().iter().enumerate() {
+        let Ok(values) = preset.values(table.params()) else { continue };
+        let preset_uri = format!("{uri}#preset-{n}");
+        let _ = writeln!(
+            manifest,
+            "\n<{preset_uri}>\n    a pset:Preset ;\n    lv2:appliesTo <{uri}> ;\n    rdfs:seeAlso <{stem}.ttl> ."
+        );
+        let ports: Vec<String> = values
+            .iter()
+            .enumerate()
+            .filter_map(|(i, &v)| {
+                let p = table.get(i)?;
+                let plain = if table.is_bypass(p.hash()) { 1.0 } else { p.plain_of(v) };
+                Some(format!("[ lv2:symbol \"{}\" ; pset:value {plain:?} ]", symbols.get(i)?))
+            })
+            .collect();
+        let _ = write!(
+            t,
+            "\n<{preset_uri}>\n    a pset:Preset ;\n    lv2:appliesTo <{uri}> ;\n    rdfs:label \"{}\" ;\n    lv2:port {}",
+            escape(&preset.name),
+            ports.join(" ,\n        ")
+        );
+        // the plugin's own state rides along under its own key, so loading a
+        // preset leaves MIDI learn links alone
+        if let (Some(state), Some(_)) = (&preset.state, &custom) {
+            let _ = write!(
+                t,
+                " ;\n    state:state [ <{}> \"{}\"^^xsd:base64Binary ]",
+                crate::instance::PRESET_STATE_KEY,
+                base64(state)
+            );
+        }
+        t.push_str(" .\n");
+    }
     (manifest, t)
 }
 
-fn control_port(p: &dyn Param, index: u32, bypass: bool, used: &mut Vec<String>) -> String {
-    let sym = symbol(p.id(), used);
+fn base64(data: &[u8]) -> String {
+    const ABC: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
+    for chunk in data.chunks(3) {
+        let b = [chunk[0], *chunk.get(1).unwrap_or(&0), *chunk.get(2).unwrap_or(&0)];
+        let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
+        for i in 0..4 {
+            if i <= chunk.len() {
+                out.push(ABC[(n >> (18 - 6 * i)) as usize & 63] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+fn control_port(p: &dyn Param, index: u32, bypass: bool, sym: &str) -> String {
     if bypass {
         // LV2's standard bypass is "enabled", the opposite way round.
         return format!(
