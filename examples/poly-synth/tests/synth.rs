@@ -211,3 +211,41 @@ fn polyphonic_modulation_moves_only_its_note() {
     assert_eq!(plain, other_note, "modulating another note changes nothing");
     assert!(this_note < plain * 0.7, "a darker note: {this_note} vs {plain}");
 }
+
+/// Brightness (RMS of the first difference) of each 100 ms window (11
+/// cycles of the note, so each window holds the same part of the wave) of
+/// a held A2 through a low filter, with `routes` in the matrix.
+fn brightness(routes: &str, settings: &str) -> Vec<f32> {
+    let mut synth = PolySynth::default();
+    let params = synth.params();
+    load_state(&*params, &format!("ichos-state 1\ncutoff = 300\nresonance = 0.7\nsustain = 1\n{settings}")).unwrap();
+    let cutoff = format!("{:08x}", params.cutoff.hash());
+    let state = synth.state().unwrap();
+    assert!(state.load(format!("ichos-mod 1\n{}", routes.replace("CUTOFF", &cutoff)).as_bytes()));
+    let on = [Event::new(0, EventKind::NoteOn { channel: 0, key: 45, velocity: 1.0, note_id: -1 })];
+    let out = render(&mut synth, 48_000.0, 256, 3 * 48_000 + 1, &on).remove(0);
+    out.windows(2).map(|w| w[1] - w[0]).collect::<Vec<_>>().chunks_exact(4800).map(|c| (c.iter().map(|d| d * d).sum::<f32>() / c.len() as f32).sqrt()).collect()
+}
+
+#[test]
+fn lfo_and_mod_envelope_drive_the_filter_through_the_matrix() {
+    // a 1 Hz square LFO (source 32) opening the filter by 60 %: half a
+    // second bright, half a second dark
+    let lfo = brightness("0 32 0 CUTOFF 0.6\n", "lfo_rate = 1\nlfo_shape = 4\n");
+    let (bright, dark) = (lfo[1..5].iter().cloned().fold(f32::MAX, f32::min), lfo[5..10].iter().cloned().fold(0.0, f32::max));
+    assert!(bright > 3.0 * dark, "{bright} vs {dark}");
+    // and the same again each second, on time (skipping the windows the
+    // edges fall in, which can move by one 32-sample control chunk)
+    for w in (1..20).filter(|w| w % 5 != 0) {
+        let (a, b) = (lfo[w], lfo[w + 10]);
+        assert!((a - b).abs() <= 1e-3 * a.max(b), "window {w}: {a} vs {b}");
+    }
+    // without the route it stays put
+    let plain = brightness("", "lfo_rate = 1\nlfo_shape = 4\n");
+    assert!(plain[1..].iter().all(|v| (v - plain[29]).abs() < 0.01 * plain[29]), "{plain:?}");
+    // the mod envelope (source 33): bright at the attack, decaying in 0.3 s
+    // to dark and staying there
+    let env = brightness("0 33 0 CUTOFF 0.6\n", "mod_attack = 0.001\nmod_decay = 0.3\nmod_sustain = 0\n");
+    assert!(env[0] > 3.0 * env[10], "{} vs {}", env[0], env[10]);
+    assert!(env[5..].iter().all(|v| (v - plain[29]).abs() < 0.01 * plain[29]), "{env:?}");
+}

@@ -10,6 +10,8 @@ use ichos::dsp::{
 use ichos::dsp::monitor::{Scope, TapReader, TapWriter, audio_tap};
 use ichos::gui::{Keyboard, PresetBar, create_editor, mod_matrix, param_choice, param_slider, scope, undo_buttons};
 use ichos::modulation::{ModMatrix, ModRoute, ModSource, ModSources};
+use ichos::modulators::{EnvelopeSettings, Lfo, LfoRate, LfoSettings, LfoTrigger, ModEnvelope};
+use ichos::tempo::LfoShape;
 use ichos::{PluginState, Preset, PresetLibrary};
 use ichos::prelude::*;
 use ichos::voices::{NoteState, Voice, VoiceConfig, Voices};
@@ -20,6 +22,9 @@ const VOICES: usize = 16;
 /// Filter coefficients are recalculated this often (samples).
 const CONTROL_RATE: usize = 32;
 const PITCH_BEND_SEMITONES: f32 = 2.0;
+/// The matrix sources this synth adds: a per-voice LFO and mod envelope.
+const LFO: ModSource = ModSource::custom(0);
+const MOD_ENV: ModSource = ModSource::custom(1);
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Wave {
@@ -60,6 +65,12 @@ pub struct SynthParams {
     pub sustain: FloatParam,
     pub release: FloatParam,
     pub gain: FloatParam,
+    pub lfo_rate: FloatParam,
+    pub lfo_shape: EnumParam<LfoShape>,
+    pub mod_attack: FloatParam,
+    pub mod_decay: FloatParam,
+    pub mod_sustain: FloatParam,
+    pub mod_release: FloatParam,
 }
 
 impl Default for SynthParams {
@@ -114,6 +125,14 @@ impl Default for SynthParams {
                 },
             )
             .with_unit(" dB"),
+            lfo_rate: FloatParam::new("lfo_rate", "LFO Rate", 4.0, FloatRange::skewed_around(0.05, 30.0, 3.0))
+                .with_unit(" Hz")
+                .with_decimals(2),
+            lfo_shape: EnumParam::new("lfo_shape", "LFO Shape", LfoShape::Sine),
+            mod_attack: time("mod_attack", "Mod Attack", 0.005),
+            mod_decay: time("mod_decay", "Mod Decay", 0.4),
+            mod_sustain: FloatParam::new("mod_sustain", "Mod Sustain", 0.0, FloatRange::Linear { min: 0.0, max: 1.0 }),
+            mod_release: time("mod_release", "Mod Release", 0.4),
         }
     }
 }
@@ -141,6 +160,9 @@ struct SynthVoice {
     osc: Oscillator,
     filter: Svf,
     env: Adsr,
+    /// Matrix sources: restarted with each note.
+    lfo: Lfo,
+    mod_env: ModEnvelope,
 }
 
 impl SynthVoice {
@@ -150,6 +172,8 @@ impl SynthVoice {
             osc: Oscillator::default(),
             filter: Svf::new(FilterMode::LowPass),
             env: Adsr::new(48_000.0),
+            lfo: Lfo::new(48_000.0),
+            mod_env: ModEnvelope::new(48_000.0),
         }
     }
 }
@@ -162,10 +186,13 @@ impl Voice for SynthVoice {
         }
         self.velocity = note.velocity;
         self.env.note_on();
+        self.lfo.trigger();
+        self.mod_env.note_on();
     }
 
     fn release(&mut self, _: &NoteState) {
         self.env.note_off();
+        self.mod_env.note_off();
     }
 
     fn is_active(&self) -> bool {
@@ -247,9 +274,26 @@ impl PolySynth {
             release: p.release.value(),
         };
         let wave = Waveform::from(p.wave.value());
+        let lfo = LfoSettings {
+            rate: LfoRate::Hz(p.lfo_rate.value()),
+            shape: p.lfo_shape.value(),
+            trigger: LfoTrigger::Retrigger,
+            // rounds the square and S&H steps so they don't click the filter
+            smoothing: 0.002,
+            ..LfoSettings::default()
+        };
+        let mod_env = EnvelopeSettings {
+            attack: p.mod_attack.value(),
+            decay: p.mod_decay.value(),
+            sustain: p.mod_sustain.value(),
+            release: p.mod_release.value(),
+            ..EnvelopeSettings::default()
+        };
         for v in self.voices.voices_mut() {
             v.env.set(settings);
             v.osc.waveform = wave;
+            v.lfo.set(lfo);
+            v.mod_env.set(mod_env);
         }
         if std::mem::take(&mut self.snap) {
             self.gain.reset(db_to_gain(p.gain.value()));
@@ -287,6 +331,8 @@ impl Plugin for PolySynth {
         self.voices.set_sample_rate(self.sample_rate);
         for v in self.voices.voices_mut() {
             v.env.set_sample_rate(self.sample_rate);
+            v.lfo.set_sample_rate(self.sample_rate);
+            v.mod_env.set_sample_rate(self.sample_rate);
         }
         self.gain.prepare(config.sample_rate);
         self.cutoff.prepare(config.sample_rate);
@@ -336,6 +382,8 @@ impl Plugin for PolySynth {
                 // CLAP polyphonic modulation
                 let mut sources = ModSources::from_note(note);
                 sources.set(ModSource::MOD_WHEEL, mod_wheel);
+                sources.set(LFO, v.lfo.next_block(range.len()));
+                sources.set(MOD_ENV, v.mod_env.next_block(range.len()));
                 let mods = routes.apply(&sources);
                 let note_cutoff = mods.modulate_note(note, &params.cutoff, cutoff_now);
                 let note_resonance = mods.modulate_note(note, &params.resonance, resonance);
@@ -399,7 +447,23 @@ impl Plugin for PolySynth {
                     });
                 });
                 ui.collapsing("Modulation", |ui| {
-                    mod_matrix(ui, matrix, &ModSource::BUILT_IN, &[&params.cutoff, &params.resonance]);
+                    ui.horizontal(|ui| {
+                        ui.vertical(|ui| {
+                            ui.label("LFO (per note)");
+                            param_slider(ui, &params.lfo_rate);
+                            param_choice(ui, &params.lfo_shape);
+                        });
+                        ui.separator();
+                        ui.vertical(|ui| {
+                            ui.label("Mod envelope");
+                            param_slider(ui, &params.mod_attack);
+                            param_slider(ui, &params.mod_decay);
+                            param_slider(ui, &params.mod_sustain);
+                            param_slider(ui, &params.mod_release);
+                        });
+                    });
+                    let sources: Vec<(ModSource, &str)> = ModSource::BUILT_IN.into_iter().chain([(LFO, "LFO"), (MOD_ENV, "Mod env")]).collect();
+                    mod_matrix(ui, matrix, &sources, &[&params.cutoff, &params.resonance]);
                 });
                 if let Some(tap) = tap {
                     tap.drain(|frame| wave.push(frame));
