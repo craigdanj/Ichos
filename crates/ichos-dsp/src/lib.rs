@@ -2,6 +2,7 @@
 //! and safe to use on the audio thread.
 
 pub mod convolution;
+pub mod dynamics;
 mod envelope;
 pub mod fft;
 mod filter;
@@ -14,6 +15,7 @@ pub mod wavetable;
 mod smoother;
 
 pub use convolution::{Convolver, ConvolverError};
+pub use dynamics::{Compressor, Detector, Limiter};
 pub use envelope::{Adsr, AdsrSettings};
 pub use fft::{Complex32, Fft, FftError};
 pub use filter::{FilterMode, Svf};
