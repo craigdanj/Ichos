@@ -15,6 +15,7 @@ pub mod granular;
 mod oscillator;
 pub mod oversample;
 pub mod saturation;
+pub mod spectral;
 pub mod stereo;
 pub mod wavetable;
 mod smoother;
@@ -34,6 +35,7 @@ pub use oscillator::{Oscillator, Waveform, edge_correction};
 pub use oversample::{Downsampler, Oversampler, Phase, Upsampler};
 pub use saturation::{Curve, Saturator};
 pub use smoother::Smoother;
+pub use spectral::Spectral;
 pub use stereo::{StereoWidth, from_mid_side, to_mid_side};
 pub use wavetable::{Wavetable, WavetableError, WavetableOscillator, clm_frame_size};
 
