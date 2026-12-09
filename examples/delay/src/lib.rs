@@ -2,11 +2,13 @@
 //!
 //! Shows what effects typically need: memory allocated in `prepare`, smoothed
 //! parameters (the delay time glides instead of clicking), a declared tail so
-//! hosts keep processing while echoes ring out, and a generic editor.
+//! hosts keep processing while echoes ring out, and a generic editor. With
+//! Sync on, the time is a note length (1/8 dotted, say) at the host's tempo.
 
 use ichos::dsp::Smoother;
 use ichos::gui::{create_editor, generic_ui, undo_buttons};
 use ichos::prelude::*;
+use ichos::tempo::{BeatClock, NoteValue};
 
 /// Longest delay time, in seconds.
 const MAX_SECONDS: f64 = 2.0;
@@ -17,6 +19,9 @@ pub struct DelayParams {
     pub feedback: FloatParam,
     pub mix: FloatParam,
     pub ping_pong: BoolParam,
+    /// Time follows the host's tempo as [`note`](Self::note).
+    pub sync: BoolParam,
+    pub note: EnumParam<NoteValue>,
 }
 
 impl Default for DelayParams {
@@ -46,6 +51,8 @@ impl Default for DelayParams {
                 FloatRange::Linear { min: 0.0, max: 1.0 },
             ),
             ping_pong: BoolParam::new("ping_pong", "Ping-pong", false),
+            sync: BoolParam::new("sync", "Sync", false),
+            note: EnumParam::new("note", "Note", NoteValue::new(1, 8, ichos::tempo::Feel::Dotted)),
         }
     }
 }
@@ -56,6 +63,7 @@ pub struct Delay {
     lines: [Vec<f32>; 2],
     write: usize,
     sample_rate: f64,
+    clock: BeatClock,
     time: Smoother,
     feedback: Smoother,
     mix: Smoother,
@@ -71,6 +79,7 @@ impl Default for Delay {
             lines: [Vec::new(), Vec::new()],
             write: 0,
             sample_rate: 48_000.0,
+            clock: BeatClock::new(48_000.0),
             time: Smoother::new(80.0),
             feedback: Smoother::new(20.0),
             mix: Smoother::new(20.0),
@@ -107,6 +116,7 @@ impl Plugin for Delay {
 
     fn prepare(&mut self, config: &ProcessConfig) -> bool {
         self.sample_rate = config.sample_rate;
+        self.clock.set_sample_rate(config.sample_rate);
         let len = (MAX_SECONDS * config.sample_rate) as usize + 2;
         self.lines = [vec![0.0; len], vec![0.0; len]];
         for s in [&mut self.time, &mut self.feedback, &mut self.mix] {
@@ -124,18 +134,24 @@ impl Plugin for Delay {
     fn process(
         &mut self,
         buffer: &mut Buffer<'_, '_>,
-        _: &mut ProcessContext<'_>,
+        context: &mut ProcessContext<'_>,
     ) -> ProcessStatus {
         if self.lines[0].is_empty() || buffer.channel_count() < 2 {
             return ProcessStatus::Error("not prepared for stereo");
         }
         let p = &self.params;
+        self.clock.sync(&context.transport);
+        let time_ms = if p.sync.value() {
+            (p.note.value().seconds(self.clock.tempo()) * 1000.0).min(MAX_SECONDS * 1000.0) as f32
+        } else {
+            p.time.value()
+        };
         if std::mem::take(&mut self.snap) {
-            self.time.reset(p.time.value());
+            self.time.reset(time_ms);
             self.feedback.reset(p.feedback.value());
             self.mix.reset(p.mix.value());
         }
-        self.time.set_target(p.time.value());
+        self.time.set_target(time_ms);
         self.feedback.set_target(p.feedback.value());
         self.mix.set_target(p.mix.value());
         let ping_pong = self.params.ping_pong.value();
@@ -177,7 +193,7 @@ impl Plugin for Delay {
 
     fn editor(&mut self) -> Option<Box<dyn Editor>> {
         Some(create_editor(
-            (380, 190),
+            (380, 250),
             self.params.clone(),
             |ui, params| {
                 ui.horizontal(|ui| {

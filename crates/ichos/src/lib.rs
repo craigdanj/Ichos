@@ -51,7 +51,7 @@ pub mod prelude {
     };
     pub use crate::{
         Buffer, Editor, Event, EventKind, EventOutput, NoteExpression, Plugin, PluginInfo,
-        PluginKind, ProcessConfig, ProcessContext, ProcessStatus, Tail,
+        PluginKind, ProcessConfig, ProcessContext, ProcessStatus, Tail, Transport,
     };
     pub use std::sync::Arc;
 }
