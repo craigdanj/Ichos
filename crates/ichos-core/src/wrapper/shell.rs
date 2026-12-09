@@ -1,7 +1,7 @@
 use super::ParamTable;
 use crate::{
-    Event, EventKind, EventOutput, MAX_CHANNELS, OwnedBuffer, Plugin, PluginKind, ProcessConfig,
-    ProcessContext, ProcessStatus, Tail, Transport,
+    Buffer, Event, EventKind, EventOutput, MAX_CHANNELS, OwnedBuffer, Plugin, PluginKind, ProcessConfig,
+    ProcessContext, ProcessStatus, Sample, Tail, Transport, convert,
 };
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
@@ -26,6 +26,12 @@ struct ParamChange {
 /// 4. copies [`Shell::output`] back to the host, sends [`Shell::output_events`],
 ///    and reports [`Shell::midi_param_changes`] as parameter changes.
 ///
+/// Hosts running in double precision: start the block with
+/// [`Shell::begin_f64`] and copy with [`Shell::write_input`],
+/// [`Shell::write_sidechain`] and [`Shell::read_output`], which take either
+/// sample type. A plugin with [`Plugin::DOUBLE_PRECISION`] then processes
+/// `f64` throughout; others get `f32`, converted on the way in and out.
+///
 /// Control changes linked in the table's [`MidiMap`](crate::MidiMap) become
 /// parameter changes (and are learned, during MIDI learn) instead of events.
 ///
@@ -37,6 +43,11 @@ pub struct Shell<P: Plugin> {
     plugin: P,
     table: Arc<ParamTable>,
     main: OwnedBuffer,
+    /// The main buffer for double-precision blocks (empty unless the plugin
+    /// has [`Plugin::DOUBLE_PRECISION`]).
+    main64: OwnedBuffer<f64>,
+    /// This block runs through `main64` and [`Plugin::process_f64`].
+    double: bool,
     side: OwnedBuffer,
     frames: usize,
     events: Vec<Event>,
@@ -67,6 +78,8 @@ impl<P: Plugin> Shell<P> {
             plugin,
             table,
             main: OwnedBuffer::new(0, 0),
+            main64: OwnedBuffer::zeroed(0, 0),
+            double: false,
             side: OwnedBuffer::new(0, 0),
             frames: 0,
             events: Vec::with_capacity(MAX_EVENTS),
@@ -115,6 +128,7 @@ impl<P: Plugin> Shell<P> {
             .max(P::INFO.input_channels as usize)
             .min(MAX_CHANNELS);
         self.main = OwnedBuffer::new(channels, max);
+        self.main64 = OwnedBuffer::zeroed(if P::DOUBLE_PRECISION { channels } else { 0 }, max);
         self.side = OwnedBuffer::new((P::INFO.sidechain_channels as usize).min(MAX_CHANNELS), max);
         self.latency = self.plugin.latency_samples();
         self.tail = self.plugin.tail();
@@ -146,6 +160,7 @@ impl<P: Plugin> Shell<P> {
     /// Starts a block of `frames` samples. Returns the frames the shell can
     /// take, which may be fewer if the host broke its maximum block size.
     pub fn begin(&mut self, frames: usize) -> usize {
+        self.double = false;
         self.frames = frames.min(self.main.max_frames());
         for c in 0..self.main.channel_count() {
             self.main.channel_mut(c)[..self.frames].fill(0.0);
@@ -158,6 +173,68 @@ impl<P: Plugin> Shell<P> {
         self.midi_changes.clear();
         self.output.clear();
         self.frames
+    }
+
+    /// Starts a block whose host audio is `f64`. The plugin processes it in
+    /// double precision if it has [`Plugin::DOUBLE_PRECISION`].
+    pub fn begin_f64(&mut self, frames: usize) -> usize {
+        let frames = self.begin(frames);
+        self.double = P::DOUBLE_PRECISION && self.main64.channel_count() > 0;
+        if self.double {
+            for c in 0..self.main64.channel_count() {
+                self.main64.channel_mut(c)[..frames].fill(0.0);
+            }
+        }
+        frames
+    }
+
+    /// Whether this block runs in double precision.
+    pub fn is_double(&self) -> bool {
+        self.double
+    }
+
+    /// Copies main input channel `channel` from the host, in either sample
+    /// type (converted as needed).
+    pub fn write_input<T: Sample>(&mut self, channel: usize, src: &[T]) {
+        if channel >= P::INFO.input_channels as usize {
+            return;
+        }
+        let n = src.len().min(self.frames);
+        if self.double {
+            if channel < self.main64.channel_count() {
+                convert(&src[..n], &mut self.main64.channel_mut(channel)[..n]);
+            }
+        } else if channel < self.main.channel_count() {
+            convert(&src[..n], &mut self.main.channel_mut(channel)[..n]);
+        }
+    }
+
+    /// Copies sidechain channel `channel` from the host (sidechains are
+    /// processed as `f32`).
+    pub fn write_sidechain<T: Sample>(&mut self, channel: usize, src: &[T]) {
+        let frames = self.frames;
+        if let Some(dst) = self.sidechain_mut(channel) {
+            let n = src.len().min(frames);
+            convert(&src[..n], &mut dst[..n]);
+        }
+    }
+
+    /// Copies output channel `channel` of the last block to the host, in
+    /// either sample type; anything past the block (or a channel the plugin
+    /// doesn't have) is silenced.
+    pub fn read_output<T: Sample>(&self, channel: usize, dst: &mut [T]) {
+        let n = self.frames.min(dst.len());
+        let has = channel < P::INFO.output_channels as usize;
+        let written = if self.double && has && channel < self.main64.channel_count() {
+            convert(&self.main64.channel(channel)[..n], &mut dst[..n]);
+            n
+        } else if !self.double && has && channel < self.main.channel_count() {
+            convert(&self.main.channel(channel)[..n], &mut dst[..n]);
+            n
+        } else {
+            0
+        };
+        dst[written..].fill(T::ZERO);
     }
 
     /// Where to copy main input channel `channel` (first `frames` samples).
@@ -294,53 +371,33 @@ impl<P: Plugin> Shell<P> {
         let Self {
             plugin,
             main,
+            main64,
+            double,
             segment_events,
             segment_output,
             failed,
             output,
             ..
         } = self;
-
-        main.with_range(range, |buffer| {
-            if *failed || bypassed {
-                // Effects pass their input through; instruments go silent.
-                if *failed || P::INFO.kind == PluginKind::Instrument {
-                    buffer.clear();
-                }
-                return ProcessStatus::Sleep;
-            }
-            segment_output.clear();
-            let mut context = ProcessContext {
-                events: segment_events,
-                output_events: segment_output,
-                sidechain: &side[..side_count],
-                transport: Transport {
-                    position_samples: transport.position_samples.map(|p| p + offset as i64),
-                    ..transport
-                },
-                sample_rate,
-            };
-            match catch_unwind(AssertUnwindSafe(|| plugin.process(buffer, &mut context))) {
-                Ok(ProcessStatus::Error(_)) => {
-                    buffer.clear();
-                    ProcessStatus::Normal
-                }
-                Ok(status) => {
-                    for e in segment_output.events() {
-                        output.push(Event {
-                            time: e.time + offset as u32,
-                            kind: e.kind,
-                        });
-                    }
-                    status
-                }
-                Err(_) => {
-                    *failed = true;
-                    buffer.clear();
-                    ProcessStatus::Sleep
-                }
-            }
-        })
+        let segment = Segment {
+            events: segment_events,
+            segment_output,
+            output,
+            sidechain: &side[..side_count],
+            transport: Transport {
+                position_samples: transport.position_samples.map(|p| p + offset as i64),
+                ..transport
+            },
+            sample_rate,
+            offset,
+            failed,
+            bypassed,
+        };
+        if *double {
+            segment.run(plugin, main64, range, P::process_f64)
+        } else {
+            segment.run(plugin, main, range, P::process)
+        }
     }
 
     fn sanitize(&mut self) {
@@ -349,6 +406,15 @@ impl<P: Plugin> Shell<P> {
             for s in &mut self.main.channel_mut(c)[..frames] {
                 if !s.is_finite() {
                     *s = 0.0;
+                }
+            }
+        }
+        if self.double {
+            for c in 0..self.main64.channel_count() {
+                for s in &mut self.main64.channel_mut(c)[..frames] {
+                    if !s.is_finite() {
+                        *s = 0.0;
+                    }
                 }
             }
         }
@@ -378,6 +444,71 @@ impl<P: Plugin> Shell<P> {
     /// Whether the plugin has panicked and been silenced.
     pub fn failed(&self) -> bool {
         self.failed
+    }
+}
+
+/// One stretch of a block between parameter changes, for either sample type.
+struct Segment<'a> {
+    events: &'a [Event],
+    segment_output: &'a mut EventOutput,
+    output: &'a mut EventOutput,
+    sidechain: &'a [&'a [f32]],
+    transport: Transport,
+    sample_rate: f64,
+    offset: usize,
+    failed: &'a mut bool,
+    bypassed: bool,
+}
+
+type Process<P, T> = fn(&mut P, &mut Buffer<'_, '_, T>, &mut ProcessContext<'_>) -> ProcessStatus;
+
+impl Segment<'_> {
+    fn run<P: Plugin, T: Sample>(
+        self,
+        plugin: &mut P,
+        main: &mut OwnedBuffer<T>,
+        range: std::ops::Range<usize>,
+        process: Process<P, T>,
+    ) -> ProcessStatus {
+        let Self { events, segment_output, output, sidechain, transport, sample_rate, offset, failed, bypassed } =
+            self;
+        main.with_range(range, |buffer| {
+            if *failed || bypassed {
+                // Effects pass their input through; instruments go silent.
+                if *failed || P::INFO.kind == PluginKind::Instrument {
+                    buffer.clear();
+                }
+                return ProcessStatus::Sleep;
+            }
+            segment_output.clear();
+            let mut context = ProcessContext {
+                events,
+                output_events: segment_output,
+                sidechain,
+                transport,
+                sample_rate,
+            };
+            match catch_unwind(AssertUnwindSafe(|| process(plugin, buffer, &mut context))) {
+                Ok(ProcessStatus::Error(_)) => {
+                    buffer.clear();
+                    ProcessStatus::Normal
+                }
+                Ok(status) => {
+                    for e in context.output_events.events() {
+                        output.push(Event {
+                            time: e.time + offset as u32,
+                            kind: e.kind,
+                        });
+                    }
+                    status
+                }
+                Err(_) => {
+                    *failed = true;
+                    buffer.clear();
+                    ProcessStatus::Sleep
+                }
+            }
+        })
     }
 }
 
@@ -448,6 +579,75 @@ mod tests {
             }
             ProcessStatus::Normal
         }
+    }
+
+    /// Adds an offset too small for `f32` to hold next to 1.0.
+    #[derive(Default)]
+    struct Fine;
+    const TINY: f64 = 1e-12;
+
+    impl Plugin for Fine {
+        const INFO: PluginInfo = PluginInfo {
+            name: "Fine",
+            vendor: "t",
+            id: "t.fine",
+            input_channels: 1,
+            output_channels: 1,
+            ..PluginInfo::effect()
+        };
+        const DOUBLE_PRECISION: bool = true;
+        type Params = ichos_params::NoParams;
+        fn params(&self) -> Arc<ichos_params::NoParams> {
+            Arc::default()
+        }
+        fn process(&mut self, buffer: &mut Buffer<'_, '_>, _: &mut ProcessContext<'_>) -> ProcessStatus {
+            buffer.channel_mut(0).iter_mut().for_each(|s| *s += TINY as f32);
+            ProcessStatus::Normal
+        }
+        fn process_f64(&mut self, buffer: &mut Buffer<'_, '_, f64>, _: &mut ProcessContext<'_>) -> ProcessStatus {
+            buffer.channel_mut(0).iter_mut().for_each(|s| *s += TINY);
+            ProcessStatus::Normal
+        }
+    }
+
+    #[test]
+    fn double_precision_hosts() {
+        // a plugin that processes f64 keeps the precision end to end
+        let plugin = Fine;
+        let (table, _) = ParamTable::for_plugin(plugin.params());
+        let mut shell = Shell::new(plugin, Arc::new(table));
+        assert!(shell.prepare(48_000.0, 64, true));
+        assert_eq!(shell.begin_f64(4), 4);
+        assert!(shell.is_double());
+        shell.write_input(0, &[1.0f64; 4]);
+        shell.run(Transport::default());
+        let mut out = [0.0f64; 6];
+        shell.read_output(0, &mut out);
+        assert_eq!(out[..4], [1.0 + TINY; 4]);
+        assert_eq!(out[4..], [0.0; 2], "past the block: silence");
+        // the same host in f32: the offset is lost, as it must be
+        shell.begin(4);
+        shell.write_input(0, &[1.0f32; 4]);
+        shell.run(Transport::default());
+        let mut out = [0.0f32; 4];
+        shell.read_output(0, &mut out);
+        assert_eq!(out, [1.0; 4]);
+
+        // a single-precision plugin in a double-precision host: converted
+        let mut shell = shell_with_level(0.25);
+        shell.begin_f64(3);
+        assert!(!shell.is_double());
+        shell.write_input(0, &[0.5f64; 3]);
+        shell.run(Transport::default());
+        let mut out = [0.0f64; 3];
+        shell.read_output(0, &mut out);
+        assert_eq!(out, [0.75; 3]);
+    }
+
+    fn shell_with_level(level: f32) -> Shell<Level> {
+        let s = shell();
+        s.table().params().find("level").unwrap().set_normalized(level);
+        s
     }
 
     fn shell() -> Shell<Level> {

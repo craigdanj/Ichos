@@ -294,7 +294,12 @@ impl<P: Plugin> Instance<P> {
                 return CLAP_PROCESS_ERROR;
             };
             let host_frames = process.frames_count as usize;
-            let frames = shell.begin(host_frames);
+            // a host running in double precision hands over 64-bit buffers
+            let frames = if unsafe { uses_f64(process) } {
+                shell.begin_f64(host_frames)
+            } else {
+                shell.begin(host_frames)
+            };
 
             unsafe { read_inputs(process, shell, frames) };
             unsafe { read_input_events(process.in_events, shell) };
@@ -305,7 +310,7 @@ impl<P: Plugin> Instance<P> {
                 )
             };
             let status = shell.run(transport);
-            unsafe { write_outputs(process, shell, frames, host_frames) };
+            unsafe { write_outputs(process, shell, host_frames) };
             unsafe { write_output_events(process.out_events, shell, this.gui_host.get()) };
 
             match status {
@@ -380,6 +385,12 @@ impl<P: Plugin> Instance<P> {
         info.id = id;
         crate::util::write_cstr(&mut info.name, name);
         info.flags = if main { CLAP_AUDIO_PORT_IS_MAIN } else { 0 };
+        // 64-bit audio is welcome: plugins with `DOUBLE_PRECISION` process it
+        // as is, others through f32
+        info.flags |= CLAP_AUDIO_PORT_SUPPORTS_64BITS;
+        if P::DOUBLE_PRECISION {
+            info.flags |= CLAP_AUDIO_PORT_PREFERS_64BITS;
+        }
         info.channel_count = channels;
         info.port_type = match channels {
             1 => CLAP_PORT_MONO.as_ptr(),
@@ -450,10 +461,10 @@ unsafe fn read_inputs<P: Plugin>(process: &clap_process, shell: &mut Shell<P>, f
     if P::INFO.input_channels > 0 {
         if let Some(buffer) = inputs.get(port) {
             for c in 0..buffer.channel_count as usize {
-                if let (Some(src), Some(dst)) =
-                    (unsafe { channel(buffer, c, frames) }, shell.input_mut(c))
-                {
-                    dst.copy_from_slice(src);
+                match unsafe { channel(buffer, c, frames) } {
+                    Some(Channel::F32(src)) => shell.write_input(c, src),
+                    Some(Channel::F64(src)) => shell.write_input(c, src),
+                    None => {}
                 }
             }
         }
@@ -462,11 +473,10 @@ unsafe fn read_inputs<P: Plugin>(process: &clap_process, shell: &mut Shell<P>, f
     if P::INFO.sidechain_channels > 0 {
         if let Some(buffer) = inputs.get(port) {
             for c in 0..buffer.channel_count as usize {
-                if let (Some(src), Some(dst)) = (
-                    unsafe { channel(buffer, c, frames) },
-                    shell.sidechain_mut(c),
-                ) {
-                    dst.copy_from_slice(src);
+                match unsafe { channel(buffer, c, frames) } {
+                    Some(Channel::F32(src)) => shell.write_sidechain(c, src),
+                    Some(Channel::F64(src)) => shell.write_sidechain(c, src),
+                    None => {}
                 }
             }
         }
@@ -475,18 +485,44 @@ unsafe fn read_inputs<P: Plugin>(process: &clap_process, shell: &mut Shell<P>, f
 
 /// A read-only view of one host channel. The view is dropped before outputs
 /// are written, so in-place buffers are never borrowed twice.
-unsafe fn channel(buffer: &clap_audio_buffer, index: usize, frames: usize) -> Option<&[f32]> {
-    if buffer.data32.is_null() || index >= buffer.channel_count as usize {
+unsafe fn channel(buffer: &clap_audio_buffer, index: usize, frames: usize) -> Option<Channel<'_>> {
+    if index >= buffer.channel_count as usize {
         return None;
     }
-    let ptr = unsafe { *buffer.data32.add(index) };
-    (!ptr.is_null()).then(|| unsafe { std::slice::from_raw_parts(ptr, frames) })
+    if !buffer.data32.is_null() {
+        let ptr = unsafe { *buffer.data32.add(index) };
+        (!ptr.is_null()).then(|| Channel::F32(unsafe { std::slice::from_raw_parts(ptr, frames) }))
+    } else if !buffer.data64.is_null() {
+        let ptr = unsafe { *buffer.data64.add(index) };
+        (!ptr.is_null()).then(|| Channel::F64(unsafe { std::slice::from_raw_parts(ptr, frames) }))
+    } else {
+        None
+    }
+}
+
+/// One host channel in whichever precision the host chose.
+enum Channel<'a> {
+    F32(&'a [f32]),
+    F64(&'a [f64]),
+}
+
+/// Whether the host's main output (or, for an effect with no outputs, its
+/// input) is 64-bit.
+///
+/// # Safety
+/// `process` must be a valid CLAP process struct for this call.
+unsafe fn uses_f64(process: &clap_process) -> bool {
+    let first = |ptr: *const clap_audio_buffer, n: u32| {
+        (!ptr.is_null() && n > 0).then(|| unsafe { &*ptr })
+    };
+    first(process.audio_outputs, process.audio_outputs_count)
+        .or_else(|| first(process.audio_inputs, process.audio_inputs_count))
+        .is_some_and(|b| b.data32.is_null() && !b.data64.is_null())
 }
 
 unsafe fn write_outputs<P: Plugin>(
     process: &clap_process,
     shell: &Shell<P>,
-    frames: usize,
     host_frames: usize,
 ) {
     if process.audio_outputs.is_null() {
@@ -497,19 +533,18 @@ unsafe fn write_outputs<P: Plugin>(
     };
     if let Some(buffer) = outputs.first_mut() {
         buffer.constant_mask = 0;
-        if buffer.data32.is_null() {
-            return;
-        }
         for c in 0..buffer.channel_count as usize {
-            let ptr = unsafe { *buffer.data32.add(c) };
-            if ptr.is_null() {
-                continue;
+            if !buffer.data32.is_null() {
+                let ptr = unsafe { *buffer.data32.add(c) };
+                if !ptr.is_null() {
+                    shell.read_output(c, unsafe { std::slice::from_raw_parts_mut(ptr, host_frames) });
+                }
+            } else if !buffer.data64.is_null() {
+                let ptr = unsafe { *buffer.data64.add(c) };
+                if !ptr.is_null() {
+                    shell.read_output(c, unsafe { std::slice::from_raw_parts_mut(ptr, host_frames) });
+                }
             }
-            let dst = unsafe { std::slice::from_raw_parts_mut(ptr, host_frames) };
-            let src = shell.output(c);
-            let n = src.len().min(frames);
-            dst[..n].copy_from_slice(&src[..n]);
-            dst[n..].fill(0.0);
         }
     }
     // Any extra output ports we didn't declare: silence.
@@ -520,13 +555,17 @@ unsafe fn write_outputs<P: Plugin>(
 
 unsafe fn silence_buffer(buffer: &mut clap_audio_buffer, frames: usize) {
     buffer.constant_mask = u64::MAX;
-    if buffer.data32.is_null() {
-        return;
-    }
     for c in 0..buffer.channel_count as usize {
-        let ptr = unsafe { *buffer.data32.add(c) };
-        if !ptr.is_null() {
-            unsafe { std::slice::from_raw_parts_mut(ptr, frames) }.fill(0.0);
+        if !buffer.data32.is_null() {
+            let ptr = unsafe { *buffer.data32.add(c) };
+            if !ptr.is_null() {
+                unsafe { std::slice::from_raw_parts_mut(ptr, frames) }.fill(0.0);
+            }
+        } else if !buffer.data64.is_null() {
+            let ptr = unsafe { *buffer.data64.add(c) };
+            if !ptr.is_null() {
+                unsafe { std::slice::from_raw_parts_mut(ptr, frames) }.fill(0.0);
+            }
         }
     }
 }

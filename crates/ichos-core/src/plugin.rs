@@ -159,6 +159,24 @@ pub trait Plugin: Default + Send + 'static {
         context: &mut ProcessContext<'_>,
     ) -> ProcessStatus;
 
+    /// Whether [`Plugin::process_f64`] is implemented. Hosts running in double
+    /// precision (some VST3 and CLAP hosts can) then hand the plugin 64-bit
+    /// audio end to end. Without it, double-precision hosts still work: the
+    /// wrapper converts to and from `f32` around [`Plugin::process`].
+    const DOUBLE_PRECISION: bool = false;
+
+    /// Processes one block in double precision, when the host runs in it and
+    /// [`Plugin::DOUBLE_PRECISION`] is `true`; otherwise never called. The
+    /// same rules as [`Plugin::process`] apply. Sidechain input stays `f32`.
+    fn process_f64(
+        &mut self,
+        buffer: &mut Buffer<'_, '_, f64>,
+        context: &mut ProcessContext<'_>,
+    ) -> ProcessStatus {
+        let _ = (buffer, context);
+        ProcessStatus::Error("process_f64 isn't implemented")
+    }
+
     /// Creates the GUI, if the plugin has one. Called once; the returned
     /// editor may be opened and closed many times.
     fn editor(&mut self) -> Option<Box<dyn Editor>> {

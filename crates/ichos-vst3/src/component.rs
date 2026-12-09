@@ -417,7 +417,8 @@ impl<P: Plugin> IAudioProcessorTrait for Component<P> {
     }
 
     unsafe fn canProcessSampleSize(&self, size: int32) -> tresult {
-        if size == SymbolicSampleSizes_::kSample32 as int32 {
+        // 64-bit: as is for plugins with `DOUBLE_PRECISION`, others through f32
+        if size == SymbolicSampleSizes_::kSample32 as int32 || size == SymbolicSampleSizes_::kSample64 as int32 {
             kResultOk
         } else {
             kResultFalse
@@ -433,7 +434,7 @@ impl<P: Plugin> IAudioProcessorTrait for Component<P> {
             return kInvalidArgument;
         }
         let setup = unsafe { &*setup };
-        if setup.symbolicSampleSize != SymbolicSampleSizes_::kSample32 as int32 {
+        if unsafe { self.canProcessSampleSize(setup.symbolicSampleSize) } != kResultOk {
             return kResultFalse;
         }
         *self.shared.setup.lock().unwrap_or_else(|e| e.into_inner()) = (
@@ -476,11 +477,12 @@ impl<P: Plugin> Component<P> {
             unsafe { silence(data) };
             return kResultOk;
         };
-        if data.symbolicSampleSize != SymbolicSampleSizes_::kSample32 as int32 {
+        let double = data.symbolicSampleSize == SymbolicSampleSizes_::kSample64 as int32;
+        if !double && data.symbolicSampleSize != SymbolicSampleSizes_::kSample32 as int32 {
             return kResultFalse;
         }
         let host_frames = data.numSamples.max(0) as usize;
-        let frames = shell.begin(host_frames);
+        let frames = if double { shell.begin_f64(host_frames) } else { shell.begin(host_frames) };
         let ids = &self.shared.ids;
 
         // Parameter changes, including the hidden MIDI controller ones.
@@ -596,10 +598,10 @@ impl<P: Plugin> Component<P> {
         if P::INFO.input_channels > 0 {
             if let Some(b) = ins.get(bus) {
                 for c in 0..b.numChannels.max(0) as usize {
-                    if let (Some(src), Some(dst)) =
-                        (unsafe { channel(b, c, frames) }, shell.input_mut(c))
-                    {
-                        dst.copy_from_slice(src);
+                    match unsafe { channel(b, c, frames, double) } {
+                        Some(Channel::F32(src)) => shell.write_input(c, src),
+                        Some(Channel::F64(src)) => shell.write_input(c, src),
+                        None => {}
                     }
                 }
             }
@@ -608,10 +610,10 @@ impl<P: Plugin> Component<P> {
         if P::INFO.sidechain_channels > 0 {
             if let Some(b) = ins.get(bus) {
                 for c in 0..b.numChannels.max(0) as usize {
-                    if let (Some(src), Some(dst)) =
-                        (unsafe { channel(b, c, frames) }, shell.sidechain_mut(c))
-                    {
-                        dst.copy_from_slice(src);
+                    match unsafe { channel(b, c, frames, double) } {
+                        Some(Channel::F32(src)) => shell.write_sidechain(c, src),
+                        Some(Channel::F64(src)) => shell.write_sidechain(c, src),
+                        None => {}
                     }
                 }
             }
@@ -625,22 +627,28 @@ impl<P: Plugin> Component<P> {
         for (index, b) in outs.iter_mut().enumerate() {
             b.silenceFlags = 0;
             let channels = b.numChannels.max(0) as usize;
-            let table = unsafe { b.__field0.channelBuffers32 };
-            if table.is_null() {
-                continue;
-            }
             for c in 0..channels {
-                let ptr = unsafe { *table.add(c) };
-                if ptr.is_null() {
-                    continue;
-                }
-                let dst = unsafe { std::slice::from_raw_parts_mut(ptr, host_frames) };
-                let src = if index == 0 { shell.output(c) } else { &[] };
-                let n = src.len().min(frames);
-                dst[..n].copy_from_slice(&src[..n]);
-                dst[n..].fill(0.0);
+                // only the main bus carries output; `read_output` silences the rest
+                let c_out = if index == 0 { c } else { usize::MAX };
+                let silent = if double {
+                    let table = unsafe { b.__field0.channelBuffers64 };
+                    let ptr = if table.is_null() { std::ptr::null_mut() } else { unsafe { *table.add(c) } };
+                    (!ptr.is_null()).then(|| {
+                        let dst = unsafe { std::slice::from_raw_parts_mut(ptr, host_frames) };
+                        shell.read_output(c_out, dst);
+                        dst.iter().all(|&x| x == 0.0)
+                    })
+                } else {
+                    let table = unsafe { b.__field0.channelBuffers32 };
+                    let ptr = if table.is_null() { std::ptr::null_mut() } else { unsafe { *table.add(c) } };
+                    (!ptr.is_null()).then(|| {
+                        let dst = unsafe { std::slice::from_raw_parts_mut(ptr, host_frames) };
+                        shell.read_output(c_out, dst);
+                        dst.iter().all(|&x| x == 0.0)
+                    })
+                };
                 // tell the host which channels are silent, so it can skip work downstream
-                if c < 64 && dst.iter().all(|&x| x == 0.0) {
+                if c < 64 && silent == Some(true) {
                     b.silenceFlags |= 1 << c;
                 }
             }
@@ -778,27 +786,43 @@ unsafe fn buses_mut<'a>(ptr: *mut AudioBusBuffers, n: i32) -> &'a mut [AudioBusB
     }
 }
 
+/// One host channel in whichever precision the host runs.
+enum Channel<'a> {
+    F32(&'a [f32]),
+    F64(&'a [f64]),
+}
+
 /// A read-only view of one host channel, dropped before outputs are written.
-unsafe fn channel(bus: &AudioBusBuffers, index: usize, frames: usize) -> Option<&[f32]> {
-    let table = unsafe { bus.__field0.channelBuffers32 };
-    if table.is_null() || index >= bus.numChannels.max(0) as usize {
+unsafe fn channel(bus: &AudioBusBuffers, index: usize, frames: usize, double: bool) -> Option<Channel<'_>> {
+    if index >= bus.numChannels.max(0) as usize {
         return None;
     }
-    let ptr = unsafe { *table.add(index) };
-    (!ptr.is_null()).then(|| unsafe { std::slice::from_raw_parts(ptr, frames) })
+    if double {
+        let table = unsafe { bus.__field0.channelBuffers64 };
+        let ptr = if table.is_null() { std::ptr::null_mut() } else { unsafe { *table.add(index) } };
+        (!ptr.is_null()).then(|| Channel::F64(unsafe { std::slice::from_raw_parts(ptr, frames) }))
+    } else {
+        let table = unsafe { bus.__field0.channelBuffers32 };
+        let ptr = if table.is_null() { std::ptr::null_mut() } else { unsafe { *table.add(index) } };
+        (!ptr.is_null()).then(|| Channel::F32(unsafe { std::slice::from_raw_parts(ptr, frames) }))
+    }
 }
 
 unsafe fn silence(data: &mut ProcessData) {
     let frames = data.numSamples.max(0) as usize;
+    let double = data.symbolicSampleSize == SymbolicSampleSizes_::kSample64 as int32;
     for b in unsafe { buses_mut(data.outputs, data.numOutputs) } {
-        let table = unsafe { b.__field0.channelBuffers32 };
-        if table.is_null() {
-            continue;
-        }
         for c in 0..b.numChannels.max(0) as usize {
-            let ptr = unsafe { *table.add(c) };
-            if !ptr.is_null() {
-                unsafe { std::slice::from_raw_parts_mut(ptr, frames) }.fill(0.0);
+            if double {
+                let table = unsafe { b.__field0.channelBuffers64 };
+                if !table.is_null() && !unsafe { *table.add(c) }.is_null() {
+                    unsafe { std::slice::from_raw_parts_mut(*table.add(c), frames) }.fill(0.0);
+                }
+            } else {
+                let table = unsafe { b.__field0.channelBuffers32 };
+                if !table.is_null() && !unsafe { *table.add(c) }.is_null() {
+                    unsafe { std::slice::from_raw_parts_mut(*table.add(c), frames) }.fill(0.0);
+                }
             }
         }
         b.silenceFlags = u64::MAX;

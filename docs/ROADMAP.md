@@ -36,7 +36,7 @@ Features:
   lv2lint. Done: UI, `state:interface` (MIDI links, plugin state), factory presets.
 - `ichos-host`: MIDI CC/pitch bend to VST3 plugins via IMidiMapping; scanning in a
   helper process so a crashing plugin can't take the host down.
-- 64-bit (double) processing. Done: presets (`Preset`,
+- Done: 64-bit (double) processing (`Plugin::process_f64`, converted for `f32` plugins). Done: presets (`Preset`,
   `PresetLibrary`, the egui `PresetBar`) and publishing them to DAW browsers (CLAP
   preset discovery and preset-load, AU factory presets via clap-wrapper, VST3 program
   lists, LV2 `pset:Preset`s), kept in step with the editor's bar through `PresetSync`.
