@@ -163,6 +163,57 @@ impl Wavetable {
         Ok(Self { size, frames: frames.len(), levels })
     }
 
+    /// A wavetable file's samples (mono, frames end to end, as wavetable
+    /// synths save them), laid out the way they are usually meant:
+    ///
+    /// - frames of `frame_size` when given (read it from the file with
+    ///   [`clm_frame_size`]);
+    /// - otherwise frames of 2048 when the length divides evenly, the common
+    ///   layout;
+    /// - otherwise, a file of at most 4096 samples is one single cycle;
+    /// - and anything longer is cut into 2048-sample frames.
+    ///
+    /// Frames that are not a power of two long (a 600-sample cycle, say) are
+    /// resampled exactly through their spectrum to the next power of two, so
+    /// every harmonic keeps its level. More than `max_frames` frames are
+    /// thinned evenly, keeping the first and the last.
+    ///
+    /// With `ichos-io`, reading a file is:
+    ///
+    /// ```text
+    /// let bytes = std::fs::read(path)?;
+    /// let (_, channels) = WavReader::parse(&bytes)?;
+    /// let mono: Vec<f32> = (0..channels[0].len())
+    ///     .map(|i| channels.iter().map(|c| c[i]).sum::<f32>() / channels.len() as f32)
+    ///     .collect();
+    /// let table = Wavetable::from_file(&mono, clm_frame_size(&bytes), 256)?;
+    /// ```
+    pub fn from_file(samples: &[f32], frame_size: Option<usize>, max_frames: usize) -> Result<Self, WavetableError> {
+        const COMMON: usize = 2048;
+        if samples.len() < 16 || max_frames == 0 {
+            return Err(WavetableError::BadFrames);
+        }
+        let len = match frame_size {
+            Some(n) if (16..=samples.len()).contains(&n) => n,
+            _ if samples.len() % COMMON == 0 => COMMON,
+            _ if samples.len() <= 2 * COMMON => samples.len(),
+            _ => COMMON,
+        };
+        let count = samples.len() / len;
+        let picks: Vec<usize> = if count > max_frames {
+            if max_frames == 1 { vec![0] } else { (0..max_frames).map(|i| i * (count - 1) / (max_frames - 1)).collect() }
+        } else {
+            (0..count).collect()
+        };
+        let frames: Vec<&[f32]> = picks.iter().map(|&f| &samples[f * len..(f + 1) * len]).collect();
+        if len.is_power_of_two() && len <= 32768 {
+            return Self::from_frames(&frames);
+        }
+        let size = len.next_power_of_two().clamp(16, 32768);
+        let resampled: Vec<Vec<f32>> = frames.iter().map(|f| resample_cycle(f, size)).collect();
+        Self::from_frames(&resampled)
+    }
+
     /// Splits a wavetable file's samples (frames end to end, as most
     /// wavetable synths save them) into frames of `size`.
     pub fn from_samples(samples: &[f32], size: usize) -> Result<Self, WavetableError> {
@@ -250,6 +301,46 @@ impl Wavetable {
         let (y0, y1, y2, y3) = (data[i], data[i + 1], data[i + 2], data[i + 3]);
         y1 + 0.5 * t * (y2 - y0 + t * (2.0 * y0 - 5.0 * y1 + 4.0 * y2 - y3 + t * (3.0 * (y1 - y2) + y3 - y0)))
     }
+}
+
+/// One cycle resampled to `size` samples through its spectrum: every
+/// harmonic both lengths can hold keeps its amplitude and phase.
+fn resample_cycle(cycle: &[f32], size: usize) -> Vec<f32> {
+    use rustfft::FftPlanner;
+    let n = cycle.len();
+    let mut planner = FftPlanner::<f32>::new();
+    let mut spectrum: Vec<Complex32> = cycle.iter().map(|&x| Complex32::new(x, 0.0)).collect();
+    planner.plan_fft_forward(n).process(&mut spectrum);
+    // harmonics below both Nyquists (an exact Nyquist bin has no phase to keep)
+    let keep = (n.min(size) - 1) / 2;
+    let mut out = vec![Complex32::default(); size];
+    out[0] = spectrum[0];
+    for k in 1..=keep {
+        out[k] = spectrum[k];
+        out[size - k] = spectrum[n - k];
+    }
+    planner.plan_fft_inverse(size).process(&mut out);
+    out.iter().map(|c| c.re / n as f32).collect()
+}
+
+/// The frame size a wavetable `.wav` file declares in its `clm ` chunk (the
+/// `<!>2048 …` text Serum and other synths write), if it has one.
+pub fn clm_frame_size(wav: &[u8]) -> Option<usize> {
+    if wav.len() < 12 || &wav[0..4] != b"RIFF" || &wav[8..12] != b"WAVE" {
+        return None;
+    }
+    let mut at = 12;
+    while at + 8 <= wav.len() {
+        let len = u32::from_le_bytes([wav[at + 4], wav[at + 5], wav[at + 6], wav[at + 7]]) as usize;
+        let body = &wav[at + 8..(at + 8).saturating_add(len).min(wav.len())];
+        if &wav[at..at + 4] == b"clm " {
+            let text = body.strip_prefix(b"<!>")?;
+            let digits = text.iter().take_while(|b| b.is_ascii_digit()).count();
+            return std::str::from_utf8(&text[..digits]).ok()?.parse().ok().filter(|n| (16..=65_536).contains(n));
+        }
+        at = at.saturating_add(8).saturating_add(len).saturating_add(len & 1);
+    }
+    None
 }
 
 /// Plays a [`Wavetable`]: pitch, frame position (morph) and phase.
@@ -554,6 +645,67 @@ mod tests {
         assert!(h as f32 * 440.0 * 3.0 < 24_000.0 && h as f32 * 440.0 * 3.0 > 24_000.0 * 0.75, "{h} harmonics");
         osc.set_spread(1.0);
         assert_eq!(osc.level, plain);
+    }
+
+    /// A RIFF/WAVE file holding just the given chunks.
+    fn riff(chunks: &[(&[u8; 4], &[u8])]) -> Vec<u8> {
+        let mut f = b"RIFF\0\0\0\0WAVE".to_vec();
+        for (id, body) in chunks {
+            f.extend_from_slice(*id);
+            f.extend_from_slice(&(body.len() as u32).to_le_bytes());
+            f.extend_from_slice(body);
+            if body.len() % 2 == 1 {
+                f.push(0);
+            }
+        }
+        f
+    }
+
+    #[test]
+    fn wavetable_files() {
+        // the clm chunk, after an odd-sized chunk
+        let file = riff(&[(b"LIST", b"abc"), (b"clm ", b"<!>1024 10000000 wavetable (www.xferrecords.com)"), (b"data", &[0; 4])]);
+        assert_eq!(clm_frame_size(&file), Some(1024));
+        assert_eq!(clm_frame_size(&riff(&[(b"data", &[0; 4])])), None);
+        assert_eq!(clm_frame_size(&riff(&[(b"clm ", b"<!>3 x")])), None, "too small to be a frame");
+        assert_eq!(clm_frame_size(b"RIFF"), None);
+
+        // the declared size, then 2048s, then one short cycle, then 2048 slices
+        assert_eq!(Wavetable::from_file(&vec![0.0; 3 * 1024], Some(1024), 256).unwrap().frames(), 3);
+        assert_eq!(Wavetable::from_file(&vec![0.0; 3 * 2048], None, 256).unwrap().frames(), 3);
+        let one = Wavetable::from_file(&vec![0.0; 3000], None, 256).unwrap();
+        assert_eq!((one.frames(), one.size()), (1, 4096));
+        assert_eq!(Wavetable::from_file(&vec![0.0; 3 * 2048 + 5], None, 256).unwrap().frames(), 3);
+        assert_eq!(Wavetable::from_file(&[0.0; 8], None, 256).unwrap_err(), WavetableError::BadFrames);
+
+        // thinned evenly, keeping the first and last frames: frame f is a sine of peak f + 1
+        let ramp: Vec<f32> = (0..1000).flat_map(|f| {
+            (0..64).map(move |i| (f + 1) as f32 * (i as f32 / 64.0 * std::f32::consts::TAU).sin())
+        }).collect();
+        let thin = Arc::new(Wavetable::from_file(&ramp, Some(64), 10).unwrap());
+        assert_eq!(thin.frames(), 10);
+        let mut osc = WavetableOscillator::new(thin);
+        osc.set_frequency(48_000.0 / 64.0, 48_000.0);
+        osc.set_position(1.0);
+        let peak = (0..64).map(|_| osc.next_sample().abs()).fold(0.0f32, f32::max);
+        assert!((peak - 1000.0).abs() < 1.0, "the last frame is kept: {peak}");
+
+        // a 600-sample cycle with harmonics 1 and 7 plays them at their own levels
+        let cycle: Vec<f32> = (0..600)
+            .map(|i| {
+                let t = i as f32 / 600.0 * std::f32::consts::TAU;
+                t.sin() + 0.25 * (7.0 * t).cos()
+            })
+            .collect();
+        let table = Arc::new(Wavetable::from_file(&cycle, None, 256).unwrap());
+        assert_eq!(table.size(), 1024);
+        let mut osc = WavetableOscillator::new(table);
+        osc.set_frequency(48_000.0 / 512.0, 48_000.0);
+        for i in 0..512 {
+            let t = i as f32 / 512.0 * std::f32::consts::TAU;
+            let want = t.sin() + 0.25 * (7.0 * t).cos();
+            assert!((osc.next_sample() - want).abs() < 1e-4, "sample {i}");
+        }
     }
 
     #[test]

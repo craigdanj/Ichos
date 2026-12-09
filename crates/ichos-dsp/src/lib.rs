@@ -25,7 +25,7 @@ pub use fx::{Chorus, ConvolutionReverb, DelayLine, Impulse, Phaser, Reverb};
 pub use oscillator::{Oscillator, Waveform, edge_correction};
 pub use oversample::{Downsampler, Oversampler, Phase, Upsampler};
 pub use smoother::Smoother;
-pub use wavetable::{Wavetable, WavetableError, WavetableOscillator};
+pub use wavetable::{Wavetable, WavetableError, WavetableOscillator, clm_frame_size};
 
 /// Decibels to linear gain. `-inf` dB gives `0.0`.
 #[inline]
