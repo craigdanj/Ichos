@@ -39,7 +39,7 @@ pub use saturation::{Curve, Saturator};
 pub use smoother::Smoother;
 pub use spectral::Spectral;
 pub use stereo::{StereoWidth, from_mid_side, to_mid_side};
-pub use wavetable::{Wavetable, WavetableError, WavetableOscillator, clm_frame_size};
+pub use wavetable::{Warp, Wavetable, WavetableError, WavetableOscillator, clm_frame_size};
 
 /// Decibels to linear gain. `-inf` dB gives `0.0`.
 #[inline]
