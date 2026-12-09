@@ -14,7 +14,10 @@
 //! −85 dB of the exact waveform from C2 up. That costs about 218 KB per
 //! 2048-sample frame: a 256-frame table takes about 56 MB.
 //!
-//! The oscillator blends the two nearest frames for smooth morphing.
+//! The oscillator blends the two nearest frames for smooth morphing. For
+//! phase modulation or warps, [`WavetableOscillator::set_phase_modulation`]
+//! and [`WavetableOscillator::set_spread`] leave room above the played
+//! harmonics, so the sidebands they make stay under Nyquist too.
 //!
 //! ```
 //! use ichos_dsp::wavetable::{Wavetable, WavetableOscillator};
@@ -222,9 +225,13 @@ impl Wavetable {
     #[inline]
     fn level_for(&self, increment: f32) -> usize {
         // harmonic h sounds at h × increment, which must stay under 0.5
-        let most = if increment > 0.0 { (0.5 / increment) as usize } else { usize::MAX };
-        let most = if most as f32 * increment >= 0.5 { most.saturating_sub(1) } else { most };
-        self.levels.iter().position(|l| l.harmonics <= most).unwrap_or(self.levels.len() - 1)
+        self.richest(|h| h as f32 * increment < 0.5)
+    }
+
+    /// The richest level whose highest harmonic passes `fits`.
+    #[inline]
+    fn richest(&self, fits: impl Fn(usize) -> bool) -> usize {
+        self.levels.iter().position(|l| fits(l.harmonics)).unwrap_or(self.levels.len() - 1)
     }
 
     /// Highest harmonic played at `increment` cycles per sample.
@@ -253,18 +260,30 @@ pub struct WavetableOscillator {
     increment: f32,
     level: usize,
     position: f32,
+    room: Room,
+}
+
+/// Room left above the played harmonics for modulation.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Room {
+    None,
+    /// Harmonics may be pushed up to this many times their frequency.
+    Spread(f32),
+    /// Phase modulation by a sine: index per harmonic (radians) and the
+    /// modulator's frequency over the pitch.
+    Phase { index: f32, ratio: f32 },
 }
 
 impl WavetableOscillator {
     pub fn new(table: Arc<Wavetable>) -> Self {
-        Self { table, phase: 0.0, increment: 0.0, level: 0, position: 0.0 }
+        Self { table, phase: 0.0, increment: 0.0, level: 0, position: 0.0, room: Room::None }
     }
 
     /// Swaps the table. The old one is dropped here unless something else
     /// holds it: keep a clone off the audio thread.
     pub fn set_table(&mut self, table: Arc<Wavetable>) {
         self.table = table;
-        self.level = self.table.level_for(self.increment);
+        self.choose_level();
     }
 
     pub fn table(&self) -> &Arc<Wavetable> {
@@ -275,7 +294,46 @@ impl WavetableOscillator {
     #[inline]
     pub fn set_frequency(&mut self, hz: f32, sample_rate: f32) {
         self.increment = (hz / sample_rate).clamp(0.0, 0.499);
-        self.level = self.table.level_for(self.increment);
+        self.choose_level();
+    }
+
+    /// Leaves room for modulation that pushes harmonics up to `spread`
+    /// times their own frequency (phase warps, sync, FM): only harmonics that
+    /// stay under Nyquist even then are played. `1.0`, the default, plays
+    /// every harmonic that fits the plain pitch.
+    pub fn set_spread(&mut self, spread: f32) {
+        self.room = if spread > 1.0 { Room::Spread(spread) } else { Room::None };
+        self.choose_level();
+    }
+
+    /// Leaves room for phase modulation through
+    /// [`next_sample_with_offset`](Self::next_sample_with_offset) by a sine
+    /// of `depth` cycles at `ratio` times the pitch, so the modulation cannot
+    /// fold back as aliases. Harmonic h gets a modulation index of
+    /// x = 2π·h·`depth`, which spreads it into sidebands `ratio` × the pitch
+    /// apart; only harmonics whose sidebands are under −60 dB by Nyquist
+    /// (beyond x + 2·x^⅓ + 2 of them, a little past Carson's rule) are
+    /// played. For other modulators, pass the depth and ratio of their
+    /// strongest, highest component. `depth` 0 plays every harmonic that fits.
+    ///
+    /// Deep modulation of a high note can leave no harmonic that fits; the
+    /// fundamental alone is played then, and oversampling is the remedy.
+    pub fn set_phase_modulation(&mut self, depth: f32, ratio: f32) {
+        let index = std::f32::consts::TAU * depth.abs();
+        self.room = if index > 0.0 && ratio != 0.0 { Room::Phase { index, ratio: ratio.abs() } } else { Room::None };
+        self.choose_level();
+    }
+
+    fn choose_level(&mut self) {
+        let inc = self.increment;
+        self.level = match self.room {
+            Room::None => self.table.level_for(inc),
+            Room::Spread(spread) => self.table.richest(|h| h as f32 * inc * spread < 0.5),
+            Room::Phase { index, ratio } => self.table.richest(|h| {
+                let x = h as f32 * index;
+                (h as f32 + ratio * (x + 2.0 * x.cbrt() + 2.0)) * inc < 0.5
+            }),
+        };
     }
 
     /// Where to play in the table, `0..=1` from the first frame to the last,
@@ -444,6 +502,58 @@ mod tests {
         osc.process(&mut out);
         let peak = out.iter().fold(0.0f32, |m, s| m.max(s.abs()));
         assert!((peak - 1.0).abs() < 0.02, "only the fundamental: {peak}");
+    }
+
+    /// Aliases and the highest true component of a bin-centred saw at bin
+    /// `k` of 4096, phase-modulated by a sine of `depth` cycles at its own
+    /// pitch; `room` leaves room for it. Every true component lands on a
+    /// multiple of `k`, aliases elsewhere.
+    fn phase_modulated(k: usize, depth: f32, room: bool) -> (f32, f32) {
+        let n = 4096;
+        let mut osc = WavetableOscillator::new(Arc::new(Wavetable::classic(2048)));
+        osc.set_position(2.0 / 3.0);
+        osc.set_frequency(48_000.0 * k as f32 / n as f32, 48_000.0);
+        if room {
+            osc.set_phase_modulation(depth, 1.0);
+        }
+        let out: Vec<f32> = (0..n)
+            .map(|i| osc.next_sample_with_offset(depth * (std::f32::consts::TAU * (k * i) as f32 / n as f32).sin()))
+            .collect();
+        let mag = spectrum(&out);
+        let peak = mag.iter().cloned().fold(0.0f32, f32::max);
+        let aliases = (0..n / 2).filter(|b| b % k != 0).map(|b| 20.0 * (mag[b] / peak).log10()).fold(f32::MIN, f32::max);
+        let top = (1..n / 2 / k).rev().find(|h| mag[h * k] / peak > 1e-3).unwrap_or(0) * k;
+        (aliases, top as f32 * 48_000.0 / n as f32)
+    }
+
+    #[test]
+    fn phase_modulation_room_keeps_aliases_out() {
+        // a 2 kHz saw, lightly and moderately modulated
+        for depth in [0.05, 0.25] {
+            let (plain, _) = phase_modulated(171, depth, false);
+            let (roomy, top) = phase_modulated(171, depth, true);
+            assert!(plain > -40.0, "depth {depth}: without room the sidebands fold back ({plain:.1} dB)");
+            assert!(roomy < -90.0, "depth {depth}: with room, aliases at {roomy:.1} dB");
+            assert!(top > 15_000.0, "depth {depth}: and still content to {top} Hz");
+        }
+        // a 500 Hz saw, a whole cycle deep
+        let (plain, _) = phase_modulated(43, 1.0, false);
+        let (roomy, top) = phase_modulated(43, 1.0, true);
+        assert!(plain > -30.0 && roomy < -70.0, "deep: {plain:.1} → {roomy:.1} dB");
+        assert!(top > 8_000.0, "deep: content to {top} Hz");
+        // no depth: the plain level
+        let table = Arc::new(Wavetable::classic(2048));
+        let mut osc = WavetableOscillator::new(table.clone());
+        osc.set_frequency(440.0, 48_000.0);
+        let plain = osc.level;
+        osc.set_phase_modulation(0.0, 3.0);
+        assert_eq!(osc.level, plain);
+        // a spread: harmonics stay under Nyquist even pushed 3× higher
+        osc.set_spread(3.0);
+        let h = table.levels[osc.level].harmonics;
+        assert!(h as f32 * 440.0 * 3.0 < 24_000.0 && h as f32 * 440.0 * 3.0 > 24_000.0 * 0.75, "{h} harmonics");
+        osc.set_spread(1.0);
+        assert_eq!(osc.level, plain);
     }
 
     #[test]
