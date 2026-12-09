@@ -3,6 +3,7 @@
 
 pub mod convolution;
 pub mod dynamics;
+pub mod eq;
 mod envelope;
 pub mod fft;
 mod filter;
@@ -16,6 +17,7 @@ mod smoother;
 
 pub use convolution::{Convolver, ConvolverError};
 pub use dynamics::{Compressor, Detector, Limiter};
+pub use eq::{EqBand, EqShape};
 pub use envelope::{Adsr, AdsrSettings};
 pub use fft::{Complex32, Fft, FftError};
 pub use filter::{FilterMode, Svf};
