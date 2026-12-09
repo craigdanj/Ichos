@@ -22,7 +22,7 @@ pub use filter::{FilterMode, Svf};
 pub use monitor::{LevelMeter, MeterBallistics, Scope, Spectrum, audio_tap};
 pub use granular::{GrainSettings, GrainSource, GrainWindow, Granular};
 pub use fx::{Chorus, ConvolutionReverb, DelayLine, Impulse, Phaser, Reverb};
-pub use oscillator::{Oscillator, Waveform};
+pub use oscillator::{Oscillator, Waveform, edge_correction};
 pub use oversample::{Downsampler, Oversampler, Phase, Upsampler};
 pub use smoother::Smoother;
 pub use wavetable::{Wavetable, WavetableError, WavetableOscillator};

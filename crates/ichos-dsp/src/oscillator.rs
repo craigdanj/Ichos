@@ -5,14 +5,16 @@ use std::f32::consts::TAU;
 pub enum Waveform {
     #[default]
     Sine,
+    /// Corners smoothed with [`edge_correction`] (polyBLAMP).
     Triangle,
-    /// Band-limited with PolyBLEP.
+    /// Edge smoothed with [`edge_correction`] (polyBLEP).
     Saw,
-    /// Band-limited with PolyBLEP.
+    /// Edges smoothed with [`edge_correction`] (polyBLEP).
     Square,
 }
 
-/// A phase-accumulating oscillator with low-aliasing saw and square waves.
+/// A phase-accumulating oscillator with low-aliasing triangle, saw and
+/// square waves.
 #[derive(Debug, Clone, Default)]
 pub struct Oscillator {
     pub waveform: Waveform,
@@ -45,11 +47,16 @@ impl Oscillator {
         let (t, dt) = (self.phase, self.increment);
         let out = match self.waveform {
             Waveform::Sine => (t * TAU).sin(),
-            Waveform::Triangle => 1.0 - 4.0 * (t - 0.5).abs(),
-            Waveform::Saw => 2.0 * t - 1.0 - poly_blep(t, dt),
+            // corners at 0 (turning up: the slope goes from −4 to +4 per
+            // cycle) and ½ (turning down)
+            Waveform::Triangle => {
+                1.0 - 4.0 * (t - 0.5).abs() + edge_correction(t, dt, 0.0, 8.0 * dt)
+                    + edge_correction((t + 0.5).fract(), dt, 0.0, -8.0 * dt)
+            }
+            Waveform::Saw => 2.0 * t - 1.0 + edge_correction(t, dt, -2.0, 0.0),
             Waveform::Square => {
                 let naive = if t < 0.5 { 1.0 } else { -1.0 };
-                naive + poly_blep(t, dt) - poly_blep((t + 0.5).fract(), dt)
+                naive + edge_correction(t, dt, 2.0, 0.0) + edge_correction((t + 0.5).fract(), dt, -2.0, 0.0)
             }
         };
         self.phase += dt;
@@ -60,20 +67,39 @@ impl Oscillator {
     }
 }
 
-/// Polynomial correction that smooths the jump at a waveform discontinuity.
+/// Band-limiting correction for an edge in a waveform, to add to the naive
+/// waveform: it replaces a jump of `step` in its value and a change of
+/// `slope` in its slope (per sample: the slope just after the edge minus the
+/// slope just before, in value per sample) with versions smoothed over the
+/// sample either side (polyBLEP for the jump, polyBLAMP for the corner).
+///
+/// `t` is the phase in `0.0..1.0` measured from the edge, and `dt` the
+/// phase increment per sample. Away from the edge it returns 0, so add one
+/// call per edge: for an edge at phase `p`, pass `(phase - p).rem_euclid(1.0)`.
+///
+/// ```
+/// use ichos_dsp::edge_correction;
+/// // a band-limited saw: it falls by 2 as the phase wraps
+/// let (phase, dt) = (0.001_f32, 0.01);
+/// let saw = 2.0 * phase - 1.0 + edge_correction(phase, dt, -2.0, 0.0);
+/// assert!(saw > -1.0 + 0.5);
+/// ```
 #[inline]
-fn poly_blep(t: f32, dt: f32) -> f32 {
+pub fn edge_correction(t: f32, dt: f32, step: f32, slope: f32) -> f32 {
     if dt <= 0.0 {
-        0.0
-    } else if t < dt {
-        let x = t / dt;
-        x + x - x * x - 1.0
-    } else if t > 1.0 - dt {
-        let x = (t - 1.0) / dt;
-        x * x + x + x + 1.0
-    } else {
-        0.0
+        return 0.0;
     }
+    let dt = dt.min(0.5);
+    // distance into the smoothing window, 1 at the edge, and which side
+    let (x, side) = if t < dt {
+        (1.0 - t / dt, -1.0)
+    } else if t > 1.0 - dt {
+        (1.0 + (t - 1.0) / dt, 1.0)
+    } else {
+        return 0.0;
+    };
+    let x2 = x * x;
+    side * 0.5 * step * x2 + slope * x2 * x * (1.0 / 6.0)
 }
 
 #[cfg(test)]
@@ -97,6 +123,64 @@ mod tests {
             );
             let mean = samples.iter().sum::<f32>() / samples.len() as f32;
             assert!(mean.abs() < 0.02, "{wave:?} has DC offset {mean}");
+        }
+    }
+
+    /// Worst alias (dB below the fundamental) of a bin-centred triangle at
+    /// bin `k` of 4096, with or without its corners smoothed.
+    fn triangle_aliases(k: usize, smooth: bool) -> f32 {
+        use crate::fft::{Complex32, Fft};
+        let n = 4096;
+        let mut osc = Oscillator::new(Waveform::Triangle);
+        osc.set_frequency(48_000.0 * k as f32 / n as f32, 48_000.0);
+        let mut d: Vec<Complex32> = (0..n)
+            .map(|_| {
+                let (t, dt) = (osc.phase, osc.increment);
+                let s = osc.next_sample();
+                let naive = s - edge_correction(t, dt, 0.0, 8.0 * dt) - edge_correction((t + 0.5).fract(), dt, 0.0, -8.0 * dt);
+                Complex32::new(if smooth { s } else { naive }, 0.0)
+            })
+            .collect();
+        Fft::new(n).unwrap().forward(&mut d).unwrap();
+        (0..n / 2).filter(|b| b % k != 0).map(|b| 20.0 * (d[b].norm() / d[k].norm()).log10()).fold(f32::MIN, f32::max)
+    }
+
+    #[test]
+    fn triangle_corners_are_smoothed() {
+        // 1, 2 and 5 kHz at 48 kHz
+        for k in [86, 171, 427] {
+            let (naive, smooth) = (triangle_aliases(k, false), triangle_aliases(k, true));
+            assert!(smooth < naive - 8.0, "bin {k}: aliases {naive:.1} → {smooth:.1} dB");
+        }
+        assert!(triangle_aliases(86, true) < -64.0);
+    }
+
+    #[test]
+    fn saw_and_square_edges_match_poly_blep() {
+        // the classic two-sample polyBLEP these waves used before
+        fn poly_blep(t: f32, dt: f32) -> f32 {
+            if t < dt {
+                let x = t / dt;
+                x + x - x * x - 1.0
+            } else if t > 1.0 - dt {
+                let x = (t - 1.0) / dt;
+                x * x + x + x + 1.0
+            } else {
+                0.0
+            }
+        }
+        for (wave, expect) in [
+            (Waveform::Saw, (|t: f32, dt| 2.0 * t - 1.0 - poly_blep(t, dt)) as fn(f32, f32) -> f32),
+            (Waveform::Square, |t, dt| {
+                (if t < 0.5 { 1.0 } else { -1.0 }) + poly_blep(t, dt) - poly_blep((t + 0.5).fract(), dt)
+            }),
+        ] {
+            let mut osc = Oscillator::new(wave);
+            osc.set_frequency(3_333.0, 48_000.0);
+            for _ in 0..1000 {
+                let (t, dt) = (osc.phase, osc.increment);
+                assert!((osc.next_sample() - expect(t, dt)).abs() < 1e-5, "{wave:?}");
+            }
         }
     }
 
