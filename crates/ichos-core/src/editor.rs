@@ -1,4 +1,4 @@
-use crate::MidiMap;
+use crate::{MidiMap, PresetSync};
 use ichos_params::Param;
 use std::sync::{Arc, Mutex};
 
@@ -111,6 +111,16 @@ pub trait GuiHost: Send + Sync {
     fn midi_map(&self) -> Option<&MidiMap> {
         None
     }
+
+    /// Which preset the instance has loaded, shared with the DAW's preset
+    /// browser. `None` where nothing else loads presets.
+    fn presets(&self) -> Option<&PresetSync> {
+        None
+    }
+
+    /// The editor changed [`presets`](Self::presets) (loaded, saved or
+    /// deleted a preset), so the wrapper can tell the DAW.
+    fn preset_changed(&self) {}
 }
 
 /// A [`GuiHost`] with no host behind it: edits just set the parameter.
@@ -141,6 +151,7 @@ pub struct QueuedHost {
     queue: Mutex<Vec<ParamEdit>>,
     notify: Box<dyn Fn() + Send + Sync>,
     midi_map: Option<Arc<MidiMap>>,
+    presets: Option<Arc<PresetSync>>,
 }
 
 impl std::fmt::Debug for QueuedHost {
@@ -157,12 +168,19 @@ impl QueuedHost {
             queue: Mutex::new(Vec::with_capacity(1024)),
             notify: Box::new(notify),
             midi_map: None,
+            presets: None,
         }
     }
 
     /// Offers `map` to the editor through [`GuiHost::midi_map`].
     pub fn with_midi_map(mut self, map: Arc<MidiMap>) -> Self {
         self.midi_map = Some(map);
+        self
+    }
+
+    /// Offers `presets` to the editor through [`GuiHost::presets`].
+    pub fn with_presets(mut self, presets: Arc<PresetSync>) -> Self {
+        self.presets = Some(presets);
         self
     }
 
@@ -199,6 +217,12 @@ impl GuiHost for QueuedHost {
     }
     fn midi_map(&self) -> Option<&MidiMap> {
         self.midi_map.as_deref()
+    }
+    fn presets(&self) -> Option<&PresetSync> {
+        self.presets.as_deref()
+    }
+    fn preset_changed(&self) {
+        (self.notify)();
     }
 }
 

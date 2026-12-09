@@ -290,6 +290,14 @@ impl GuiHost for UndoHost {
     fn midi_map(&self) -> Option<&crate::MidiMap> {
         self.inner.midi_map()
     }
+
+    fn presets(&self) -> Option<&crate::PresetSync> {
+        self.inner.presets()
+    }
+
+    fn preset_changed(&self) {
+        self.inner.preset_changed();
+    }
 }
 
 #[cfg(test)]

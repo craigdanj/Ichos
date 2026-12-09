@@ -40,6 +40,6 @@ pub use plugin::{
     BYPASS_ID, Plugin, PluginInfo, PluginKind, PluginState, ProcessConfig, ProcessContext,
     ProcessStatus, Tail,
 };
-pub use preset::{Preset, PresetError, PresetLibrary};
+pub use preset::{Preset, PresetError, PresetKey, PresetLibrary, PresetSync};
 pub use transport::Transport;
 pub use undo::{UndoHistory, UndoHost};
