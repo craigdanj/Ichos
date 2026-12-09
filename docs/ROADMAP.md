@@ -34,9 +34,9 @@ Features:
 - LV2: check the UI in Ardour, Carla and Reaper on Linux (it reports the host's
   parent window as its widget, since baseview doesn't expose the editor's own), and run
   lv2lint. Done: UI, `state:interface` (MIDI links, plugin state), factory presets.
-- `ichos-host`: MIDI CC/pitch bend to VST3 plugins via IMidiMapping. Done: scanning
-  in helper processes (`IsolatedScan`), so a plugin that crashes or hangs while loading
-  is reported instead of taking the host down.
+- Done in `ichos-host`: MIDI CC, channel pressure and pitch bend to VST3 plugins via
+  IMidiMapping, and scanning in helper processes (`IsolatedScan`), so a plugin that
+  crashes or hangs while loading is reported instead of taking the host down.
 - Done: tempo sync (`ichos::tempo`: note lengths, `BeatClock`, `TempoLfo`,
   `StepSequencer`). Done: 64-bit (double) processing (`Plugin::process_f64`, converted for `f32` plugins). Done: presets (`Preset`,
   `PresetLibrary`, the egui `PresetBar`) and publishing them to DAW browsers (CLAP
