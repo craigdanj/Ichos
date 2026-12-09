@@ -10,6 +10,7 @@ pub mod fx;
 pub mod granular;
 mod oscillator;
 pub mod oversample;
+pub mod wavetable;
 mod smoother;
 
 pub use convolution::{Convolver, ConvolverError};
@@ -22,6 +23,7 @@ pub use fx::{Chorus, ConvolutionReverb, DelayLine, Impulse, Phaser, Reverb};
 pub use oscillator::{Oscillator, Waveform};
 pub use oversample::{Downsampler, Oversampler, Phase, Upsampler};
 pub use smoother::Smoother;
+pub use wavetable::{Wavetable, WavetableError, WavetableOscillator};
 
 /// Decibels to linear gain. `-inf` dB gives `0.0`.
 #[inline]

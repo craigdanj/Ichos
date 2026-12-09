@@ -44,7 +44,7 @@ Features:
 - A crug example (skeuomorphic knobs bound to parameters via `gui_host`).
 - Hi-DPI testing at 150%/200% on each OS; resize handling against real hosts.
 - More `ichos-dsp` building blocks as examples need them. Done: a granular engine
-  (`Granular`), oversampling (linear- and minimum-phase half-band cascades to 16×) and zero-latency
+  (`Granular`), band-limited wavetable oscillators (`WavetableOscillator`), oversampling (linear- and minimum-phase half-band cascades to 16×) and zero-latency
   partitioned convolution (`Convolver`, `fx::ConvolutionReverb`, IRs loaded with
   `ichos_io::read_impulse_response`).
 - API review, docs site, publish to crates.io.
