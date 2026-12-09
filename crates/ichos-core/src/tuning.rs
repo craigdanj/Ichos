@@ -9,7 +9,7 @@
 //! retuning held notes on the spot; glides, pitch bend and tuning
 //! expressions all work on top of it. Keys a map leaves out don't play.
 //!
-//! Parse files off the audio thread (a [`loader`](crate::loader) is made for
+//! Parse files off the audio thread (a [`loader`](mod@crate::loader) is made for
 //! it); a [`Tuning`] itself is plain data that can be copied into the audio
 //! thread.
 //!

@@ -9,6 +9,7 @@ authors.workspace = true
 
 [dependencies]
 ichos-params.workspace = true
+libloading = "0.8"
 rtrb.workspace = true
 
 [lints]
