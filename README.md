@@ -257,6 +257,28 @@ let cutoff = note.modulate(&params.cutoff, smoothed_cutoff); // plain units
 poly-synth modulates cutoff and resonance this way. VST3 has no polyphonic
 modulation, so there a voice just sees the parameter.
 
+### Modulation matrix
+
+`ichos::modulation::ModMatrix` routes sources to parameters per voice: up to
+32 routes, each a source (velocity, key, pressure, brightness, mod wheel,
+unison spread, a per-note random value, or up to 32 of your own such as LFOs
+and envelopes), an optional *via* source that scales it, a destination and an
+amount. The editor changes it without locks, and since it's a `PluginState`
+the routes save with the project. Each block, take a snapshot; per voice,
+apply it and read parameters through it, which adds the host's polyphonic
+modulation too:
+
+```rust
+let routes = self.matrix.routes(); // once per block
+// per voice:
+let mut sources = ModSources::from_note(note);
+sources.set(ModSource::custom(0), lfo_value);
+let cutoff = routes.apply(&sources).modulate_note(note, &params.cutoff, cutoff_now);
+```
+
+`ichos::gui::mod_matrix(ui, &matrix, &ModSource::BUILT_IN, &[&params.cutoff])`
+edits it. The poly-synth routes aftertouch to its filter this way.
+
 ## MIDI learn
 
 Every plugin that takes MIDI input can have hardware controllers linked to its

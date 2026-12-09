@@ -244,7 +244,7 @@ fn presets_are_discoverable_and_loadable_by_the_host() {
         let out = Mutex::new(Vec::new());
         let stream = clap_ostream { ctx: &out as *const _ as *mut c_void, write: Some(write_stream) };
         assert!(unsafe { (*state).save.unwrap()(plugin, &stream) });
-        String::from_utf8(out.into_inner().unwrap()).unwrap()
+        params_text(out.into_inner().unwrap())
     };
     let value = |text: &str, id: &str| {
         parse_state(text).unwrap().into_iter().find(|(k, _)| *k == id).map(|(_, v)| v)
@@ -280,4 +280,17 @@ fn presets_are_discoverable_and_loadable_by_the_host() {
 
     unsafe { pl.destroy.unwrap()(plugin) };
     std::fs::remove_dir_all(home).unwrap();
+}
+
+/// The parameter text in saved state: all of it, or its part of the
+/// `ICHS` container a plugin with its own state (the modulation matrix)
+/// saves (version 2: length, text; version 3: flags, then length, text).
+fn params_text(bytes: Vec<u8>) -> String {
+    if !bytes.starts_with(b"ICHS") {
+        return String::from_utf8(bytes).unwrap();
+    }
+    let word = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap()) as usize;
+    let start = if word(4) >= 3 { 12 } else { 8 };
+    let len = word(start);
+    String::from_utf8(bytes[start + 4..start + 4 + len].to_vec()).unwrap()
 }
