@@ -4,7 +4,7 @@ use ichos_params::{BoolParam, Param, Params, stable_hash};
 use std::ptr::NonNull;
 use std::sync::Arc;
 
-use crate::{BYPASS_ID, MidiMap};
+use crate::{BYPASS_ID, MidiMap, PresetSync};
 
 /// A plugin's parameters plus the bypass parameter every wrapper adds.
 pub struct WrapperParams<P: Params> {
@@ -38,6 +38,7 @@ pub struct ParamTable {
     by_hash: Vec<(u32, usize)>,
     bypass_index: Option<usize>,
     midi: Arc<MidiMap>,
+    presets: Arc<PresetSync>,
 }
 
 // SAFETY: the pointers refer to data owned by `owner`, which is `Send + Sync`
@@ -93,6 +94,7 @@ impl ParamTable {
             by_hash,
             bypass_index,
             midi: Arc::new(MidiMap::new()),
+            presets: Arc::new(PresetSync::new()),
         }
     }
 
@@ -139,6 +141,12 @@ impl ParamTable {
     /// saved with the state.
     pub fn midi_map(&self) -> &Arc<MidiMap> {
         &self.midi
+    }
+
+    /// Which preset is loaded, shared by the DAW's preset browser and the
+    /// editor's preset bar.
+    pub fn preset_sync(&self) -> &Arc<PresetSync> {
+        &self.presets
     }
 
     /// The whole parameter set, for state saving.

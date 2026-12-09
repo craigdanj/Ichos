@@ -14,7 +14,7 @@ use clap_sys::factory::preset_discovery::*;
 use clap_sys::plugin::clap_plugin;
 use clap_sys::universal_plugin_id::clap_universal_plugin_id;
 use clap_sys::version::CLAP_VERSION;
-use ichos_core::preset::{PRESET_EXTENSION, user_preset_dir};
+use ichos_core::preset::{PRESET_EXTENSION, PresetKey, PresetSource, user_preset_dir};
 use ichos_core::wrapper::{apply_preset, read_preset_file};
 use ichos_core::{Plugin, Preset};
 use std::any::Any;
@@ -328,6 +328,7 @@ pub(crate) unsafe extern "C" fn from_location<P: Plugin>(
         let Some(table) = this.table() else {
             return false;
         };
+        let mut path = None;
         let preset = if kind == CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN {
             let key = (!load_key.is_null())
                 .then(|| unsafe { CStr::from_ptr(load_key) }.to_string_lossy().into_owned());
@@ -336,13 +337,18 @@ pub(crate) unsafe extern "C" fn from_location<P: Plugin>(
                 .find(|p| Some(&p.name) == key.as_ref())
                 .ok_or_else(|| "no factory preset by that name".to_string())
         } else {
-            match unsafe { path_of(location) } {
+            path = unsafe { path_of(location) }.map(Path::to_path_buf);
+            match &path {
                 Some(path) => read_preset_file(path).map_err(|e| e.to_string()),
                 None => Err("no preset file given".into()),
             }
         };
         let result = preset.and_then(|p| {
-            apply_preset(table, this.custom_state(), &p).map_err(|e| e.to_string())
+            apply_preset(table, this.custom_state(), &p).map_err(|e| e.to_string())?;
+            // so the editor's preset bar shows it
+            let source = if path.is_some() { PresetSource::User } else { PresetSource::Factory };
+            table.preset_sync().set_current(Some(PresetKey { source, name: p.name, path }));
+            Ok(())
         });
         this.rescan_param_values();
         let host = unsafe { host_preset_load(this) };

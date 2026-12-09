@@ -28,6 +28,8 @@ use crate::{GuiHost, PluginInfo, PluginState};
 use ichos_params::{Params, StateError, parse_state, save_state};
 use std::fmt;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 const HEADER: &str = "ichos-preset 1";
 const STATE_HEADER: &str = "ichos-state 1";
@@ -291,6 +293,90 @@ pub struct PresetEntry {
     pub path: Option<PathBuf>,
 }
 
+impl PresetEntry {
+    /// What identifies this preset in a [`PresetSync`].
+    pub fn key(&self) -> PresetKey {
+        PresetKey { source: self.source, name: self.preset.name.clone(), path: self.path.clone() }
+    }
+}
+
+/// Identifies a preset in a [`PresetLibrary`]: where it came from, its name
+/// and (for user presets) its file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PresetKey {
+    pub source: PresetSource,
+    pub name: String,
+    pub path: Option<PathBuf>,
+}
+
+impl PresetKey {
+    /// Where this preset is in `entries`: the same file, or else the first
+    /// with the same source and name.
+    pub fn find(&self, entries: &[PresetEntry]) -> Option<usize> {
+        let same = |e: &&PresetEntry| e.source == self.source && e.preset.name == self.name;
+        entries
+            .iter()
+            .position(|e| same(&e) && e.path.is_some() && e.path == self.path)
+            .or_else(|| entries.iter().position(|e| same(&e)))
+    }
+}
+
+/// Which preset is loaded, shared by a plugin instance's wrapper and its
+/// editor, so the editor's preset bar and the DAW's preset browser agree.
+///
+/// The wrapper sets it when the DAW loads a preset; the editor's preset bar
+/// (`ichos_egui::PresetBar`) reads it each frame (and sets it
+/// when the user picks one there, so a reopened editor shows it too). The
+/// editor also reports saving or deleting user presets, so wrappers with a
+/// preset list (VST3) can read it again. Reached through
+/// [`GuiHost::presets`]. Main thread.
+#[derive(Debug, Default)]
+pub struct PresetSync {
+    /// A change count and the current preset.
+    current: Mutex<(u64, Option<PresetKey>)>,
+    list_changed: AtomicBool,
+}
+
+impl PresetSync {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Records that `key` is loaded (`None`: no preset). Returns the new change
+    /// count.
+    pub fn set_current(&self, key: Option<PresetKey>) -> u64 {
+        let mut current = self.current.lock().unwrap_or_else(|e| e.into_inner());
+        current.0 += 1;
+        current.1 = key;
+        current.0
+    }
+
+    /// The loaded preset.
+    pub fn current(&self) -> Option<PresetKey> {
+        self.current.lock().unwrap_or_else(|e| e.into_inner()).1.clone()
+    }
+
+    /// The loaded preset, if it changed since change count `seen` (which is
+    /// brought up to date).
+    pub fn changed_since(&self, seen: &mut u64) -> Option<Option<PresetKey>> {
+        let current = self.current.lock().unwrap_or_else(|e| e.into_inner());
+        (current.0 != *seen).then(|| {
+            *seen = current.0;
+            current.1.clone()
+        })
+    }
+
+    /// Notes that user presets were saved or deleted.
+    pub fn mark_list_changed(&self) {
+        self.list_changed.store(true, Ordering::Release);
+    }
+
+    /// Whether user presets were saved or deleted since the last call.
+    pub fn take_list_changed(&self) -> bool {
+        self.list_changed.swap(false, Ordering::AcqRel)
+    }
+}
+
 /// The folder user presets are saved in, following each platform's convention:
 ///
 /// * macOS: `~/Library/Audio/Presets/<vendor>/<name>` (where AU presets live too)
@@ -405,6 +491,23 @@ impl PresetLibrary {
     /// The loaded preset's name.
     pub fn current_name(&self) -> Option<&str> {
         self.current.map(|i| self.entries[i].preset.name.as_str())
+    }
+
+    /// Marks the preset `key` as loaded (by the DAW, say), with the parameters'
+    /// values now as its unedited sound. Re-reads the user folder if it's a
+    /// user preset this library hasn't seen. `None`, or a preset that isn't
+    /// there, selects no preset. Returns whether it was found.
+    pub fn select(&mut self, key: Option<&PresetKey>, params: &dyn Params) -> bool {
+        let mut index = key.and_then(|k| k.find(&self.entries));
+        if let (None, Some(k)) = (index, key) {
+            if k.source == PresetSource::User {
+                self.rescan();
+                index = k.find(&self.entries);
+            }
+        }
+        self.current = index;
+        self.remember(params);
+        index.is_some()
     }
 
     /// Whether any parameter changed since the current preset was loaded or saved.
@@ -622,6 +725,46 @@ mod tests {
         lib.delete(2).unwrap();
         assert_eq!(lib.entries().len(), 2);
         assert!(matches!(lib.save("  ", "", &p, None), Err(PresetError::EmptyName)));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_library_follows_presets_loaded_elsewhere() {
+        let dir = temp_dir("sync");
+        let p = params();
+        let factory = vec![Preset::parse("ichos-preset 1\nname = Init\nichos-state 1\n").unwrap()];
+        let mut lib = PresetLibrary::with_dir(Some(dir.clone()), factory);
+        let sync = PresetSync::new();
+        let mut seen = 0;
+        assert_eq!(sync.changed_since(&mut seen), None);
+
+        // the DAW loads the factory preset, then the sound is edited
+        sync.set_current(Some(lib.entries()[0].key()));
+        let key = sync.changed_since(&mut seen).unwrap();
+        assert!(lib.select(key.as_ref(), &p));
+        assert_eq!(lib.current_name(), Some("Init"));
+        assert_eq!(sync.changed_since(&mut seen), None, "seen");
+        p.cutoff.set_plain(300.0);
+        assert!(lib.is_modified(&p));
+
+        // another instance saves a user preset; the DAW loads it: found after a rescan
+        let mut other = PresetLibrary::with_dir(Some(dir.clone()), Vec::new());
+        other.save("Dark", "", &p, None).unwrap();
+        let saved = other.entries()[0].key();
+        assert_eq!(saved.source, PresetSource::User);
+        assert!(lib.select(Some(&saved), &p));
+        assert_eq!(lib.current_name(), Some("Dark"));
+        assert!(!lib.is_modified(&p));
+
+        // unknown or none: no preset
+        let gone = PresetKey { source: PresetSource::Factory, name: "Gone".into(), path: None };
+        assert!(!lib.select(Some(&gone), &p));
+        assert_eq!(lib.current(), None);
+
+        assert!(!sync.take_list_changed());
+        sync.mark_list_changed();
+        assert!(sync.take_list_changed());
+        assert!(!sync.take_list_changed());
         let _ = std::fs::remove_dir_all(dir);
     }
 

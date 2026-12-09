@@ -24,7 +24,8 @@ Verification (highest priority):
   link and sign; the x86_64 half hasn't been run yet).
 - Load the example plugins in Ableton Live, Logic Pro, Reaper and Bitwig.
 - In a DAW, check what the new integration pieces only have automated tests for:
-  presets in each host's browser (and AU factory presets through clap-wrapper), MIDI
+  presets in each host's browser (and AU factory presets through clap-wrapper) and the
+  editor's preset bar following them, MIDI
   learn recording automation, the native file dialog inside a plugin window (macOS
   sheet, Windows, Linux portal), and CLAP note-end events with polyphonic modulation.
 - Host a separate-controller VST3 (the most common layout in commercial plugins) with `ichos-host`.
@@ -36,7 +37,7 @@ Features:
 - 64-bit (double) processing; LV2 presets (`presets.ttl`). Done: presets (`Preset`,
   `PresetLibrary`, the egui `PresetBar`) and publishing them to DAW browsers (CLAP
   preset discovery and preset-load, AU factory presets via clap-wrapper, VST3 program
-  lists).
+  lists), kept in step with the editor's bar through `PresetSync`.
 - A crug example (skeuomorphic knobs bound to parameters via `gui_host`).
 - Hi-DPI testing at 150%/200% on each OS; resize handling against real hosts.
 - More `ichos-dsp` building blocks as examples need them (sampler, granular). Done:

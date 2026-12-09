@@ -162,8 +162,13 @@ fn factory_presets() -> Vec<Preset> {
 ```
 
 A preset chosen in the DAW sets every parameter except bypass and tells the
-host to re-read the values. The VST3 list is read when the plugin loads, so
-presets saved later appear once the plugin is reloaded.
+host to re-read the values. The editor's `PresetBar` stays in step with the
+DAW through a shared `PresetSync` (`GuiHost::presets()`): it shows the preset
+the DAW loaded, and a preset loaded in the bar becomes the VST3 host's
+current program. Saving or deleting a user preset in the bar refreshes the
+VST3 program list. (If a plugin had no presets at all when it loaded, VST3 has
+no program parameter, so presets saved later appear after a reload.) A
+reopened editor shows the preset loaded last.
 
 ## Undo and redo
 
