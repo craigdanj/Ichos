@@ -16,6 +16,7 @@ mod editor;
 mod event;
 pub mod loader;
 pub mod midi_map;
+pub mod mts;
 mod offline;
 mod plugin;
 pub mod preset;

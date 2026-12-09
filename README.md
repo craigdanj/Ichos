@@ -232,6 +232,17 @@ let tuning = Tuning::new(&Scale::parse(&scl)?, &KeyboardMap::parse(&kbm)?);
 self.voices.set_tuning(&tuning); // in process(), when it changes
 ```
 
+To follow an MTS-ESP master (MTS-ESP Suite, Bitwig and others retune every
+plugin in a project at once), make an `ichos::mts::MtsClient` and poll it
+each block. It loads the user's installed `libMTS` at run time, so there's
+nothing to link, and without MTS-ESP it just never has a master:
+
+```rust
+if self.mts.update(&mut self.tuning, None) {
+    self.voices.set_tuning(&self.tuning);
+}
+```
+
 ### Polyphonic modulation (CLAP)
 
 Mark a parameter `.modulatable()` and CLAP hosts such as Bitwig can modulate it
