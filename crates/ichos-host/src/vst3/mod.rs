@@ -219,6 +219,11 @@ pub(crate) struct Vst3Plugin {
     out_params: ComWrapper<ParamChanges>,
     out_params_ptr: ComPtr<IParameterChanges>,
     pending: Vec<(u32, f64)>,
+    /// The parameter each MIDI controller, channel pressure and pitch bend
+    /// drives, per channel (IMidiMapping), if the plugin maps any.
+    midi_map: Option<Box<MidiAssignments>>,
+    /// Values MIDI set this block, for the controller on the main thread.
+    midi_values: Vec<(u32, f64)>,
     output: Vec<IchosEvent>,
     changes: Vec<ParamChange>,
     view: Option<ComPtr<IPlugView>>,
@@ -336,6 +341,8 @@ pub(crate) fn load(description: &PluginDescription) -> Result<Vst3Plugin, HostEr
         scratch_in: Vec::new(),
         scratch_out: Vec::new(),
         pending: Vec::new(),
+        midi_map: None,
+        midi_values: Vec::with_capacity(256),
         output: Vec::with_capacity(1024),
         changes: Vec::new(),
         view: None,
@@ -345,6 +352,7 @@ pub(crate) fn load(description: &PluginDescription) -> Result<Vst3Plugin, HostEr
     };
     plugin.read_buses();
     plugin.sync_controller();
+    plugin.read_midi_map();
     Ok(plugin)
 }
 
@@ -383,6 +391,11 @@ impl Vst3Plugin {
                 self.event_in = n > 0;
             }
         }
+    }
+
+    /// Asks the controller which parameters MIDI controllers drive.
+    fn read_midi_map(&mut self) {
+        self.midi_map = self.controller.as_ref().and_then(|c| c.cast::<IMidiMapping>()).map(|m| read_assignments(&m));
     }
 
     /// Gives a separate controller the component's current state.
@@ -576,6 +589,15 @@ impl HostedPlugin for Vst3Plugin {
         if self.event_in {
             let mut list = self.in_events.0.borrow_mut();
             for e in events {
+                // controllers, pressure and bend reach VST3 plugins as the
+                // parameters they map them to
+                if let Some((id, value)) = self.midi_map.as_deref().and_then(|m| midi_param(m, &e.kind)) {
+                    self.in_params.add(id, e.time as i32, value);
+                    if self.midi_values.len() < self.midi_values.capacity() {
+                        self.midi_values.push((id, value));
+                    }
+                    continue;
+                }
                 if let Some(v) = to_vst_event(e) {
                     if list.len() < list.capacity() {
                         list.push(v);
@@ -639,6 +661,12 @@ impl HostedPlugin for Vst3Plugin {
                 for (id, v) in &from_processor {
                     unsafe { c.setParamNormalized(*id, *v) };
                 }
+            }
+        }
+        // and so do values MIDI controllers set, whichever layout
+        if let Some(c) = &self.controller {
+            for (id, v) in self.midi_values.drain(..) {
+                unsafe { c.setParamNormalized(id, v) };
             }
         }
         let mut state = self.handler.lock().unwrap_or_else(|e| e.into_inner());
@@ -794,6 +822,9 @@ impl HostedPlugin for Vst3Plugin {
                 .unwrap_or_else(|e| e.into_inner())
                 .restart_flags,
         );
+        if flags & RestartFlags_::kMidiCCAssignmentChanged as i32 != 0 {
+            self.read_midi_map();
+        }
         if flags & RestartFlags_::kLatencyChanged as i32 != 0 {
             if let Some((rate, max)) = self.active {
                 let _ = self.activate(rate, max);
@@ -870,10 +901,46 @@ fn to_vst_event(e: &IchosEvent) -> Option<Event> {
                 noteId: -1,
             };
         }
-        // CC, pitch bend and pressure travel as parameters (IMidiMapping); not mapped yet.
+        // CC, pitch bend and channel pressure travel as parameters
+        // (IMidiMapping, see `midi_param`): there's no event for them
         _ => return None,
     }
     Some(out)
+}
+
+/// No parameter (VST3's `kNoParamId`).
+const NO_PARAM: ParamID = u32::MAX;
+/// Controllers 0–127, then channel pressure (128) and pitch bend (129), as
+/// VST3 numbers them.
+const MIDI_CONTROLS: usize = 130;
+type MidiAssignments = [[ParamID; MIDI_CONTROLS]; 16];
+
+/// Every assignment the plugin makes on its first event bus.
+fn read_assignments(mapping: &ComPtr<IMidiMapping>) -> Box<MidiAssignments> {
+    let mut map = Box::new([[NO_PARAM; MIDI_CONTROLS]; 16]);
+    for (channel, row) in map.iter_mut().enumerate() {
+        for (control, slot) in row.iter_mut().enumerate() {
+            let mut id = NO_PARAM;
+            let found = unsafe { mapping.getMidiControllerAssignment(0, channel as i16, control as CtrlNumber, &mut id) };
+            if found == kResultTrue {
+                *slot = id;
+            }
+        }
+    }
+    map
+}
+
+/// The parameter and normalized value a controller, channel pressure or
+/// pitch bend event sets, if the plugin maps it.
+fn midi_param(map: &MidiAssignments, kind: &EventKind) -> Option<(ParamID, f64)> {
+    let (channel, control, value) = match *kind {
+        EventKind::ControlChange { channel, cc, value } if cc < 128 => (channel, cc as usize, value as f64),
+        EventKind::ChannelPressure { channel, pressure } => (channel, ControllerNumbers_::kAfterTouch as usize, pressure as f64),
+        EventKind::PitchBend { channel, value } => (channel, ControllerNumbers_::kPitchBend as usize, (value as f64 + 1.0) / 2.0),
+        _ => return None,
+    };
+    let id = *map.get(channel as usize)?.get(control)?;
+    (id != NO_PARAM).then_some((id, value.clamp(0.0, 1.0)))
 }
 
 fn from_vst_event(e: &Event) -> Option<IchosEvent> {
@@ -958,4 +1025,51 @@ fn vst_context(t: Transport, sample_rate: f64) -> ProcessContext {
     }
     c.state = state;
     c
+}
+
+#[cfg(test)]
+mod midi_tests {
+    use super::*;
+
+    /// Maps CC 74 on channel 0, pressure on channel 1 and pitch bend on
+    /// every channel; answers nothing on other buses.
+    struct Mapping;
+
+    impl vst3::Class for Mapping {
+        type Interfaces = (IMidiMapping,);
+    }
+
+    impl IMidiMappingTrait for Mapping {
+        unsafe fn getMidiControllerAssignment(&self, bus: int32, channel: int16, control: CtrlNumber, id: *mut ParamID) -> tresult {
+            let found = match (bus, channel, control) {
+                (0, 0, 74) => 7,
+                (0, 1, 128) => 8,
+                (0, c, 129) => 100 + c as u32,
+                _ => return kResultFalse,
+            };
+            unsafe { *id = found };
+            kResultTrue
+        }
+    }
+
+    #[test]
+    fn controllers_pressure_and_bend_become_parameters() {
+        let mapping = ComWrapper::new(Mapping).to_com_ptr::<IMidiMapping>().unwrap();
+        let map = read_assignments(&mapping);
+        let cc = |channel, cc, value| midi_param(&map, &EventKind::ControlChange { channel, cc, value });
+        assert_eq!(cc(0, 74, 0.25), Some((7, 0.25)));
+        assert_eq!(cc(1, 74, 0.25), None);
+        assert_eq!(cc(0, 1, 0.5), None);
+        assert_eq!(midi_param(&map, &EventKind::ChannelPressure { channel: 1, pressure: 0.75 }), Some((8, 0.75)));
+        assert_eq!(midi_param(&map, &EventKind::ChannelPressure { channel: 0, pressure: 0.75 }), None);
+        // bend −1..1 to 0..1, centre at ½
+        for (channel, value, want) in [(0u8, 0.0f32, 0.5f64), (3, -1.0, 0.0), (15, 1.0, 1.0), (2, 0.5, 0.75)] {
+            assert_eq!(midi_param(&map, &EventKind::PitchBend { channel, value }), Some((100 + channel as u32, want)));
+        }
+        // notes still travel as events
+        let on = EventKind::NoteOn { channel: 0, key: 60, velocity: 1.0, note_id: -1 };
+        assert_eq!(midi_param(&map, &on), None);
+        assert!(to_vst_event(&IchosEvent::new(0, on)).is_some());
+        assert!(to_vst_event(&IchosEvent::new(0, EventKind::PitchBend { channel: 0, value: 0.0 })).is_none());
+    }
 }
