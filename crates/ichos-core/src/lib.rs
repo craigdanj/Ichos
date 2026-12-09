@@ -17,6 +17,7 @@ mod event;
 pub mod loader;
 pub mod midi_map;
 pub mod modulation;
+pub mod modulators;
 pub mod mts;
 mod offline;
 mod plugin;
