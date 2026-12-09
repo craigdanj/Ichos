@@ -277,7 +277,23 @@ let cutoff = routes.apply(&sources).modulate_note(note, &params.cutoff, cutoff_n
 ```
 
 `ichos::gui::mod_matrix(ui, &matrix, &ModSource::BUILT_IN, &[&params.cutoff])`
-edits it. The poly-synth routes aftertouch to its filter this way.
+edits it.
+
+`ichos::modulators` has sources to feed it. `Lfo` runs in Hz or synced to
+the host's tempo (in phase with the song when free-running), free or
+restarted with each note or once per note, with a delay, a fade-in and
+smoothing for its steps. `ModEnvelope` is a delay-attack-hold-decay-sustain-release
+envelope whose segments take exactly their set time, each with its own
+curve, and which never jumps when notes start or end mid-way. Both work per
+sample or per control chunk:
+
+```rust
+sources.set(ModSource::custom(0), voice.lfo.next_block(range.len()));
+sources.set(ModSource::custom(1), voice.mod_env.next_block(range.len()));
+```
+
+The poly-synth gives each voice an LFO and a mod envelope, and routes
+aftertouch to its filter by default.
 
 ## MIDI learn
 
