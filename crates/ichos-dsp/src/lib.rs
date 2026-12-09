@@ -12,6 +12,7 @@ pub mod fx;
 pub mod granular;
 mod oscillator;
 pub mod oversample;
+pub mod saturation;
 pub mod wavetable;
 mod smoother;
 
@@ -26,6 +27,7 @@ pub use granular::{GrainSettings, GrainSource, GrainWindow, Granular};
 pub use fx::{Chorus, ConvolutionReverb, DelayLine, Impulse, Phaser, Reverb};
 pub use oscillator::{Oscillator, Waveform, edge_correction};
 pub use oversample::{Downsampler, Oversampler, Phase, Upsampler};
+pub use saturation::{Curve, Saturator};
 pub use smoother::Smoother;
 pub use wavetable::{Wavetable, WavetableError, WavetableOscillator, clm_frame_size};
 
