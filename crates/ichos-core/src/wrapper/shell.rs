@@ -384,10 +384,7 @@ impl<P: Plugin> Shell<P> {
             segment_output,
             output,
             sidechain: &side[..side_count],
-            transport: Transport {
-                position_samples: transport.position_samples.map(|p| p + offset as i64),
-                ..transport
-            },
+            transport: transport.advanced(offset, sample_rate),
             sample_rate,
             offset,
             failed,

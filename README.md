@@ -294,6 +294,30 @@ if let Some(path) = file_slot(ui, &mut v.dialog, &v.loader.status(), "No sample"
 }
 ```
 
+## Tempo sync
+
+`ichos::tempo` keeps time with the host. `NoteValue` is a note length such as
+`1/8.` (dotted) or `1/16T` (triplet), and works as an `EnumParam`. `BeatClock`
+follows the host's tempo, bar and position, and runs on by itself while the
+transport is stopped. `TempoLfo` and `StepSequencer` read the beat position
+from it, so they stay in phase with the song and loops:
+
+```rust
+use ichos::tempo::{BeatClock, LfoShape, NoteValue, TempoLfo};
+
+// in process():
+self.clock.sync(&context.transport);
+let rate = self.params.rate.value();             // EnumParam<NoteValue>
+let wobble = TempoLfo::new(rate, LfoShape::Sine).value(&self.clock);
+let delay_samples = self.clock.samples(rate);
+// … render the block, then:
+self.clock.advance(buffer.frames());
+```
+
+`StepSequencer::process` reports each step's start and gate end at the
+exact sample, with swing and gate length. When the host jumps, it closes the
+open gate. The delay example's Sync switch sets its time as a note length.
+
 ## Double precision
 
 VST3 and CLAP hosts that run in double precision (64-bit audio) work with

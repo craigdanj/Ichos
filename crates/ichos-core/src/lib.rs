@@ -20,6 +20,7 @@ mod offline;
 mod plugin;
 pub mod preset;
 mod transport;
+pub mod tempo;
 pub mod undo;
 pub mod voices;
 #[doc(hidden)]

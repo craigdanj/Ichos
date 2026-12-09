@@ -844,13 +844,14 @@ unsafe fn transport(ctx: *mut ProcessContext) -> Transport {
             .then_some((c.timeSigNumerator as u16, c.timeSigDenominator as u16)),
         position_samples: Some(c.projectTimeSamples),
         position_beats: has(kProjectTimeMusicValid).then_some(c.projectTimeMusic),
+        bar_start_beats: has(kBarPositionValid).then_some(c.barPositionMusic),
     }
 }
 
 impl<P: Plugin> IProcessContextRequirementsTrait for Component<P> {
     unsafe fn getProcessContextRequirements(&self) -> uint32 {
         use IProcessContextRequirements_::Flags_::*;
-        kNeedTempo | kNeedTimeSignature | kNeedTransportState | kNeedProjectTimeMusic
+        kNeedTempo | kNeedTimeSignature | kNeedTransportState | kNeedProjectTimeMusic | kNeedBarPositionMusic
     }
 }
 

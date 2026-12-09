@@ -13,6 +13,9 @@ pub struct OfflineRender<'a> {
     pub input: &'a [Vec<f32>],
     /// Sidechain input, one `Vec` per channel.
     pub sidechain: &'a [Vec<f32>],
+    /// The transport at the start (to play at a tempo, say); each block gets
+    /// it moved on to where that block starts.
+    pub transport: Transport,
 }
 
 impl Default for OfflineRender<'_> {
@@ -24,6 +27,7 @@ impl Default for OfflineRender<'_> {
             events: &[],
             input: &[],
             sidechain: &[],
+            transport: Transport::default(),
         }
     }
 }
@@ -99,8 +103,8 @@ pub fn render_offline<P: Plugin>(plugin: &mut P, job: &OfflineRender<'_>) -> Ren
                 output_events: &mut output_events,
                 sidechain: &side_slices,
                 transport: Transport {
-                    position_samples: Some(start as i64),
-                    ..Transport::default()
+                    position_samples: Some(job.transport.position_samples.unwrap_or(0) + start as i64),
+                    ..job.transport.advanced(start, job.sample_rate)
                 },
                 sample_rate: job.sample_rate,
             };

@@ -599,5 +599,7 @@ unsafe fn transport(t: *const clap_event_transport, sample_rate: f64) -> Transpo
         }),
         position_beats: has(CLAP_TRANSPORT_HAS_BEATS_TIMELINE)
             .then(|| t.song_pos_beats as f64 / CLAP_BEATTIME_FACTOR as f64),
+        bar_start_beats: has(CLAP_TRANSPORT_HAS_BEATS_TIMELINE)
+            .then(|| t.bar_start as f64 / CLAP_BEATTIME_FACTOR as f64),
     }
 }

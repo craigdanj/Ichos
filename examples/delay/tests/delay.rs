@@ -4,6 +4,10 @@ use ichos::prelude::*;
 use ichos::{OfflineRender, render_offline};
 
 fn impulse_response(configure: impl FnOnce(&Delay)) -> Vec<Vec<f32>> {
+    impulse_response_at(Transport::default(), configure)
+}
+
+fn impulse_response_at(transport: Transport, configure: impl FnOnce(&Delay)) -> Vec<Vec<f32>> {
     let mut d = Delay::default();
     configure(&d);
     let mut left = vec![0.0f32; 48_000];
@@ -16,6 +20,7 @@ fn impulse_response(configure: impl FnOnce(&Delay)) -> Vec<Vec<f32>> {
             block_frames: 256,
             frames: 48_000,
             input: &input,
+            transport,
             ..Default::default()
         },
     )
@@ -112,4 +117,19 @@ fn parameters_set_after_reset_apply_without_gliding() {
         0.0,
         "a fully wet delay must not leak the dry signal"
     );
+}
+
+#[test]
+fn synced_time_follows_the_host_tempo() {
+    // 1/8 dotted at 90 bpm: 0.75 beats of 2/3 s = 0.5 s = 24000 samples
+    let transport = Transport { playing: true, tempo: Some(90.0), position_beats: Some(0.0), ..Transport::default() };
+    let out = impulse_response_at(transport, |d| {
+        d.params().time.set_plain(100.0); // ignored while synced
+        d.params().feedback.set_plain(0.0);
+        d.params().mix.set_plain(1.0);
+        d.params().sync.set(true);
+    });
+    let l = &out[0];
+    assert!(l[..23_990].iter().all(|s| s.abs() < 1e-6), "nothing at the free time");
+    assert!((l[24_000] - 1.0).abs() < 1e-3, "echo on the dotted eighth: {}", l[24_000]);
 }
