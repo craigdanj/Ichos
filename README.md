@@ -261,7 +261,10 @@ finished result in without blocking or allocating and sends the old value
 back to be freed on the worker thread. `loader.status()` tells the editor
 whether it's loading, loaded or failed. `examples/convolver` loads impulse
 response files this way, saves the path with the project, and reloads it
-when the sample rate changes.
+when the sample rate changes. `examples/sampler` does the same for an
+instrument: it plays the file per note through `Voices`, fades playing notes
+out (and reports their ends with `Voices::stop_all`) before swapping in a new
+sample, and shows the waveform with the `scope` widget.
 
 To choose the file, `ichos::gui::FileDialog` shows the system's open, save or
 folder dialog without blocking the editor. On macOS it's a sheet; the editor
@@ -293,7 +296,8 @@ if let Some(path) = file_slot(ui, &mut v.dialog, &v.loader.status(), "No sample"
 | `ichos-host` | Scan, load and run CLAP and VST3 plugins |
 | `cargo-ichos` | `new`, `bundle`, `install`, `validate`, `sign` |
 
-Examples: `poly-synth` (16-voice synth with presets and an on-screen keyboard), `delay`
+Examples: `poly-synth` (16-voice synth with presets and an on-screen keyboard), `sampler`
+(plays a WAV or FLAC file across the keyboard and shows its waveform), `delay`
 (stereo ping-pong delay), `convolver` (convolution reverb loading IR files), `gain` (the plugin below). `cargo run -p ichos-host
 --example inspect -- <plugin>` loads any CLAP or VST3 and puts it through its paces.
 

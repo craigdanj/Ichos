@@ -1,0 +1,25 @@
+[package]
+name = "sampler"
+description = "Ichos example: a sampler that plays any WAV or FLAC file across the keyboard"
+publish = false
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+ichos = { workspace = true, features = ["clap", "vst3", "lv2"] }
+
+[package.metadata.ichos]
+name = "Ichos Sampler"
+id = "dev.ichos.sampler"
+vendor = "Ichos"
+au-type = "aumu"
+au-subtype = "Smpl"
+au-manufacturer = "Ichs"
+
+[lints]
+workspace = true
