@@ -344,7 +344,7 @@ Sidechain input stays `f32`.
 | `ichos` | The one to depend on. Re-exports everything below. |
 | `ichos-core` | `Plugin` trait, planar `Buffer`, events, transport, offline `render` |
 | `ichos-params` | Lock-free parameters, ranges, text formatting, preset state |
-| `ichos-dsp` | Oscillators (PolyBLEP and band-limited wavetable), state-variable filter, ADSR, smoothing, oversampling, convolution, granular engine, effects, FFT |
+| `ichos-dsp` | Oscillators (PolyBLEP and band-limited wavetable), state-variable filter, ADSR, smoothing, oversampling, convolution, granular engine, look-ahead limiter and compressor, effects, FFT |
 | `ichos-derive` | `#[derive(Params)]` |
 | `ichos-standalone` | Desktop runner: audio devices (cpal), MIDI (midir), editor window, recording |
 | `ichos-egui` | egui editors (standalone and embedded), parameter widgets with automation gestures, generic editor, on-screen keyboard |
