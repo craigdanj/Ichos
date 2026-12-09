@@ -23,12 +23,13 @@
 //! table is read at, and each warp leaves itself room the same way. Bend is
 //! a smooth warp and stays alias-free (−90 dB on a saw at 2 kHz). Sync and
 //! mirror put jumps and corners in the wave, which make harmonics without
-//! end; those edges are smoothed over four samples (integrated cubic
-//! B-spline corrections, 8 dB better than two-sample polyBLEP). Measured
-//! worst aliases at 48 kHz: on a sine frame −76 dB at 500 Hz and −50 dB at
-//! 2 kHz; on a saw −56 to −60 dB at 500 Hz, and at 2 kHz anywhere from −16
-//! to −37 dB depending on the sync ratio, because so few of its harmonics
-//! fit under a synced cycle that each restart breaks its curvature too.
+//! end; each edge is band-limited as it happens with a [`MinBlep`] (jumps in
+//! value and the first three derivatives, no latency), and sync and mirror
+//! keep the table's harmonics to a third of the sample rate so those
+//! corrections have room to work. Measured worst aliases at 48 kHz, over
+//! sync ratios to 12 and sine, triangle, saw and square frames: −67 to
+//! −143 dB at 500 Hz (a saw −69 to −93), −48 to −103 dB at 2 kHz (a saw −48
+//! to −64), 25 to 100 dB better than uncorrected.
 //!
 //! ```
 //! use ichos_dsp::wavetable::{Wavetable, WavetableOscillator};
@@ -43,6 +44,7 @@
 //! osc.process(&mut out);
 //! ```
 
+use crate::MinBlep;
 use crate::fft::{Complex32, Fft};
 use std::fmt;
 use std::sync::Arc;
@@ -354,42 +356,21 @@ pub fn clm_frame_size(wav: &[u8]) -> Option<usize> {
     None
 }
 
-/// Band-limiting correction for an edge, four samples wide: the jump and
-/// corner residuals of an integrated cubic B-spline (the two-sample
-/// [`edge_correction`](crate::edge_correction) integrates a triangle). `t`
-/// is the phase from the edge, `dt` the increment; `step` is the jump in
-/// value and `slope` the change of slope per sample.
-#[inline]
-fn wide_edge(t: f32, dt: f32, step: f32, slope: f32) -> f32 {
-    let dt = dt.min(0.25);
-    // signed distance from the edge in samples
-    let x = if t < 2.0 * dt {
-        t / dt
-    } else if t > 1.0 - 2.0 * dt {
-        (t - 1.0) / dt
-    } else {
-        return 0.0;
-    };
-    let u = -x.abs(); // the mirrored, negative side: −2..0
-    // ∫ of the B-spline from −2 (smoothed step), and ∫ of that (smoothed ramp)
-    let (c, d) = if u <= -1.0 {
-        let v = 2.0 + u;
-        (v.powi(4) / 24.0, v.powi(5) / 120.0)
-    } else {
-        let (u2, u3) = (u * u, u * u * u);
-        (0.5 + 2.0 * u / 3.0 - u3 / 3.0 - u2 * u2 / 8.0, 7.0 / 30.0 + u / 2.0 + u2 / 3.0 - u2 * u2 / 12.0 - u2 * u3 / 40.0)
-    };
-    // the step residual is odd about the edge, the corner's even
-    let r = if x < 0.0 { c } else { -c };
-    step * r + slope * d
-}
+/// How high, in cycles per sample, sync and mirror let the table's
+/// harmonics go once sped up, and sync the restarted cycle itself. A wave
+/// with harmonics near Nyquist jumps in every derivative at once when
+/// restarted or turned, more than any edge correction can follow; a third
+/// of the sample rate leaves the corrections room to work (30 dB less
+/// aliasing on a synced saw than at Nyquist) and still sounds to 22 kHz,
+/// as the edges themselves fill the top octave.
+const EDGE_ROOM: f32 = 0.33;
 
 /// The sync ratio actually played: the restarted cycle's own pitch is kept
-/// below 0.45 × the sample rate (past Nyquist there is nothing to play but
-/// aliases), so a sync sweep stops rising at the top instead of folding.
+/// below [`EDGE_ROOM`] × the sample rate, so a sync sweep stops rising at
+/// the top instead of folding.
 #[inline]
 fn sync_ratio(ratio: f32, increment: f32) -> f32 {
-    ratio.min(0.45 / increment.max(1e-9)).max(1.0)
+    ratio.min(EDGE_ROOM / increment.max(1e-9)).max(1.0)
 }
 
 /// A reshaping of the phase a [`WavetableOscillator`] reads its table at.
@@ -403,7 +384,7 @@ pub enum Warp {
     Bend(f32),
     /// Hard sync: the table restarts every cycle but runs this many times
     /// faster (1 to 16), as if synced to a master at the note's pitch. The
-    /// faster cycle is kept below 0.45 × the sample rate.
+    /// faster cycle is kept below a third of the sample rate.
     Sync(f32),
     /// Plays the cycle forwards then backwards, each at twice the speed:
     /// a saw becomes a triangle, a one-sided wave becomes symmetric.
@@ -422,6 +403,7 @@ pub struct WavetableOscillator {
     warp: Warp,
     /// band-limit the warps' edges (on unless measuring)
     correct: bool,
+    edges: MinBlep,
 }
 
 /// Room left above the played harmonics for modulation.
@@ -436,8 +418,10 @@ enum Room {
 }
 
 impl WavetableOscillator {
+    /// The first oscillator made builds the shared [`MinBlep`] tables:
+    /// make it off the audio thread.
     pub fn new(table: Arc<Wavetable>) -> Self {
-        Self { table, phase: 0.0, increment: 0.0, level: 0, position: 0.0, room: Room::None, warp: Warp::None, correct: true }
+        Self { table, phase: 0.0, increment: 0.0, level: 0, position: 0.0, room: Room::None, warp: Warp::None, correct: true, edges: MinBlep::new() }
     }
 
     /// Swaps the table. The old one is dropped here unless something else
@@ -515,9 +499,9 @@ impl WavetableOscillator {
             }),
             Warp::Sync(r) => {
                 let r = sync_ratio(r, inc);
-                self.table.richest(|h| h as f32 * inc * r < 0.5)
+                self.table.richest(|h| h as f32 * inc * r < EDGE_ROOM)
             }
-            Warp::Mirror => self.table.richest(|h| h as f32 * inc * 2.0 < 0.5),
+            Warp::Mirror => self.table.richest(|h| h as f32 * inc * 2.0 < EDGE_ROOM),
         };
         self.level = warp.max(match self.room {
             Room::None => self.table.level_for(inc),
@@ -559,41 +543,68 @@ impl WavetableOscillator {
                 let psi = phi - 0.95 * a / std::f32::consts::TAU * (std::f32::consts::TAU * phi).sin();
                 self.read(psi + offset)
             }
-            Warp::Sync(r) => {
-                let r = sync_ratio(r, dt);
-                let y = self.read((phi * r).fract() + offset);
-                // the restart: a jump from the end of the last part-cycle to
-                // the start, and the slope with it
-                if self.correct && (phi < 2.0 * dt || phi > 1.0 - 2.0 * dt) {
-                    let end = r.fract() + offset;
-                    let step = self.read(offset) - self.read(end);
-                    let slope = r * dt * (self.slope(offset) - self.slope(end));
-                    y + wide_edge(phi, dt, step, slope)
-                } else {
-                    y
-                }
-            }
-            Warp::Mirror => {
-                let psi = if phi < 0.5 { 2.0 * phi } else { 2.0 - 2.0 * phi };
-                let y = self.read(psi + offset);
-                // two corners where the direction turns: at the end of the
-                // cycle (phase ½) and back at its start (phase 0)
-                let near_half = (phi - 0.5).abs() < 2.0 * dt;
-                let near_start = phi < 2.0 * dt || phi > 1.0 - 2.0 * dt;
-                if self.correct && (near_half || near_start) {
-                    let turn = 4.0 * dt * self.slope(offset);
-                    let t_half = (phi - 0.5).rem_euclid(1.0);
-                    y + wide_edge(t_half, dt, 0.0, -turn) + wide_edge(phi, dt, 0.0, turn)
-                } else {
-                    y
-                }
-            }
-        };
+            Warp::Sync(r) => self.read((phi * sync_ratio(r, dt)).fract() + offset),
+            Warp::Mirror => self.read(if phi < 0.5 { 2.0 * phi } else { 2.0 - 2.0 * phi } + offset),
+        } + self.edges.next_sample();
+        let before = self.phase;
         self.phase += f64::from(dt);
+        if self.correct && dt > 0.0 {
+            self.edges_between(before, offset);
+        }
         if self.phase >= 1.0 {
             self.phase -= 1.0;
         }
         out
+    }
+
+    /// Band-limits the edge the warp puts between the phases `before` and
+    /// now, if there is one: sync's restart at the end of the cycle,
+    /// mirror's turns at its middle and end.
+    #[inline]
+    fn edges_between(&mut self, before: f64, offset: f32) {
+        let dt = self.increment;
+        let crossed = |at: f64| before < at && self.phase >= at;
+        let (edge, jumps) = match self.warp {
+            Warp::Sync(r) if crossed(1.0) => {
+                let r = sync_ratio(r, dt);
+                // from the end of the last part-cycle back to the start,
+                // the table running r × dt cycles per sample
+                let (a, b) = (self.derivatives(offset, r * dt), self.derivatives(r.fract() + offset, r * dt));
+                (1.0, [a[0] - b[0], a[1] - b[1], a[2] - b[2], a[3] - b[3]])
+            }
+            Warp::Mirror => {
+                // the direction turns: the odd derivatives flip sign
+                let at = if crossed(0.5) {
+                    0.5
+                } else if crossed(1.0) {
+                    1.0
+                } else {
+                    return;
+                };
+                let d = self.derivatives(offset, 2.0 * dt);
+                let sign = if at == 0.5 { -2.0 } else { 2.0 };
+                (at, [0.0, sign * d[1], 0.0, sign * d[3]])
+            }
+            _ => return,
+        };
+        let since = ((self.phase - edge) / f64::from(dt)) as f32;
+        self.edges.add(since, jumps);
+    }
+
+    /// The table's value and first three derivatives at `phase`, in time
+    /// samples for a read running `rate` cycles per sample: 4th-order
+    /// central differences a fifth of a sample apart.
+    #[inline]
+    fn derivatives(&self, phase: f32, rate: f32) -> [f32; 4] {
+        let h = 0.2;
+        let e = h * rate;
+        let f: [f32; 7] = std::array::from_fn(|i| self.read(phase + (i as f32 - 3.0) * e));
+        [
+            f[3],
+            (f[1] - f[5] + 8.0 * (f[4] - f[2])) / (12.0 * h),
+            (16.0 * (f[4] + f[2]) - 30.0 * f[3] - f[5] - f[1]) / (12.0 * h * h),
+            (f[0] - f[6] + 8.0 * (f[5] - f[1]) + 13.0 * (f[2] - f[4])) / (8.0 * h * h * h),
+        ]
     }
 
     /// The table at `phase`, blending the two nearest frames.
@@ -610,13 +621,6 @@ impl WavetableOscillator {
             let a = t.read(self.level, f, phase);
             if blend == 0.0 { a } else { a + (t.read(self.level, f + 1, phase) - a) * blend }
         }
-    }
-
-    /// The table's slope at `phase`, in value per cycle.
-    #[inline]
-    fn slope(&self, phase: f32) -> f32 {
-        let e = 1.0 / 4096.0;
-        (self.read(phase + e) - self.read(phase - e)) / (2.0 * e)
     }
 
     /// Fills `out`.
@@ -881,7 +885,9 @@ mod tests {
             osc.level = osc.table.level_for(osc.increment);
         }
         osc.correct = correct;
-        let out: Vec<f32> = (0..n).map(|_| osc.next_sample()).collect();
+        // a cycle's worth first: the edge at the very start has no edge
+        // before it to correct
+        let out: Vec<f32> = (0..2 * n).map(|_| osc.next_sample()).skip(n).collect();
         let mag = spectrum(&out);
         let peak = mag.iter().cloned().fold(0.0f32, f32::max);
         let aliases = (0..n / 2).filter(|b| b % k != 0).map(|b| 20.0 * (mag[b] / peak).log10()).fold(f32::MIN, f32::max);
@@ -913,47 +919,37 @@ mod tests {
 
     #[test]
     fn sync_and_mirror_edges_are_band_limited() {
-        // (warp, table position, bin, worst alias allowed, least improvement
-        // over no room and no edge correction)
-        let sine = 0.0;
+        // (warp, table position, bin, worst alias allowed); each also 25 dB
+        // better than with no room and no edge correction
+        let (sine, square) = (0.0, 1.0);
         let saw = 2.0 / 3.0;
         let cases = [
-            (Warp::Sync(2.5), sine, 43, -75.0, 13.0),
-            (Warp::Sync(2.5), sine, 171, -49.0, 12.0),
-            (Warp::Sync(5.3), sine, 43, -57.0, 13.0),
-            (Warp::Sync(2.3), saw, 43, -59.0, 30.0),
-            (Warp::Mirror, sine, 43, -74.0, 15.0),
-            (Warp::Mirror, sine, 171, -52.0, 15.0),
-            (Warp::Mirror, saw, 43, -56.0, 28.0),
-            (Warp::Mirror, saw, 171, -32.0, 16.0),
+            (Warp::Sync(2.3), sine, 43, -135.0),
+            (Warp::Sync(2.3), saw, 43, -85.0),
+            (Warp::Sync(2.9), saw, 43, -90.0),
+            (Warp::Sync(5.3), saw, 43, -70.0),
+            (Warp::Sync(11.7), saw, 43, -65.0),
+            (Warp::Sync(2.3), sine, 171, -83.0),
+            (Warp::Sync(2.3), saw, 171, -60.0),
+            (Warp::Sync(2.9), saw, 171, -54.0),
+            (Warp::Sync(5.3), saw, 171, -53.0),
+            (Warp::Sync(2.3), square, 171, -58.0),
+            (Warp::Sync(5.3), saw, 427, -37.0),
+            (Warp::Mirror, sine, 43, -130.0),
+            (Warp::Mirror, saw, 43, -72.0),
+            (Warp::Mirror, sine, 171, -95.0),
+            (Warp::Mirror, saw, 171, -60.0),
+            (Warp::Mirror, square, 171, -59.0),
         ];
-        for (warp, position, k, limit, gain) in cases {
+        for (warp, position, k, limit) in cases {
             let (plain, _) = warped(warp, position, k, false, false);
-            let (fixed, _) = warped(warp, position, k, true, true);
+            let (fixed, top) = warped(warp, position, k, true, true);
             assert!(fixed < limit, "{warp:?} at {position} bin {k}: aliases {fixed:.1} dB");
-            assert!(fixed < plain - gain, "{warp:?} at {position} bin {k}: {plain:.1} → {fixed:.1} dB");
-        }
-        // the four-sample correction: 8 dB better than the two-sample one on
-        // a naive saw's jump and a naive triangle's corners, at every pitch
-        let alias = |k: usize, f: &dyn Fn(f32, f32) -> f32| {
-            let n = 4096;
-            let dt = k as f32 / n as f32;
-            let out: Vec<f32> = (0..n).map(|i| f((i as f32 * dt).fract(), dt)).collect();
-            let mag = spectrum(&out);
-            let peak = mag.iter().cloned().fold(0.0f32, f32::max);
-            (0..n / 2).filter(|b| b % k != 0).map(|b| 20.0 * (mag[b] / peak).log10()).fold(f32::MIN, f32::max)
-        };
-        let tri = |p: f32| if p < 0.5 { 4.0 * p - 1.0 } else { 3.0 - 4.0 * p };
-        for k in [43, 171, 427] {
-            let two = alias(k, &|p, dt| 2.0 * p - 1.0 + crate::edge_correction(p, dt, -2.0, 0.0));
-            let four = alias(k, &|p, dt| 2.0 * p - 1.0 + wide_edge(p, dt, -2.0, 0.0));
-            assert!(four < two - 7.5, "saw bin {k}: {two:.1} → {four:.1} dB");
-            let two = alias(k, &|p, dt| tri(p) + crate::edge_correction(p, dt, 0.0, 8.0 * dt) + crate::edge_correction((p - 0.5).rem_euclid(1.0), dt, 0.0, -8.0 * dt));
-            let four = alias(k, &|p, dt| tri(p) + wide_edge(p, dt, 0.0, 8.0 * dt) + wide_edge((p - 0.5).rem_euclid(1.0), dt, 0.0, -8.0 * dt));
-            assert!(four < two - 7.5, "triangle bin {k}: {two:.1} → {four:.1} dB");
+            assert!(fixed < plain - 25.0, "{warp:?} at {position} bin {k}: {plain:.1} → {fixed:.1} dB");
+            assert!(top > 14_000.0, "{warp:?} at {position} bin {k}: content to {top} Hz");
         }
         // a sync ratio whose cycle would pass Nyquist is held below it
-        assert_eq!(sync_ratio(16.0, 5000.0 / 48_000.0), 0.45 * 48_000.0 / 5000.0);
+        assert_eq!(sync_ratio(16.0, 5000.0 / 48_000.0), EDGE_ROOM * 48_000.0 / 5000.0);
         assert_eq!(sync_ratio(3.0, 5000.0 / 48_000.0), 3.0);
         assert_eq!(sync_ratio(0.5, 0.01), 1.0);
     }
@@ -962,7 +958,8 @@ mod tests {
     fn warps_shape_the_wave() {
         let table = Arc::new(Wavetable::classic(2048));
         let n = 48_000 / 100;
-        // sync ×2 of a saw is the saw an octave up
+        // sync ×2 of a saw is the saw an octave up (an integer ratio makes no
+        // edge)
         let mut synced = WavetableOscillator::new(table.clone());
         synced.set_position(2.0 / 3.0);
         synced.set_frequency(100.0, 48_000.0);
@@ -970,11 +967,14 @@ mod tests {
         let mut octave = WavetableOscillator::new(table.clone());
         octave.set_position(2.0 / 3.0);
         octave.set_frequency(200.0, 48_000.0);
+        // with the harmonics sync keeps: to a third of the sample rate
+        octave.set_spread(0.5 / EDGE_ROOM);
         let err = (0..n).map(|_| (synced.next_sample() - octave.next_sample()).abs()).fold(0.0f32, f32::max);
         assert!(err < 1e-3, "sync ×2 vs octave: {err}");
         // a mirrored sine: a cycle forwards at twice the speed, then
         // backwards, sin 4πφ then −sin 4πφ (checked away from the two
-        // corners, where the edge correction rounds it)
+        // corners and the 64 samples after them, where the edge correction
+        // rounds them)
         let mut mirrored = WavetableOscillator::new(table);
         mirrored.set_frequency(100.0, 48_000.0);
         mirrored.set_warp(Warp::Mirror);
@@ -984,7 +984,7 @@ mod tests {
             let y = mirrored.next_sample();
             let want = (2.0 * std::f64::consts::TAU * phi).sin() * if phi < 0.5 { 1.0 } else { -1.0 };
             let corner = (phi * n as f64 % (n as f64 / 2.0)).min(n as f64 / 2.0 - phi * n as f64 % (n as f64 / 2.0));
-            if corner > 3.0 {
+            if corner > 3.0 && (i % (n / 2)) > crate::minblep::LEN {
                 worst = worst.max((y - want as f32).abs());
             }
         }
