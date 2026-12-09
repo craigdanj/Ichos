@@ -286,27 +286,7 @@ impl TempoLfo {
     pub fn value_at(&self, beats: f64) -> f32 {
         let position = beats / self.rate.beats() + self.phase;
         let cycle = position.floor();
-        let t = (position - cycle) as f32;
-        match self.shape {
-            LfoShape::Sine => (t * std::f32::consts::TAU).sin(),
-            LfoShape::Triangle => 1.0 - 4.0 * (t - 0.5).abs(),
-            LfoShape::SawUp => 2.0 * t - 1.0,
-            LfoShape::SawDown => 1.0 - 2.0 * t,
-            LfoShape::Square => {
-                if t < 0.5 {
-                    1.0
-                } else {
-                    -1.0
-                }
-            }
-            LfoShape::SampleAndHold => random(cycle as i64, self.seed),
-            LfoShape::SmoothRandom => {
-                let (a, b) = (random(cycle as i64, self.seed), random(cycle as i64 + 1, self.seed));
-                // raised-cosine glide: no corners at the cycle boundaries
-                let w = 0.5 - 0.5 * (t * std::f32::consts::PI).cos();
-                a + (b - a) * w
-            }
-        }
+        lfo_value(self.shape, cycle as i64, (position - cycle) as f32, self.seed)
     }
 
     /// The value now on `clock`, in -1..=1.
@@ -324,8 +304,32 @@ impl TempoLfo {
     }
 }
 
+/// An LFO's value in -1..=1 at `t` (`0..1`) through its `cycle`th cycle.
+pub(crate) fn lfo_value(shape: LfoShape, cycle: i64, t: f32, seed: u32) -> f32 {
+    match shape {
+        LfoShape::Sine => (t * std::f32::consts::TAU).sin(),
+        LfoShape::Triangle => 1.0 - 4.0 * (t - 0.5).abs(),
+        LfoShape::SawUp => 2.0 * t - 1.0,
+        LfoShape::SawDown => 1.0 - 2.0 * t,
+        LfoShape::Square => {
+            if t < 0.5 {
+                1.0
+            } else {
+                -1.0
+            }
+        }
+        LfoShape::SampleAndHold => random(cycle, seed),
+        LfoShape::SmoothRandom => {
+            let (a, b) = (random(cycle, seed), random(cycle + 1, seed));
+            // raised-cosine glide: no corners at the cycle boundaries
+            let w = 0.5 - 0.5 * (t * std::f32::consts::PI).cos();
+            a + (b - a) * w
+        }
+    }
+}
+
 /// A repeatable random value in -1..=1 for `cycle` (a 64-bit integer hash).
-fn random(cycle: i64, seed: u32) -> f32 {
+pub(crate) fn random(cycle: i64, seed: u32) -> f32 {
     let mut x = (cycle as u64) ^ ((seed as u64) << 32 | 0x9E37_79B9);
     x ^= x >> 33;
     x = x.wrapping_mul(0xff51_afd7_ed55_8ccd);
