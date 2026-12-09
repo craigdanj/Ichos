@@ -22,7 +22,7 @@ pub use dynamics::{Compressor, Detector, Limiter};
 pub use eq::{EqBand, EqShape};
 pub use envelope::{Adsr, AdsrSettings};
 pub use fft::{Complex32, Fft, FftError};
-pub use filter::{FilterMode, Svf};
+pub use filter::{FilterMode, Slope, SteepFilter, Svf};
 pub use monitor::{LevelMeter, MeterBallistics, Scope, Spectrum, audio_tap};
 pub use granular::{GrainSettings, GrainSource, GrainWindow, Granular};
 pub use fx::{Chorus, ConvolutionReverb, DelayLine, Impulse, Phaser, Reverb};
