@@ -11,7 +11,23 @@ Options:
   --record-input <file>
                       Record the audio input (before the plugin) to a WAV file
   --record-format <f> float (default), 24 or 16
+  --state <file>      Keep the plugin's settings in this file between launches
+                      (default: a file in the system's app settings folder)
+  --fresh             Start from the default settings (still saved on quit)
+  --no-state          Don't restore or save the settings
   --help              Show this help";
+
+/// Where the app keeps the plugin's settings between launches (see
+/// [`crate::SavedState`]).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum StateFile {
+    /// [`crate::default_state_path`].
+    #[default]
+    Default,
+    At(std::path::PathBuf),
+    /// Neither restored nor saved.
+    Off,
+}
 
 /// Settings for [`crate::run_with`]. All default to "use the system default".
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,6 +42,11 @@ pub struct Options {
     /// Record the device input here.
     pub record_input: Option<std::path::PathBuf>,
     pub record_format: ichos_io::SampleFormat,
+    /// Where the settings are kept between launches.
+    pub state: StateFile,
+    /// Start from the defaults instead of the saved settings (which are
+    /// still saved on quit).
+    pub fresh: bool,
 }
 
 impl Default for Options {
@@ -39,6 +60,8 @@ impl Default for Options {
             record: None,
             record_input: None,
             record_format: ichos_io::SampleFormat::Float32,
+            state: StateFile::Default,
+            fresh: false,
         }
     }
 }
@@ -81,6 +104,9 @@ impl Options {
                         }
                     }
                 }
+                "--state" => options.state = StateFile::At(value("--state")?.into()),
+                "--fresh" => options.fresh = true,
+                "--no-state" => options.state = StateFile::Off,
                 "--help" | "-h" => {
                     println!("{HELP}");
                     return Ok(None);
@@ -114,6 +140,10 @@ mod tests {
         assert_eq!(o.record.as_deref(), Some(std::path::Path::new("out.wav")));
         assert_eq!(o.record_format, ichos_io::SampleFormat::Int24);
         assert_eq!(parse(&[]).unwrap().unwrap(), Options::default());
+        let o = parse(&["--state", "a.ichosstate", "--fresh"]).unwrap().unwrap();
+        assert_eq!(o.state, StateFile::At("a.ichosstate".into()));
+        assert!(o.fresh);
+        assert_eq!(parse(&["--no-state"]).unwrap().unwrap().state, StateFile::Off);
     }
 
     #[test]

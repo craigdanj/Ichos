@@ -19,7 +19,13 @@
 //! ```
 //!
 //! Command-line flags: `--list-devices`, `--output <name>`, `--input <name>`,
-//! `--buffer <frames>`, `--no-midi`, `--help`.
+//! `--buffer <frames>`, `--no-midi`, `--record <file>`, `--state <file>`,
+//! `--fresh`, `--no-state`, `--help`.
+//!
+//! The plugin's settings (parameters, MIDI learn links and its own
+//! [`PluginState`](ichos_core::PluginState), such as a loaded file's path) are
+//! restored at launch and saved on quit, and every 10 seconds while running,
+//! in [`default_state_path`] unless `--state` names another file.
 //!
 //! Apps with their own window and device menus use a [`Session`] instead: it
 //! owns the plugin, switches output devices and MIDI inputs while running,
@@ -29,15 +35,22 @@ mod devices;
 mod engine;
 mod midi;
 mod options;
+mod saved;
 mod session;
 
-pub use options::Options;
+pub use options::{Options, StateFile};
+pub use saved::{Autosave, SavedState, default_state_path};
 pub use session::{PREVIEW_SAMPLE_RATE, Session, SessionState};
 
 use cpal::traits::{DeviceTrait, StreamTrait};
+use ichos_core::wrapper::ParamTable;
 use ichos_core::{Plugin, ProcessConfig};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
+use std::time::Duration;
+
+/// How often the standalone app saves the plugin's settings while running.
+const AUTOSAVE_EVERY: Duration = Duration::from_secs(10);
 
 /// Largest block passed to [`Plugin::process`]. Device callbacks larger than
 /// this are split into several blocks.
@@ -87,6 +100,23 @@ pub fn run_with<P: Plugin>(mut plugin: P, options: Options) -> Result<(), Standa
         stream_config.buffer_size = cpal::BufferSize::Fixed(frames);
     }
     let sample_rate = stream_config.sample_rate;
+
+    // settings from the last launch, restored before `prepare` so anything
+    // the plugin loads from them starts at the device's sample rate
+    let table = Arc::new(ParamTable::new(plugin.params()));
+    let path = match &options.state {
+        StateFile::Default => default_state_path(&P::INFO),
+        StateFile::At(path) => Some(path.clone()),
+        StateFile::Off => None,
+    };
+    let saved = path.map(|path| Arc::new(SavedState::new(path, table.clone(), plugin.state())));
+    if let (Some(saved), false) = (&saved, options.fresh) {
+        match saved.restore() {
+            Ok(true) => println!("restored settings from {}", saved.path().display()),
+            Ok(false) => {}
+            Err(e) => eprintln!("warning: couldn't restore {}: {e}; starting from the defaults", saved.path().display()),
+        }
+    }
 
     let process_config = ProcessConfig {
         sample_rate: sample_rate as f64,
@@ -150,7 +180,8 @@ pub fn run_with<P: Plugin>(mut plugin: P, options: Options) -> Result<(), Standa
         recordings.push(recording);
     }
 
-    let engine = engine::Engine::new(plugin, process_config, midi_receivers, input_audio, taps);
+    let engine = engine::Engine::with_table(plugin, table, process_config, midi_receivers, input_audio, taps);
+    let autosave = saved.as_ref().map(|s| s.autosave(AUTOSAVE_EVERY));
     let failed = engine.failed_flag();
     let host = Arc::new(AppHost { midi_map: P::INFO.wants_midi.then(|| engine.midi_map()) });
     let stream =
@@ -179,6 +210,11 @@ pub fn run_with<P: Plugin>(mut plugin: P, options: Options) -> Result<(), Standa
 
     drop(stream);
     report_failure(&failed);
+    if let (Some(autosave), Some(saved)) = (autosave, &saved) {
+        if let Err(e) = autosave.finish() {
+            eprintln!("warning: couldn't save settings to {}: {e}", saved.path().display());
+        }
+    }
     for recording in recordings {
         match recording.stop() {
             Ok(s) if s.dropped_frames > 0 => eprintln!(
