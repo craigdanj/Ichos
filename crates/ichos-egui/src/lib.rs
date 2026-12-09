@@ -1,6 +1,6 @@
 //! egui support for Ichos: an [`Editor`] built from a UI closure, widgets
 //! bound to parameters, a generic editor, a preset bar, level meters, a scope,
-//! a spectrum display, and an on-screen keyboard.
+//! a spectrum display, a modulation-matrix editor and an on-screen keyboard.
 //!
 //! Any egui widget library works inside the closure, including crug.
 //!
@@ -20,6 +20,7 @@ mod embed;
 mod file_dialog;
 mod keyboard;
 mod midi_learn;
+mod mod_matrix;
 mod monitor;
 mod presets;
 mod undo;
@@ -30,6 +31,7 @@ pub use ichos_core::GuiHost;
 pub use file_dialog::{FileDialog, drop_zone, file_slot};
 pub use keyboard::Keyboard;
 pub use midi_learn::midi_learn_menu;
+pub use mod_matrix::mod_matrix;
 pub use monitor::{level_meter, scope, spectrum};
 pub use presets::PresetBar;
 pub use undo::{undo_buttons, undo_host, undo_shortcuts};

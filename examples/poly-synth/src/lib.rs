@@ -8,8 +8,9 @@ use ichos::dsp::{
     Adsr, AdsrSettings, FilterMode, Oscillator, Smoother, Svf, Waveform, db_to_gain,
 };
 use ichos::dsp::monitor::{Scope, TapReader, TapWriter, audio_tap};
-use ichos::gui::{Keyboard, PresetBar, create_editor, param_choice, param_slider, scope, undo_buttons};
-use ichos::{Preset, PresetLibrary};
+use ichos::gui::{Keyboard, PresetBar, create_editor, mod_matrix, param_choice, param_slider, scope, undo_buttons};
+use ichos::modulation::{ModMatrix, ModRoute, ModSource, ModSources};
+use ichos::{PluginState, Preset, PresetLibrary};
 use ichos::prelude::*;
 use ichos::voices::{NoteState, Voice, VoiceConfig, Voices};
 use ichos::{EventReceiver, EventSender, event_queue};
@@ -194,6 +195,10 @@ pub struct PolySynth {
     /// The output, for the editor's oscilloscope.
     tap: TapWriter,
     tap_reader: Option<TapReader>,
+    /// Velocity, key, pressure, the mod wheel and so on routed to the
+    /// filter per voice; saved with the project.
+    matrix: Arc<ModMatrix>,
+    mod_wheel: f32,
 }
 
 impl Default for PolySynth {
@@ -220,6 +225,13 @@ impl Default for PolySynth {
             snap: true,
             tap,
             tap_reader: Some(tap_reader),
+            matrix: {
+                // aftertouch opens the filter (silent until pressure arrives)
+                let m = ModMatrix::new();
+                m.add(ModRoute::new(ModSource::PRESSURE, SynthParams::default().cutoff.hash(), 0.3));
+                Arc::new(m)
+            },
+            mod_wheel: 0.0,
         }
     }
 }
@@ -266,6 +278,10 @@ impl Plugin for PolySynth {
         factory_presets()
     }
 
+    fn state(&mut self) -> Option<Arc<dyn PluginState>> {
+        Some(self.matrix.clone())
+    }
+
     fn prepare(&mut self, config: &ProcessConfig) -> bool {
         self.sample_rate = config.sample_rate as f32;
         self.voices.set_sample_rate(self.sample_rate);
@@ -291,6 +307,14 @@ impl Plugin for PolySynth {
             self.voices.handle(&event);
         }
         self.apply_block_params();
+        // the mod wheel, once per block, for the matrix
+        for e in context.events {
+            if let EventKind::ControlChange { cc: 1, value, .. } = e.kind {
+                self.mod_wheel = value;
+            }
+        }
+        let routes = self.matrix.routes();
+        let mod_wheel = self.mod_wheel;
 
         let resonance = self.params.resonance.value();
         let sample_rate = self.sample_rate;
@@ -308,9 +332,13 @@ impl Plugin for PolySynth {
             }
             for (v, note) in voices.active_mut() {
                 v.osc.set_frequency(note.frequency(), sample_rate);
-                // each note's own cutoff and resonance under CLAP polyphonic modulation
-                let note_cutoff = note.modulate(&params.cutoff, cutoff_now);
-                let note_resonance = note.modulate(&params.resonance, resonance);
+                // each note's own cutoff and resonance: the matrix plus
+                // CLAP polyphonic modulation
+                let mut sources = ModSources::from_note(note);
+                sources.set(ModSource::MOD_WHEEL, mod_wheel);
+                let mods = routes.apply(&sources);
+                let note_cutoff = mods.modulate_note(note, &params.cutoff, cutoff_now);
+                let note_resonance = mods.modulate_note(note, &params.resonance, resonance);
                 v.filter.set(note_cutoff, note_resonance, sample_rate);
                 for sample in &mut out[range.clone()] {
                     let level = v.env.next_sample() * v.velocity;
@@ -341,11 +369,12 @@ impl Plugin for PolySynth {
             PresetBar::new(PresetLibrary::new(&Self::INFO, Self::factory_presets())),
             self.tap_reader.take(),
             Scope::new(1, 600),
+            self.matrix.clone(),
         );
         Some(create_editor(
             (560, 420),
             state,
-            |ui, (params, keyboard_tx, keyboard, presets, tap, wave)| {
+            |ui, (params, keyboard_tx, keyboard, presets, tap, wave, matrix)| {
                 ui.horizontal(|ui| {
                     ui.heading(Self::INFO.name);
                     undo_buttons(ui, &**params);
@@ -368,6 +397,9 @@ impl Plugin for PolySynth {
                         param_slider(ui, &params.sustain);
                         param_slider(ui, &params.release);
                     });
+                });
+                ui.collapsing("Modulation", |ui| {
+                    mod_matrix(ui, matrix, &ModSource::BUILT_IN, &[&params.cutoff, &params.resonance]);
                 });
                 if let Some(tap) = tap {
                     tap.drain(|frame| wave.push(frame));

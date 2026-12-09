@@ -16,6 +16,7 @@ mod editor;
 mod event;
 pub mod loader;
 pub mod midi_map;
+pub mod modulation;
 pub mod mts;
 mod offline;
 mod plugin;
@@ -38,6 +39,7 @@ pub use event::{
 };
 pub use loader::{LoadReceiver, LoadStatus, Loader, loader};
 pub use midi_map::{CcMapping, MidiMap};
+pub use modulation::{ModMatrix, ModRoute, ModSource, ModSources};
 pub use offline::{OfflineRender, Rendered, render, render_offline};
 pub use plugin::{
     BYPASS_ID, Plugin, PluginInfo, PluginKind, PluginState, ProcessConfig, ProcessContext,
