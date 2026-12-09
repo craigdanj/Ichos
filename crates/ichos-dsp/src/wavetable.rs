@@ -1,11 +1,20 @@
 //! Band-limited wavetable oscillators.
 //!
 //! A [`Wavetable`] holds one or more single-cycle frames. Each frame is kept
-//! once per octave with the harmonics above that octave's limit removed in the
-//! frequency domain. The oscillator plays the copy whose harmonics all stay
-//! under Nyquist at the current pitch, so no partial ever folds back as an
-//! alias. It blends the two nearest frames for smooth morphing and reads with
-//! cubic interpolation.
+//! as a set of band-limited levels a third of an octave apart (and one for
+//! every harmonic count below 16), with the harmonics above each level's
+//! limit removed in the frequency domain. The oscillator plays the richest
+//! level whose harmonics all stay under Nyquist at the current pitch, so no
+//! partial ever folds back as an alias and every note keeps its harmonics to
+//! within a third of an octave of Nyquist: above 19 kHz at 48 kHz, where
+//! octave-spaced levels lose everything above 14 kHz on some notes.
+//!
+//! Each level is stored with at least 16 samples per cycle of its highest
+//! harmonic (512 to 4096 samples per frame), so cubic reads stay within
+//! −85 dB of the exact waveform from C2 up. That costs about 218 KB per
+//! 2048-sample frame: a 256-frame table takes about 56 MB.
+//!
+//! The oscillator blends the two nearest frames for smooth morphing.
 //!
 //! ```
 //! use ichos_dsp::wavetable::{Wavetable, WavetableOscillator};
@@ -48,15 +57,57 @@ impl std::error::Error for WavetableError {}
 /// reads never need a modulo.
 const GUARD: usize = 3;
 
+/// Samples stored per cycle of a level's highest harmonic, at least. Cubic
+/// reads of a harmonic stored this finely leave interpolation images far
+/// below the signal (see the tests).
+const STORAGE: usize = 16;
+/// Shortest stored level: the top levels keep few harmonics, but their
+/// fundamental still needs many samples per cycle.
+const MIN_LEN: usize = 512;
+/// Longest stored level, unless the frames are longer still.
+const MAX_LEN: usize = 4096;
+/// Below this many harmonics, a level for every count: a third-octave step
+/// would skip the only harmonic left in the top octave of hearing.
+const EVERY_COUNT_BELOW: usize = 16;
+
+/// One band-limited copy of every frame.
+#[derive(Debug, Clone)]
+struct Level {
+    /// Highest harmonic kept.
+    harmonics: usize,
+    /// Samples per stored cycle (a power of two).
+    len: usize,
+    /// `frames × (len + GUARD)` samples.
+    data: Vec<f32>,
+}
+
 /// Single-cycle frames prepared for band-limited playback. Build it off the
 /// audio thread and share it between voices with an `Arc`.
 #[derive(Debug, Clone)]
 pub struct Wavetable {
     size: usize,
     frames: usize,
-    /// `levels[octave][frame * (size + GUARD) ..]`; octave 0 has every
-    /// harmonic, each next one half as many.
-    levels: Vec<Vec<f32>>,
+    /// Richest first: a third of an octave apart down to
+    /// [`EVERY_COUNT_BELOW`] harmonics, then every count down to one.
+    levels: Vec<Level>,
+}
+
+/// Harmonic counts of the levels for frames of `size`: a third of an octave
+/// apart from the most a frame holds, then every count below 16.
+fn level_harmonics(size: usize) -> Vec<usize> {
+    let top = size / 2 - 1; // the Nyquist bin's phase is ambiguous: dropped
+    let mut counts: Vec<usize> = (0..)
+        .map(|k| (top as f64 * 2f64.powf(-f64::from(k) / 3.0)).round() as usize)
+        .take_while(|&h| h > EVERY_COUNT_BELOW)
+        .collect();
+    counts.dedup();
+    counts.extend((1..=EVERY_COUNT_BELOW.min(top)).rev());
+    counts
+}
+
+/// Samples per stored cycle of a level keeping `harmonics` of frames of `size`.
+fn level_len(harmonics: usize, size: usize) -> usize {
+    (harmonics * STORAGE).next_power_of_two().clamp(MIN_LEN, MAX_LEN.max(size))
 }
 
 impl Wavetable {
@@ -68,37 +119,42 @@ impl Wavetable {
             return Err(WavetableError::BadFrames);
         }
         let mut fft = Fft::new(size).map_err(|_| WavetableError::InvalidSize(size))?;
-        let octaves = size.trailing_zeros() as usize; // harmonics N/2, N/4, … 1
-        let stride = size + GUARD;
-        let mut levels = vec![vec![0.0f32; frames.len() * stride]; octaves];
+        let mut levels: Vec<Level> = level_harmonics(size)
+            .into_iter()
+            .map(|harmonics| {
+                let len = level_len(harmonics, size);
+                Level { harmonics, len, data: vec![0.0; frames.len() * (len + GUARD)] }
+            })
+            .collect();
+        let mut plans: Vec<(usize, Fft)> = Vec::new();
         let mut spectrum = vec![Complex32::default(); size];
-        let mut work = vec![Complex32::default(); size];
         for (f, frame) in frames.iter().enumerate() {
             for (s, &x) in spectrum.iter_mut().zip(frame.as_ref()) {
                 *s = Complex32::new(x, 0.0);
             }
             fft.forward(&mut spectrum).map_err(|_| WavetableError::InvalidSize(size))?;
-            spectrum[0] = Complex32::default(); // no DC
-            for (octave, level) in levels.iter_mut().enumerate() {
-                let keep = (size / 2) >> octave;
-                for (k, w) in work.iter_mut().enumerate() {
-                    // bin k and its mirror n-k are harmonic k
-                    let harmonic = k.min(size - k);
-                    // (the Nyquist bin is dropped: its phase is ambiguous)
-                    *w = if harmonic <= keep && harmonic < size / 2 {
-                        spectrum[k]
-                    } else {
-                        Complex32::default()
-                    };
+            for level in &mut levels {
+                let n = level.len;
+                if !plans.iter().any(|(len, _)| *len == n) {
+                    plans.push((n, Fft::new(n).map_err(|_| WavetableError::InvalidSize(n))?));
                 }
-                fft.inverse(&mut work).map_err(|_| WavetableError::InvalidSize(size))?;
-                let out = &mut level[f * stride..(f + 1) * stride];
-                out[0] = work[size - 1].re;
-                for (o, w) in out[1..=size].iter_mut().zip(&work) {
+                let plan = &mut plans.iter_mut().find(|(len, _)| *len == n).expect("planned above").1;
+                // harmonic k sits in bin k and its mirror; the inverse is scaled
+                // by 1/n, so rescale for the change of length
+                let scale = n as f32 / size as f32;
+                let mut work = vec![Complex32::default(); n];
+                for k in 1..=level.harmonics {
+                    work[k] = spectrum[k] * scale;
+                    work[n - k] = spectrum[size - k] * scale;
+                }
+                plan.inverse(&mut work).map_err(|_| WavetableError::InvalidSize(n))?;
+                let out = &mut level.data[f * (n + GUARD)..(f + 1) * (n + GUARD)];
+                out[0] = work[n - 1].re;
+                for (o, w) in out[1..=n].iter_mut().zip(&work) {
                     *o = w.re;
                 }
-                out[size + 1] = work[0].re;
-                out[size + 2] = work[1].re;
+                out[n + 1] = work[0].re;
+                out[n + 2] = work[1].re;
             }
         }
         Ok(Self { size, frames: frames.len(), levels })
@@ -161,22 +217,28 @@ impl Wavetable {
         self.frames
     }
 
-    /// The octave copy to play at `increment` cycles per sample: the one
-    /// with the most harmonics that all stay below Nyquist.
+    /// The level to play at `increment` cycles per sample: the one with the
+    /// most harmonics that all stay below Nyquist.
     #[inline]
     fn level_for(&self, increment: f32) -> usize {
         // harmonic h sounds at h × increment, which must stay under 0.5
-        (0..self.levels.len())
-            .find(|&octave| ((self.size / 2) >> octave) as f32 * increment < 0.5)
-            .unwrap_or(self.levels.len() - 1)
+        let most = if increment > 0.0 { (0.5 / increment) as usize } else { usize::MAX };
+        let most = if most as f32 * increment >= 0.5 { most.saturating_sub(1) } else { most };
+        self.levels.iter().position(|l| l.harmonics <= most).unwrap_or(self.levels.len() - 1)
+    }
+
+    /// Highest harmonic played at `increment` cycles per sample.
+    pub fn harmonics_at(&self, increment: f32) -> usize {
+        self.levels[self.level_for(increment)].harmonics
     }
 
     #[inline]
     fn read(&self, level: usize, frame: usize, phase: f32) -> f32 {
-        let stride = self.size + GUARD;
-        let data = &self.levels[level][frame * stride..(frame + 1) * stride];
-        let x = phase * self.size as f32;
-        let i = (x as usize).min(self.size - 1);
+        let l = &self.levels[level];
+        let stride = l.len + GUARD;
+        let data = &l.data[frame * stride..(frame + 1) * stride];
+        let x = phase * l.len as f32;
+        let i = (x as usize).min(l.len - 1);
         let t = x - i as f32;
         let (y0, y1, y2, y3) = (data[i], data[i + 1], data[i + 2], data[i + 3]);
         y1 + 0.5 * t * (y2 - y0 + t * (2.0 * y0 - 5.0 * y1 + 4.0 * y2 - y3 + t * (3.0 * (y1 - y2) + y3 - y0)))
@@ -277,6 +339,41 @@ mod tests {
         data[..x.len() / 2].iter().map(|c| c.norm() * 2.0 / x.len() as f32).collect()
     }
 
+    /// Every note keeps harmonics up to within a third of an octave of
+    /// Nyquist (an octave-spaced table drops to 14 kHz on some notes), and
+    /// reads them accurately: the output against the exact sum of the
+    /// harmonics it keeps, a saw from C1 to C8 at 48 kHz.
+    #[test]
+    fn every_note_keeps_the_top_octave_and_reads_it_accurately() {
+        let amps: Vec<f32> = (1..=1023).map(|k| 1.0 / k as f32).collect();
+        let table = Arc::new(Wavetable::from_harmonics(2048, &amps).unwrap());
+        for note in 24..=108 {
+            let hz = 440.0 * 2f32.powf((note as f32 - 69.0) / 12.0);
+            let h = table.harmonics_at(hz / 48_000.0);
+            let top = h as f32 * hz;
+            assert!(top < 24_000.0, "note {note}: harmonic {h} at {top} Hz passes Nyquist");
+            assert!(top > 19_000.0 || h == 1023, "note {note}: only {top} Hz kept");
+            if note % 3 != 0 {
+                continue;
+            }
+            let mut osc = WavetableOscillator::new(table.clone());
+            osc.set_frequency(hz, 48_000.0);
+            let (mut err, mut sig) = (0.0f64, 0.0f64);
+            for i in 0..4000 {
+                let ph = (f64::from(osc.increment) * i as f64).fract();
+                let exact: f64 = (1..=h).map(|k| (std::f64::consts::TAU * k as f64 * ph).sin() / k as f64).sum();
+                err += (f64::from(osc.next_sample()) - exact).powi(2);
+                sig += exact * exact;
+            }
+            let db = 10.0 * (err / sig).log10();
+            let limit = if note < 36 { -70.0 } else { -85.0 };
+            assert!(db < limit, "note {note}: reads within {db:.1} dB");
+        }
+        // what that costs: a 2048-sample frame keeps ~218 KB of levels
+        let floats: usize = table.levels.iter().map(|l| l.len + GUARD).sum();
+        assert!(floats * 4 < 230 * 1024, "{} KB per frame", floats * 4 / 1024);
+    }
+
     #[test]
     fn a_high_saw_has_no_aliases() {
         // a bin-centred 5 kHz saw at 48 kHz: harmonics 1-4 at bins k..4k, the
@@ -302,9 +399,10 @@ mod tests {
     #[test]
     fn low_notes_keep_every_harmonic_and_frames_morph() {
         let table = Arc::new(Wavetable::classic(2048));
-        assert_eq!(table.level_for(20.0 / 48_000.0), 0, "a 20 Hz saw keeps all 1024 harmonics");
-        assert_eq!(table.level_for(0.25), 10, "at Nyquist/2 only the fundamental fits");
-        assert_eq!(table.level_for(0.2), 9, "below it, the second harmonic too");
+        assert_eq!(table.harmonics_at(20.0 / 48_000.0), 1023, "a 20 Hz saw keeps every harmonic");
+        assert_eq!(table.harmonics_at(0.25), 1, "at Nyquist/2 only the fundamental fits");
+        assert_eq!(table.harmonics_at(0.2), 2, "below it, the second harmonic too");
+        assert_eq!(table.harmonics_at(0.1), 4, "and every count under 16");
         let mut osc = WavetableOscillator::new(table);
         osc.set_frequency(48_000.0 / 512.0, 48_000.0);
         let mut sine = [0.0; 512];
