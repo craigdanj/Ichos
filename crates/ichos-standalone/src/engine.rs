@@ -32,12 +32,27 @@ pub(crate) struct Engine<P: Plugin> {
     position: i64,
     failed: Arc<AtomicBool>,
     /// Finds parameters by hash for MIDI-mapped controllers.
-    table: ParamTable,
+    table: Arc<ParamTable>,
 }
 
 impl<P: Plugin> Engine<P> {
+    #[cfg(test)]
     pub fn new(
         plugin: P,
+        config: ProcessConfig,
+        midi: Vec<EventReceiver>,
+        input: Option<InputAudio>,
+        taps: Taps,
+    ) -> Self {
+        let table = Arc::new(ParamTable::new(plugin.params()));
+        Self::with_table(plugin, table, config, midi, input, taps)
+    }
+
+    /// As [`Engine::new`], with the plugin's parameters already in `table`
+    /// (shared with saved state, say).
+    pub fn with_table(
+        plugin: P,
+        table: Arc<ParamTable>,
         config: ProcessConfig,
         midi: Vec<EventReceiver>,
         input: Option<InputAudio>,
@@ -46,7 +61,6 @@ impl<P: Plugin> Engine<P> {
         let input_channels = input
             .as_ref()
             .map_or(0, |i| i.channels.min(ichos_core::MAX_CHANNELS));
-        let table = ParamTable::new(plugin.params());
         Self {
             table,
             plugin,

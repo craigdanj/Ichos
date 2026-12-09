@@ -3,7 +3,8 @@
 
 use crate::devices::{self, Render};
 use crate::engine::{Engine, Taps};
-use crate::{MAX_BLOCK_FRAMES, StandaloneError, fail};
+use crate::{MAX_BLOCK_FRAMES, SavedState, StandaloneError, fail};
+use ichos_core::wrapper::ParamTable;
 use cpal::traits::{DeviceTrait, StreamTrait};
 use cpal::{FromSample, SizedSample, Stream};
 use ichos_core::{EventKind, EventSender, Plugin, event_queue};
@@ -64,6 +65,8 @@ pub struct Session<P: Plugin> {
     midi_sender: Arc<Mutex<EventSender>>,
     midi: Vec<(String, MidiInputConnection<()>)>,
     failed: Arc<AtomicBool>,
+    table: Arc<ParamTable>,
+    custom: Option<Arc<dyn ichos_core::PluginState>>,
 }
 
 impl<P: Plugin> std::fmt::Debug for Session<P> {
@@ -78,7 +81,7 @@ impl<P: Plugin> std::fmt::Debug for Session<P> {
 impl<P: Plugin> Session<P> {
     /// Takes ownership of `plugin`. Nothing plays until [`Session::start`] or
     /// [`Session::start_preview`].
-    pub fn new(plugin: P) -> Self {
+    pub fn new(mut plugin: P) -> Self {
         let (notes, notes_rx) = event_queue(1024);
         let (midi, midi_rx) = event_queue(4096);
         let config = ichos_core::ProcessConfig {
@@ -88,8 +91,11 @@ impl<P: Plugin> Session<P> {
             output_channels: P::INFO.output_channels as usize,
             realtime: true,
         };
-        let engine = Engine::new(
+        let table = Arc::new(ParamTable::new(plugin.params()));
+        let custom = plugin.state();
+        let engine = Engine::with_table(
             plugin,
+            table.clone(),
             config,
             vec![notes_rx, midi_rx],
             None,
@@ -106,7 +112,16 @@ impl<P: Plugin> Session<P> {
             midi_sender: Arc::new(Mutex::new(midi)),
             midi: Vec::new(),
             failed,
+            table,
+            custom,
         }
+    }
+
+    /// The plugin's settings (parameters, MIDI learn links and its own
+    /// state), kept in `path` between launches. Restore before
+    /// [`Session::start`]; save whenever suits, or [autosave](SavedState::autosave).
+    pub fn saved_state(&self, path: impl Into<std::path::PathBuf>) -> SavedState {
+        SavedState::new(path, self.table.clone(), self.custom.clone())
     }
 
     /// Output device names, the system default first.

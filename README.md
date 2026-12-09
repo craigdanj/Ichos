@@ -47,6 +47,14 @@ In a standalone app, the device's input channels feed the plugin's main input
 first and its sidechain after that. `--record-input` captures every input
 channel before the plugin.
 
+The standalone app remembers its settings between launches: parameters, MIDI
+learn links and the plugin's own state (the sampler's loaded file, say). They
+are restored at launch and saved on quit and every 10 seconds, in the
+system's app settings folder (`~/Library/Application Support/<vendor>/<name>`
+on macOS). `--state <file>` keeps them elsewhere, `--fresh` starts from the
+defaults, and `--no-state` neither restores nor saves. Apps built on
+`Session` call `session.saved_state(path)` for the same thing.
+
 ## Making a plugin
 
 ```sh
