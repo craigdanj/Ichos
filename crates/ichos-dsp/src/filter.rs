@@ -265,6 +265,68 @@ impl SteepFilter {
     }
 }
 
+/// Removes DC offset: a second-order Butterworth high-pass, 5 Hz by
+/// default, in 64-bit.
+///
+/// The usual one-pole blocker (`y = x − x₁ + R·y₁`) has to sit low to
+/// spare the bass and still takes 0.26 dB off 20 Hz at a 5 Hz corner. Two
+/// poles fall away twice as fast below the corner, so at the same corner
+/// 20 Hz loses 0.02 dB and DC is gone sooner. Its gain at DC is exactly
+/// zero.
+///
+/// ```
+/// use ichos_dsp::DcBlocker;
+///
+/// let mut dc = DcBlocker::new(48_000.0);
+/// let mut y = 0.0;
+/// for _ in 0..48_000 {
+///     y = dc.process(0.5); // a constant offset
+/// }
+/// assert!(y.abs() < 1e-4);
+/// ```
+#[derive(Debug, Clone)]
+pub struct DcBlocker {
+    section: Section,
+    cutoff: f32,
+}
+
+impl DcBlocker {
+    /// A 5 Hz blocker.
+    pub fn new(sample_rate: f32) -> Self {
+        let mut d = Self { section: Section::default(), cutoff: 5.0 };
+        d.set_sample_rate(sample_rate);
+        d
+    }
+
+    /// Moves the corner (1 to 200 Hz).
+    pub fn set_cutoff(&mut self, hz: f32, sample_rate: f32) {
+        self.cutoff = hz.clamp(1.0, 200.0);
+        self.set_sample_rate(sample_rate);
+    }
+
+    pub fn set_sample_rate(&mut self, sample_rate: f32) {
+        let sr = f64::from(sample_rate.max(1000.0));
+        let g = (std::f64::consts::PI * f64::from(self.cutoff) / sr).tan();
+        self.section.set(g, std::f64::consts::FRAC_1_SQRT_2);
+    }
+
+    pub fn reset(&mut self) {
+        self.section.ic1 = 0.0;
+        self.section.ic2 = 0.0;
+    }
+
+    #[inline]
+    pub fn process(&mut self, input: f32) -> f32 {
+        self.section.tick(f64::from(input)).2 as f32
+    }
+
+    pub fn process_block(&mut self, buf: &mut [f32]) {
+        for s in buf {
+            *s = self.process(*s);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -383,5 +445,29 @@ mod tests {
                 assert!(y.is_finite() && y.abs() < 1000.0, "{mode:?}: {y}");
             }
         }
+    }
+
+    #[test]
+    fn dc_blocker_removes_offset_and_spares_the_bass() {
+        let mut dc = DcBlocker::new(48_000.0);
+        // a 0.5 offset under a quiet 1 kHz tone: after a second the offset is gone
+        let out: Vec<f32> = (0..96_000)
+            .map(|i| dc.process(0.5 + 0.1 * (std::f32::consts::TAU * 1000.0 * i as f32 / 48_000.0).sin()))
+            .collect();
+        let mean = out[48_000..].iter().map(|s| f64::from(*s)).sum::<f64>() / 48_000.0;
+        assert!(mean.abs() < 1e-6, "residual DC {mean}");
+        // 20 Hz loses 0.02 dB (a one-pole at 5 Hz loses 0.26)
+        let gain = |dc: &mut DcBlocker, hz: f64| {
+            dc.reset();
+            let w = std::f64::consts::TAU * hz / 48_000.0;
+            let out: Vec<f64> = (0..480_000).map(|i| f64::from(dc.process((w * i as f64).sin() as f32))).collect();
+            let rms = (out[240_000..].iter().map(|s| s * s).sum::<f64>() / 240_000.0).sqrt();
+            20.0 * (rms * std::f64::consts::SQRT_2).log10()
+        };
+        let at20 = gain(&mut dc, 20.0);
+        assert!((at20 + 0.017).abs() < 0.005, "20 Hz: {at20:.3} dB");
+        assert!((gain(&mut dc, 5.0) + 3.01).abs() < 0.02);
+        dc.set_cutoff(20.0, 48_000.0);
+        assert!((gain(&mut dc, 20.0) + 3.01).abs() < 0.02);
     }
 }
