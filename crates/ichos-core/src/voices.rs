@@ -437,6 +437,15 @@ impl<V: Voice> Voices<V> {
         self.global_mods = ModSet::default();
     }
 
+    /// Stops every playing note at once, as MIDI "all sound off" does (such
+    /// as after fading out to change the sound), and reports their ends with
+    /// the next [`take_note_ends`](Self::take_note_ends). Unlike
+    /// [`reset`](Self::reset) it keeps the pedals, pitch bend and
+    /// modulation. Real-time safe.
+    pub fn stop_all(&mut self) {
+        (0..self.slots.len()).for_each(|i| self.stop(i));
+    }
+
     /// Runs a block: handles `events` at their times and calls `render` for
     /// each stretch of frames between them (never more than
     /// `config.control_frames` at once), moving glides along between calls.
@@ -524,7 +533,7 @@ impl<V: Voice> Voices<V> {
                 match cc {
                     64 => self.set_sustain(ch, value >= 0.5),
                     66 => self.set_sostenuto(ch, value >= 0.5),
-                    120 => (0..self.slots.len()).for_each(|i| self.stop(i)),
+                    120 => self.stop_all(),
                     123 => self.all_notes_off(channel),
                     _ => return false,
                 }

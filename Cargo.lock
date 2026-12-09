@@ -3630,6 +3630,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "sampler"
+version = "0.2.0"
+dependencies = [
+ "ichos",
+]
+
+[[package]]
 name = "scoped-tls"
 version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
