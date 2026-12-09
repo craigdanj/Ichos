@@ -20,8 +20,10 @@
 //! closed on the main thread, and [`HostedPlugin::idle`] called there
 //! regularly (about 30 times a second) while one is open.
 //!
-//! Plugins run in this process: a crashing plugin crashes the host. Scanning
-//! in a helper process is on the roadmap.
+//! Plugins run in this process: a crashing plugin crashes the host. Scan
+//! with [`IsolatedScan`], though, and plugins that crash or hang while
+//! loading are found in helper processes and reported, before the host
+//! ever loads them.
 
 #![allow(unsafe_code)] // Loading and calling plugin libraries.
 
@@ -29,7 +31,7 @@ mod clap;
 mod scan;
 mod vst3;
 
-pub use scan::{scan, scan_paths, standard_paths};
+pub use scan::{IsolatedScan, ScanFailure, ScanReport, plugin_files, scan, scan_helper_main, scan_paths, standard_paths};
 
 use ichos_core::{EditorError, Event, ParentWindow, Transport};
 use std::path::PathBuf;

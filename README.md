@@ -375,7 +375,7 @@ Sidechain input stays `f32`.
 | `ichos-egui-baseview` | egui 0.38 backend for plugin windows (fork of egui-baseview) |
 | `ichos-clap`, `ichos-vst3`, `ichos-lv2` | Plugin format wrappers |
 | `ichos-io` | WAV/FLAC read and write, resampling, impulse-response loading, disk recording, file playback |
-| `ichos-host` | Scan, load and run CLAP and VST3 plugins |
+| `ichos-host` | Scan (crash-safe, in helper processes), load and run CLAP and VST3 plugins |
 | `cargo-ichos` | `new`, `bundle`, `install`, `validate`, `sign` |
 
 Examples: `poly-synth` (16-voice synth with presets and an on-screen keyboard), `sampler`

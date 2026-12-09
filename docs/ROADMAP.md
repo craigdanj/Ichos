@@ -11,7 +11,7 @@ That needs VST3 (Ableton, Reaper, Cubase), AU (Logic), and CLAP (Bitwig, Reaper)
 | 3 | Embedded editors (baseview + egui 0.38), parameter gestures | Done on Linux/X11 and macOS (NSView, CLAP and VST3) |
 | 4 | Multichannel input, recording, WAV/FLAC, resampling, file playback | Done |
 | 5 | VST3, LV2, AU | Done; Steinberg's VST3 validator 47/47, AU via clap-wrapper v0.18.0, `auval` clean on macOS |
-| 6 | `ichos-host`: scan and load CLAP/VST3 | Done (in-process) |
+| 6 | `ichos-host`: scan and load CLAP/VST3 | Done (crash-safe scanning; plugins run in-process) |
 | 7 | `cargo ichos`: new, bundle, install, validate, sign, universal macOS bundles | Done; docs site and API freeze remain |
 
 ## What's left before 1.0
@@ -34,8 +34,9 @@ Features:
 - LV2: check the UI in Ardour, Carla and Reaper on Linux (it reports the host's
   parent window as its widget, since baseview doesn't expose the editor's own), and run
   lv2lint. Done: UI, `state:interface` (MIDI links, plugin state), factory presets.
-- `ichos-host`: MIDI CC/pitch bend to VST3 plugins via IMidiMapping; scanning in a
-  helper process so a crashing plugin can't take the host down.
+- `ichos-host`: MIDI CC/pitch bend to VST3 plugins via IMidiMapping. Done: scanning
+  in helper processes (`IsolatedScan`), so a plugin that crashes or hangs while loading
+  is reported instead of taking the host down.
 - Done: tempo sync (`ichos::tempo`: note lengths, `BeatClock`, `TempoLfo`,
   `StepSequencer`). Done: 64-bit (double) processing (`Plugin::process_f64`, converted for `f32` plugins). Done: presets (`Preset`,
   `PresetLibrary`, the egui `PresetBar`) and publishing them to DAW browsers (CLAP
