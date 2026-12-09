@@ -219,6 +219,19 @@ self.voices.process(context.events, frames, |voices, range| {
 self.voices.take_note_ends(context.output_events, 0);
 ```
 
+### Microtuning
+
+`ichos::tuning` reads Scala scales (`.scl`) and keyboard maps (`.kbm`) into a
+`Tuning`, a pitch for every key, and `Voices::set_tuning` plays it. Held
+notes retune on the spot, glides run between tuned pitches, bend and tuning
+expressions work on top, and keys a map leaves out don't play. Parse the
+files off the audio thread (with a `loader`) and copy the `Tuning` in:
+
+```rust
+let tuning = Tuning::new(&Scale::parse(&scl)?, &KeyboardMap::parse(&kbm)?);
+self.voices.set_tuning(&tuning); // in process(), when it changes
+```
+
 ### Polyphonic modulation (CLAP)
 
 Mark a parameter `.modulatable()` and CLAP hosts such as Bitwig can modulate it

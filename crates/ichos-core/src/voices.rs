@@ -40,6 +40,7 @@
 //! });
 //! ```
 
+use crate::tuning::Tuning;
 use crate::{Event, EventKind, EventOutput, NoteExpression};
 use ichos_params::Param;
 use std::ops::Range;
@@ -185,7 +186,9 @@ pub struct NoteState {
     pub unison_count: u8,
     /// The key is down (or held by a pedal).
     held: bool,
-    /// Current glide pitch in semitones (without bend or tuning).
+    /// The key's pitch in the current [`Tuning`], in semitones.
+    target: f32,
+    /// Current glide pitch in semitones (without bend or tuning expression).
     glide_pitch: f32,
     glide_step: f32,
     glide_left: u32,
@@ -199,6 +202,10 @@ pub struct NoteState {
 }
 
 impl NoteState {
+    fn tuned(self, pitch: f32) -> Self {
+        Self { target: pitch, glide_pitch: pitch, ..self }
+    }
+
     fn new(key: u8, channel: u8, note_id: i32, velocity: f32) -> Self {
         Self {
             key,
@@ -208,6 +215,7 @@ impl NoteState {
             unison_index: 0,
             unison_count: 1,
             held: true,
+            target: key as f32,
             glide_pitch: key as f32,
             glide_step: 0.0,
             glide_left: 0,
@@ -221,7 +229,8 @@ impl NoteState {
     }
 
     /// The pitch to play, in semitones (MIDI note numbers, fractional):
-    /// the key or the glide towards it, plus pitch bend and tuning expression.
+    /// the key's pitch in the [`Tuning`] or the glide towards it, plus pitch
+    /// bend and tuning expression.
     pub fn pitch(&self) -> f32 {
         self.glide_pitch + self.bend + self.expression(NoteExpression::Tuning)
     }
@@ -291,7 +300,7 @@ impl NoteState {
     }
 
     fn glide_from(&mut self, from: f32, samples: u32) {
-        let to = self.key as f32;
+        let to = self.target;
         if samples == 0 || (from - to).abs() < 1e-4 {
             self.glide_pitch = to;
             self.glide_left = 0;
@@ -306,10 +315,20 @@ impl NoteState {
         let n = frames.min(self.glide_left);
         self.glide_left -= n;
         self.glide_pitch = if self.glide_left == 0 {
-            self.key as f32
+            self.target
         } else {
             self.glide_pitch + self.glide_step * n as f32
         };
+    }
+
+    /// Moves the note to a new tuned pitch, still gliding if it was.
+    fn retune(&mut self, target: f32) {
+        if self.glide_left > 0 {
+            self.glide_step += (target - self.target) / self.glide_left as f32;
+        } else {
+            self.glide_pitch = target;
+        }
+        self.target = target;
     }
 
     fn matches(&self, note_id: i32, channel: i16, key: i16) -> bool {
@@ -354,6 +373,7 @@ pub struct Voices<V> {
     stack: Vec<HeldKey>,
     ended: Vec<(u8, u8, i32)>,
     global_mods: ModSet,
+    tuning: Tuning,
 }
 
 impl<V: Voice> Voices<V> {
@@ -382,6 +402,7 @@ impl<V: Voice> Voices<V> {
             stack: Vec::with_capacity(128),
             ended: Vec::with_capacity(size * 2 + 16),
             global_mods: ModSet::default(),
+            tuning: Tuning::equal(),
         }
     }
 
@@ -397,6 +418,27 @@ impl<V: Voice> Voices<V> {
         for i in polyphony..self.slots.len() {
             self.stop(i);
         }
+    }
+
+    /// Plays every note in `tuning` from now on (see [`crate::tuning`]).
+    /// Notes already playing move to their key's new pitch at once (a glide
+    /// carries on to it); keys the tuning leaves silent don't start notes.
+    /// Real-time safe: call it from `process` when the tuning changes, or
+    /// every block for a tuning that moves (MTS-ESP).
+    pub fn set_tuning(&mut self, tuning: &Tuning) {
+        if *tuning == self.tuning {
+            return;
+        }
+        self.tuning = *tuning;
+        for slot in self.slots.iter_mut().filter(|s| s.playing) {
+            if let Some(p) = tuning.pitch(slot.note.key) {
+                slot.note.retune(p);
+            }
+        }
+    }
+
+    pub fn tuning(&self) -> &Tuning {
+        &self.tuning
     }
 
     pub fn set_sample_rate(&mut self, sample_rate: f32) {
@@ -521,6 +563,9 @@ impl<V: Voice> Voices<V> {
     pub fn handle(&mut self, event: &EventKind) -> bool {
         match *event {
             EventKind::NoteOn { channel, key, velocity, note_id } => {
+                if self.tuning.pitch(key).is_none() {
+                    return true;
+                }
                 let held = HeldKey { key, channel, note_id, velocity };
                 match self.config.mode {
                     VoiceMode::Poly => self.poly_on(held),
@@ -599,6 +644,7 @@ impl<V: Voice> Voices<V> {
             started: self.counter,
             ..NoteState::new(held.key, held.channel, held.note_id, held.velocity)
         }
+        .tuned(self.tuning.pitch(held.key).unwrap_or(held.key as f32))
     }
 
     fn poly_on(&mut self, held: HeldKey) {
@@ -634,7 +680,7 @@ impl<V: Voice> Voices<V> {
             slot.sostenuto = false;
             slot.voice.start(&slot.note);
         }
-        self.last_pitch = Some(held.key as f32);
+        self.last_pitch = Some(self.tuning.pitch(held.key).unwrap_or(held.key as f32));
     }
 
     /// A slot for a new note: one already on this key, a free one, then a stolen one.
@@ -723,7 +769,7 @@ impl<V: Voice> Voices<V> {
                 slot.voice.start(&slot.note);
             }
         }
-        self.last_pitch = Some(held.key as f32);
+        self.last_pitch = Some(self.tuning.pitch(held.key).unwrap_or(held.key as f32));
     }
 
     fn note_off(&mut self, channel: u8, key: u8, note_id: i32) {
@@ -1061,5 +1107,43 @@ mod tests {
         assert_eq!(keys(&mut v).len(), 2);
         v.set_config(VoiceConfig { polyphony: 99, ..*v.config() });
         assert_eq!(v.config().polyphony, 4, "never past the pool");
+    }
+
+    #[test]
+    fn notes_play_in_the_tuning_and_follow_changes() {
+        use crate::tuning::{KeyboardMap, Scale, Tuning};
+        let pitches = |v: &mut Voices<Probe>| -> Vec<f32> { v.active_mut().map(|(_, n)| n.pitch()).collect() };
+        // 19 equal steps from middle C, and a map leaving C#4 silent
+        let mut map = KeyboardMap::default();
+        map.degrees = (0..12).map(|d| (d != 1).then_some(d)).collect();
+        map.octave_degree = 12;
+        let nineteen = Tuning::new(&Scale::equal(19, 1200.0), &map);
+        let mut v = voices(VoiceConfig::default());
+        v.set_tuning(&nineteen);
+        v.handle(&on(62));
+        let p = pitches(&mut v)[0];
+        assert!((p - (60.0 + 2.0 * 12.0 / 19.0)).abs() < 1e-4, "{p}");
+        // a silent key starts nothing
+        v.handle(&on(61));
+        assert_eq!(keys(&mut v), [62]);
+        // back to equal temperament: the held note moves at once, with bend
+        v.handle(&EventKind::PitchBend { channel: 0, value: 0.5 });
+        v.set_tuning(&Tuning::equal());
+        assert!((pitches(&mut v)[0] - 63.0).abs() < 1e-4);
+        assert_eq!(v.tuning(), &Tuning::equal());
+
+        // a glide runs between tuned pitches, and a retune mid-glide still
+        // lands on the new pitch on time
+        let mut v = voices(VoiceConfig { mode: VoiceMode::Mono, glide: Glide::Always, glide_time: 0.1, ..VoiceConfig::default() });
+        v.set_tuning(&nineteen);
+        v.handle(&on(60));
+        v.handle(&on(64));
+        v.advance(50);
+        let half = pitches(&mut v)[0];
+        let (from, to) = (nineteen.pitch(60).unwrap(), nineteen.pitch(64).unwrap());
+        assert!((half - (from + to) / 2.0).abs() < 1e-3, "{half}");
+        v.set_tuning(&Tuning::equal());
+        v.advance(50);
+        assert!((pitches(&mut v)[0] - 64.0).abs() < 1e-4);
     }
 }

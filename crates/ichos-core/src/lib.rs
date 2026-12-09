@@ -21,6 +21,7 @@ mod plugin;
 pub mod preset;
 mod transport;
 pub mod tempo;
+pub mod tuning;
 pub mod undo;
 pub mod voices;
 #[doc(hidden)]
@@ -43,4 +44,5 @@ pub use plugin::{
 };
 pub use preset::{Preset, PresetError, PresetKey, PresetLibrary, PresetSync};
 pub use transport::Transport;
+pub use tuning::{KeyboardMap, Scale, Tuning, TuningError};
 pub use undo::{UndoHistory, UndoHost};
