@@ -25,7 +25,7 @@ pub mod voices;
 #[doc(hidden)]
 pub mod wrapper;
 
-pub use buffer::{Buffer, MAX_CHANNELS, OwnedBuffer};
+pub use buffer::{Buffer, MAX_CHANNELS, OwnedBuffer, Sample, convert};
 pub use editor::{
     DirectHost, Editor, EditorError, EditorWindow, GuiHost, ParamEdit, ParentWindow, QueuedHost,
     clamp_editor_size,
