@@ -64,6 +64,8 @@ pub struct EguiEditor<S> {
     size: (u32, u32),
     min_size: (u32, u32),
     resizable: bool,
+    /// Window and Dock icon for the stand-alone app (plugins use the host's).
+    icon: Option<Arc<egui::IconData>>,
     inner: Arc<Mutex<Inner<S>>>,
     /// Edits made in this editor, kept while its window closes and reopens.
     history: Arc<UndoHistory>,
@@ -107,6 +109,20 @@ pub fn create_resizable_editor_with_min_size<S: Send + 'static>(
     Box::new(EguiEditor::new(size, true, min_size, state, ui))
 }
 
+/// Like [`create_editor`], with an icon for the stand-alone app's window and
+/// Dock (`rgba` is straight-alpha RGBA, `width`×`height`). Plugin windows
+/// inside a host ignore it.
+pub fn create_editor_with_icon<S: Send + 'static>(
+    size: (u32, u32),
+    icon: egui::IconData,
+    state: S,
+    ui: impl FnMut(&mut egui::Ui, &mut S) + Send + 'static,
+) -> Box<dyn Editor> {
+    let mut editor = EguiEditor::new(size, false, size, state, ui);
+    editor.icon = Some(Arc::new(icon));
+    Box::new(editor)
+}
+
 /// The minimum size of a resizable editor that doesn't set one.
 const DEFAULT_MIN_SIZE: (u32, u32) = (200, 120);
 
@@ -122,6 +138,7 @@ impl<S> EguiEditor<S> {
             size,
             min_size: ichos_core::clamp_editor_size(min_size, (1, 1)),
             resizable,
+            icon: None,
             inner: Arc::new(Mutex::new(Inner {
                 state,
                 ui: Box::new(ui),
@@ -164,13 +181,14 @@ impl<S: Send + 'static> Editor for EguiEditor<S> {
         let size = self.size;
         let inner = self.inner.clone();
         let host = self.recording(host);
-        let options = eframe::NativeOptions {
-            viewport: egui::ViewportBuilder::default()
-                .with_title(title)
-                .with_inner_size([size.0 as f32, size.1 as f32])
-                .with_min_inner_size([self.min_size.0 as f32, self.min_size.1 as f32]),
-            ..Default::default()
-        };
+        let mut viewport = egui::ViewportBuilder::default()
+            .with_title(title)
+            .with_inner_size([size.0 as f32, size.1 as f32])
+            .with_min_inner_size([self.min_size.0 as f32, self.min_size.1 as f32]);
+        if let Some(icon) = &self.icon {
+            viewport = viewport.with_icon(icon.clone());
+        }
+        let options = eframe::NativeOptions { viewport, ..Default::default() };
         eframe::run_ui_native(title, options, move |root, _frame| {
             if let Ok(mut inner) = inner.lock() {
                 egui::CentralPanel::default().show(root, |panel| inner.draw(panel, &host));
