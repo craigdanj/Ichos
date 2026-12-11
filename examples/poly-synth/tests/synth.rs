@@ -150,13 +150,7 @@ fn process_never_allocates() {
     let before = ichos::audio_thread::violations();
     for block in 0..50 {
         let block_events = if block == 0 { &events[..] } else { &[][..] };
-        let mut context = ProcessContext {
-            events: block_events,
-            output_events: &mut output_events,
-            sidechain: &[],
-            transport,
-            sample_rate: 48_000.0,
-        };
+        let mut context = ProcessContext::new(block_events, &mut output_events, 48_000.0).with_transport(transport);
         buffer.with_buffer(512, |b| {
             let audio_thread = ichos::audio_thread::enter();
             synth.process(b, &mut context);

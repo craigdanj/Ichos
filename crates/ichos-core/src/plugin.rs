@@ -79,8 +79,20 @@ pub struct ProcessConfig {
     pub realtime: bool,
 }
 
+impl Default for ProcessConfig {
+    /// 48 kHz, blocks of up to 512 frames, stereo in and out, real time:
+    /// for tests, as `ProcessConfig { sample_rate: 44_100.0, ..Default::default() }`.
+    fn default() -> Self {
+        Self { sample_rate: 48_000.0, max_block_frames: 512, input_channels: 2, output_channels: 2, realtime: true }
+    }
+}
+
 /// Everything except the main audio that [`Plugin::process`] needs for one block.
+///
+/// The wrappers make these. To call `process` yourself (in a test, say), use
+/// [`ProcessContext::new`]; fields may be added, so it can't be written out.
 #[derive(Debug)]
+#[non_exhaustive]
 pub struct ProcessContext<'a> {
     /// Incoming events, sorted by [`Event::time`].
     pub events: &'a [Event],
@@ -91,6 +103,26 @@ pub struct ProcessContext<'a> {
     pub sidechain: &'a [&'a [f32]],
     pub transport: Transport,
     pub sample_rate: f64,
+}
+
+impl<'a> ProcessContext<'a> {
+    /// A block with `events` in and `output_events` out, at `sample_rate`,
+    /// with no sidechain and a stopped transport.
+    pub fn new(events: &'a [Event], output_events: &'a mut EventOutput, sample_rate: f64) -> Self {
+        Self { events, output_events, sidechain: &[], transport: Transport::default(), sample_rate }
+    }
+
+    /// With the host's transport (tempo, position, playing).
+    pub fn with_transport(mut self, transport: Transport) -> Self {
+        self.transport = transport;
+        self
+    }
+
+    /// With sidechain input, one slice per channel.
+    pub fn with_sidechain(mut self, sidechain: &'a [&'a [f32]]) -> Self {
+        self.sidechain = sidechain;
+        self
+    }
 }
 
 /// What [`Plugin::process`] reports back to the host.

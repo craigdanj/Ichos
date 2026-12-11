@@ -103,13 +103,7 @@ fn parameters_set_after_reset_apply_without_gliding() {
     let mut out_events = ichos::EventOutput::with_capacity(4);
     buffer.channel_mut(0)[0] = 1.0;
     buffer.with_buffer(64, |b| {
-        let mut ctx = ProcessContext {
-            events: &[],
-            output_events: &mut out_events,
-            sidechain: &[],
-            transport: Default::default(),
-            sample_rate: 48_000.0,
-        };
+        let mut ctx = ProcessContext::new(&[], &mut out_events, 48_000.0);
         d.process(b, &mut ctx);
     });
     assert_eq!(

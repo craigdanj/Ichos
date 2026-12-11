@@ -2,7 +2,7 @@ use convolver::Convolver;
 use ichos::io::{AudioData, FileFormat, SampleFormat, write_file};
 use ichos::params::validate;
 use ichos::prelude::*;
-use ichos::{EventOutput, LoadStatus, OwnedBuffer, Transport};
+use ichos::{EventOutput, LoadStatus, OwnedBuffer};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -33,13 +33,7 @@ fn run(c: &mut Convolver, input: &[f32]) -> Vec<f32> {
         for ch in 0..2 {
             buffer.channel_mut(ch)[..chunk.len()].copy_from_slice(chunk);
         }
-        let mut context = ProcessContext {
-            events: &[],
-            output_events: &mut events,
-            sidechain: &[],
-            transport: Transport::default(),
-            sample_rate: 48_000.0,
-        };
+        let mut context = ProcessContext::new(&[], &mut events, 48_000.0);
         buffer.with_buffer(chunk.len(), |b| {
             let audio_thread = ichos::audio_thread::enter();
             let status = c.process(b, &mut context);

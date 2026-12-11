@@ -183,16 +183,10 @@ impl<P: Plugin> Engine<P> {
             scratch.with_buffer(frames, |buffer| {
                 if !failed.load(Ordering::Relaxed) {
                     output_events.clear();
-                    let mut context = ProcessContext {
-                        events: block_events,
-                        output_events: &mut *output_events,
-                        sidechain: &side[..side_count],
-                        transport: Transport {
+                    let mut context = ProcessContext::new(block_events, &mut *output_events, *sample_rate).with_transport(Transport {
                             position_samples: Some(*position),
                             ..Transport::default()
-                        },
-                        sample_rate: *sample_rate,
-                    };
+                        }).with_sidechain(&side[..side_count]);
                     match catch_unwind(AssertUnwindSafe(|| {
                         let _audio_thread = ichos_core::audio_thread::enter();
                         plugin.process(buffer, &mut context)

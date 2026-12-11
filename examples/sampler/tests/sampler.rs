@@ -1,7 +1,7 @@
 use ichos::io::{AudioData, FileFormat, SampleFormat, write_file};
 use ichos::params::validate;
 use ichos::prelude::*;
-use ichos::{EventOutput, LoadStatus, OwnedBuffer, Transport};
+use ichos::{EventOutput, LoadStatus, OwnedBuffer};
 use sampler::Sampler;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -46,13 +46,7 @@ fn run(s: &mut Sampler, frames: usize, events: &[Event]) -> (Vec<f32>, usize) {
     while done < frames {
         let n = BLOCK.min(frames - done);
         let first = if done == 0 { events } else { &[] };
-        let mut context = ProcessContext {
-            events: first,
-            output_events: &mut output,
-            sidechain: &[],
-            transport: Transport::default(),
-            sample_rate: SR,
-        };
+        let mut context = ProcessContext::new(first, &mut output, SR);
         buffer.with_buffer(n, |b| {
             let audio_thread = ichos::audio_thread::enter();
             let _ = s.process(b, &mut context);
