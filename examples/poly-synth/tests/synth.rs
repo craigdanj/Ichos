@@ -1,38 +1,11 @@
 //! End-to-end checks for the example synth, including the real-time rule that
 //! `process` never allocates.
 
-#![allow(unsafe_code)] // the counting allocator below
-
 use ichos::params::{load_state, save_state, validate};
 use ichos::prelude::*;
 use ichos::{EventOutput, OwnedBuffer, Transport, render};
 use poly_synth::PolySynth;
-use std::alloc::{GlobalAlloc, Layout, System};
-use std::cell::Cell;
 
-/// Counts allocations made on the current thread while `TRACKING` is on.
-struct CountingAllocator;
-
-thread_local! {
-    static TRACKING: Cell<bool> = const { Cell::new(false) };
-    // per thread, so tests running in parallel don't reset each other's count
-    static ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
-}
-
-unsafe impl GlobalAlloc for CountingAllocator {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        if TRACKING.with(Cell::get) {
-            ALLOCATIONS.with(|a| a.set(a.get() + 1));
-        }
-        unsafe { System.alloc(layout) }
-    }
-    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        unsafe { System.dealloc(ptr, layout) }
-    }
-}
-
-#[global_allocator]
-static GLOBAL: CountingAllocator = CountingAllocator;
 
 fn note_on(time: u32, key: u8) -> Event {
     Event::new(
@@ -143,13 +116,15 @@ fn state_round_trips() {
 }
 
 #[test]
-fn allocation_counter_detects_allocations() {
-    let before = ALLOCATIONS.with(Cell::get);
-    TRACKING.with(|t| t.set(true));
+fn the_guard_detects_allocations() {
+    let before = ichos::audio_thread::violations();
+    let audio_thread = ichos::audio_thread::enter();
     let v = std::hint::black_box(vec![1u8; 64]);
-    TRACKING.with(|t| t.set(false));
+    drop(audio_thread);
     drop(v);
-    assert!(ALLOCATIONS.with(Cell::get) > before);
+    if cfg!(debug_assertions) {
+        assert_eq!(ichos::audio_thread::violations(), before + 1);
+    }
 }
 
 #[test]
@@ -172,7 +147,7 @@ fn process_never_allocates() {
     let transport = Transport::default();
     let mut output_events = EventOutput::with_capacity(64);
 
-    ALLOCATIONS.with(|a| a.set(0));
+    let before = ichos::audio_thread::violations();
     for block in 0..50 {
         let block_events = if block == 0 { &events[..] } else { &[][..] };
         let mut context = ProcessContext {
@@ -183,16 +158,12 @@ fn process_never_allocates() {
             sample_rate: 48_000.0,
         };
         buffer.with_buffer(512, |b| {
-            TRACKING.with(|t| t.set(true));
+            let audio_thread = ichos::audio_thread::enter();
             synth.process(b, &mut context);
-            TRACKING.with(|t| t.set(false));
+            drop(audio_thread);
         });
     }
-    assert_eq!(
-        ALLOCATIONS.with(Cell::get),
-        0,
-        "process() allocated on the audio thread"
-    );
+    assert_eq!(ichos::audio_thread::violations(), before, "process() allocated on the audio thread");
 }
 
 #[test]

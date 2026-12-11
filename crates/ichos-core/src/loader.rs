@@ -91,6 +91,7 @@ struct Shared {
 
 impl Shared {
     fn set(&self, id: u64, status: LoadStatus) {
+        crate::audio_thread::check("locked a loader's status");
         let mut s = self.status.lock().unwrap_or_else(|e| e.into_inner());
         if id >= s.0 {
             *s = (id, status);
@@ -201,6 +202,7 @@ impl<T: Send + 'static> Loader<T> {
 impl<T> Loader<T> {
     /// The newest request's progress.
     pub fn status(&self) -> LoadStatus {
+        crate::audio_thread::check("read a loader's status");
         let (id, status) = self.shared.status.lock().unwrap_or_else(|e| e.into_inner()).clone();
         match status {
             LoadStatus::Ready(label) if self.shared.taken.load(Ordering::Acquire) >= id => LoadStatus::Loaded(label),

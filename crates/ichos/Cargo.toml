@@ -11,7 +11,11 @@ rust-version.workspace = true
 authors.workspace = true
 
 [features]
-default = ["standalone", "egui", "io"]
+default = ["standalone", "egui", "io", "audio-thread-guard"]
+## In debug builds, report allocations, frees and blocking calls made inside
+## `process` (see `ichos::audio_thread`). Installs the global allocator: turn it
+## off if your plugin has its own, or wrap that in `GuardedAllocator`.
+audio-thread-guard = []
 ## Run plugins as desktop apps with audio and MIDI devices.
 standalone = ["dep:ichos-standalone"]
 ## egui editors and parameter widgets.

@@ -342,10 +342,15 @@ impl PresetSync {
         Self::default()
     }
 
+    fn lock(&self) -> std::sync::MutexGuard<'_, (u64, Option<PresetKey>)> {
+        crate::audio_thread::check("locked the preset sync");
+        self.current.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     /// Records that `key` is loaded (`None`: no preset). Returns the new change
     /// count.
     pub fn set_current(&self, key: Option<PresetKey>) -> u64 {
-        let mut current = self.current.lock().unwrap_or_else(|e| e.into_inner());
+        let mut current = self.lock();
         current.0 += 1;
         current.1 = key;
         current.0
@@ -353,13 +358,13 @@ impl PresetSync {
 
     /// The loaded preset.
     pub fn current(&self) -> Option<PresetKey> {
-        self.current.lock().unwrap_or_else(|e| e.into_inner()).1.clone()
+        self.lock().1.clone()
     }
 
     /// The loaded preset, if it changed since change count `seen` (which is
     /// brought up to date).
     pub fn changed_since(&self, seen: &mut u64) -> Option<Option<PresetKey>> {
-        let current = self.current.lock().unwrap_or_else(|e| e.into_inner());
+        let current = self.lock();
         (current.0 != *seen).then(|| {
             *seen = current.0;
             current.1.clone()

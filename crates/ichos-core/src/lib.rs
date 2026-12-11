@@ -11,6 +11,7 @@
 //! atomics or lock-free queues such as [`event_queue`]. To load files (or
 //! build anything slow) for the audio thread, use a [`loader`].
 
+pub mod audio_thread;
 mod buffer;
 mod editor;
 mod event;

@@ -137,6 +137,36 @@ fn main() {
 Real code would smooth the gain with `ichos::dsp::Smoother` to avoid zipper
 noise. The poly-synth example shows how.
 
+## Catching real-time mistakes
+
+`process` must not allocate, free memory or wait on a lock: any of these can
+take longer than the block lasts, and the result is a click on someone's
+busy machine that never showed up in testing. In debug builds Ichos checks
+this for you. Every call to `process` (in each plugin format, the standalone
+app and `ichos::render`) is marked as audio-thread code, and an allocator
+installed by the `ichos` crate reports anything allocated or freed there,
+once per place, with where it happened:
+
+```text
+ichos: allocated 256 bytes on the audio thread, in process():
+    <my_synth::Synth as ichos_core::plugin::Plugin>::process
+        at src/lib.rs:36:42
+```
+
+Ichos's own blocking calls (the undo history, preset sync, the editor's
+parameter queue) report themselves the same way, and
+`ichos::audio_thread::check("…")` does it for yours, before a lock, say.
+A plain `std::sync::Mutex` can't be noticed on its own, so use `try_lock` on
+the audio thread or call `check` first.
+
+Set `ICHOS_AUDIO_THREAD_GUARD=panic` to make `process` panic when it
+returns (a test fails; a plugin in a host goes silent, as after any panic),
+`abort` to stop at once, or `off`. `ichos::audio_thread::allow(|| …)` permits
+something on purpose, and `audio_thread::violations()` counts them, for
+tests. Release builds don't install the allocator. A plugin with its own
+global allocator turns off the `audio-thread-guard` feature, or wraps it in
+`ichos::audio_thread::GuardedAllocator` to keep the checks.
+
 ## Presets
 
 A `Preset` is a named snapshot of the parameters (plus any `PluginState`),

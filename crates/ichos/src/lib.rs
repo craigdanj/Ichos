@@ -20,6 +20,11 @@
 //! | `io` | Audio files, resampling, recording, playback (feature `io`) |
 
 pub use ichos_core::*;
+
+/// Debug builds check `process` for allocations and frees: see [`audio_thread`].
+#[cfg(all(feature = "audio-thread-guard", debug_assertions))]
+#[global_allocator]
+static AUDIO_THREAD_GUARD: audio_thread::GuardedAllocator = audio_thread::GuardedAllocator::system();
 pub use ichos_dsp as dsp;
 pub use ichos_params as params;
 

@@ -95,6 +95,7 @@ impl UndoHistory {
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
+        crate::audio_thread::check("locked the undo history");
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 

@@ -185,6 +185,7 @@ impl QueuedHost {
     }
 
     fn push(&self, edit: ParamEdit) {
+        crate::audio_thread::check("queued a parameter edit (a GUI call)");
         if let Ok(mut q) = self.queue.lock() {
             q.push(edit);
         }
@@ -200,6 +201,7 @@ impl QueuedHost {
     }
 
     pub fn is_empty(&self) -> bool {
+        crate::audio_thread::check("locked the parameter edit queue");
         self.queue.lock().map_or(true, |q| q.is_empty())
     }
 }

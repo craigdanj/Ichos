@@ -485,7 +485,10 @@ impl Segment<'_> {
                 transport,
                 sample_rate,
             };
-            match catch_unwind(AssertUnwindSafe(|| process(plugin, buffer, &mut context))) {
+            match catch_unwind(AssertUnwindSafe(|| {
+                let _audio_thread = crate::audio_thread::enter();
+                process(plugin, buffer, &mut context)
+            })) {
                 Ok(ProcessStatus::Error(_)) => {
                     buffer.clear();
                     ProcessStatus::Normal

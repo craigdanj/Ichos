@@ -1,43 +1,11 @@
-// a counting allocator needs `unsafe impl GlobalAlloc`
-#![allow(unsafe_code)]
-
 use ichos::io::{AudioData, FileFormat, SampleFormat, write_file};
 use ichos::params::validate;
 use ichos::prelude::*;
 use ichos::{EventOutput, LoadStatus, OwnedBuffer, Transport};
 use sampler::Sampler;
-use std::alloc::{GlobalAlloc, Layout, System};
-use std::cell::Cell;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-/// Counts allocations and frees on the current thread while `TRACKING` is on.
-struct Counting;
-
-thread_local! {
-    static TRACKING: Cell<bool> = const { Cell::new(false) };
-    static CALLS: Cell<usize> = const { Cell::new(0) };
-}
-
-fn count() {
-    if TRACKING.with(Cell::get) {
-        CALLS.with(|c| c.set(c.get() + 1));
-    }
-}
-
-unsafe impl GlobalAlloc for Counting {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        count();
-        unsafe { System.alloc(layout) }
-    }
-    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        count();
-        unsafe { System.dealloc(ptr, layout) }
-    }
-}
-
-#[global_allocator]
-static GLOBAL: Counting = Counting;
 
 const BLOCK: usize = 256;
 const SR: f64 = 48_000.0;
@@ -86,9 +54,9 @@ fn run(s: &mut Sampler, frames: usize, events: &[Event]) -> (Vec<f32>, usize) {
             sample_rate: SR,
         };
         buffer.with_buffer(n, |b| {
-            TRACKING.with(|t| t.set(true));
+            let audio_thread = ichos::audio_thread::enter();
             let _ = s.process(b, &mut context);
-            TRACKING.with(|t| t.set(false));
+            drop(audio_thread);
         });
         ends += output.events().iter().filter(|e| matches!(e.kind, EventKind::NoteEnd { .. })).count();
         output.clear();
@@ -172,7 +140,7 @@ fn a_loaded_file_plays_at_its_pitch_on_the_root_key_and_follows_the_keys() {
     assert!((hz - 440.0).abs() < 0.5, "new root: {hz} Hz");
 
     assert_eq!(s.saved_path().save(), path.to_string_lossy().as_bytes());
-    assert_eq!(CALLS.with(Cell::get), 0, "process() allocated or freed memory");
+    assert_no_violations();
 }
 
 #[test]
@@ -206,4 +174,13 @@ fn a_bad_file_reports_an_error_and_keeps_the_bell() {
     wait_for(&s, |st| matches!(st, LoadStatus::Failed { .. }));
     let (out, _) = run(&mut s, 4096, &[note(0, 60, true)]);
     assert!(out.iter().any(|v| v.abs() > 0.05));
+}
+
+/// `process` made no allocation or free: the audio-thread guard (installed
+/// by `ichos` in debug builds) counted none on this test's thread.
+fn assert_no_violations() {
+    if cfg!(debug_assertions) {
+        assert!(ichos::audio_thread::is_installed(), "the guard isn't installed");
+    }
+    assert_eq!(ichos::audio_thread::violations(), 0, "process() allocated or freed memory");
 }

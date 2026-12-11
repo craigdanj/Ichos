@@ -108,7 +108,10 @@ pub fn render_offline<P: Plugin>(plugin: &mut P, job: &OfflineRender<'_>) -> Ren
                 },
                 sample_rate: job.sample_rate,
             };
-            plugin.process(buffer, &mut context);
+            {
+                let _audio_thread = crate::audio_thread::enter();
+                plugin.process(buffer, &mut context);
+            }
             for (dst, src) in rendered.audio.iter_mut().zip(buffer.channels()) {
                 dst.extend_from_slice(src);
             }

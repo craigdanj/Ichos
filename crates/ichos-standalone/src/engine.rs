@@ -187,7 +187,10 @@ impl<P: Plugin> Engine<P> {
                         },
                         sample_rate: *sample_rate,
                     };
-                    match catch_unwind(AssertUnwindSafe(|| plugin.process(buffer, &mut context))) {
+                    match catch_unwind(AssertUnwindSafe(|| {
+                        let _audio_thread = ichos_core::audio_thread::enter();
+                        plugin.process(buffer, &mut context)
+                    })) {
                         Ok(ProcessStatus::Error(_)) => buffer.clear(),
                         Ok(_) => {}
                         Err(_) => {
