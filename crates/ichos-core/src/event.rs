@@ -18,6 +18,7 @@ impl Event {
 /// `0.0..=1.0`, pitch bend is `-1.0..=1.0`. `note_id` is `-1` when the source
 /// doesn't provide one (plain MIDI).
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub enum EventKind {
     NoteOn {
         channel: u8,

@@ -30,6 +30,7 @@ use std::f64::consts::TAU;
 
 /// The spectrum of a [`Noise`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub enum NoiseColor {
     /// Flat: equal energy per Hz.
     #[default]

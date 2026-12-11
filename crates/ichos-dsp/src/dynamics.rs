@@ -240,6 +240,7 @@ impl Limiter {
 
 /// How a [`Compressor`] measures level.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub enum Detector {
     /// Sample peaks: tight control of transients.
     #[default]

@@ -749,6 +749,7 @@ impl HostedPlugin for ClapPlugin {
                 ParentWindow::X11(id) => clap_window_handle { x11: id as _ },
                 ParentWindow::AppKit(view) => clap_window_handle { cocoa: view },
                 ParentWindow::Win32(hwnd) => clap_window_handle { win32: hwnd },
+                _ => return Err(EditorError("this window system isn't supported".into())),
             };
             let window = clap_window {
                 api: api().as_ptr(),

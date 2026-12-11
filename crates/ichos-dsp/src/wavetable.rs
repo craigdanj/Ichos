@@ -51,6 +51,7 @@ use std::sync::Arc;
 
 /// Why a [`Wavetable`] could not be built.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum WavetableError {
     /// Frames must be a power of two from 16 to 32768 samples long.
     InvalidSize(usize),
@@ -375,6 +376,7 @@ fn sync_ratio(ratio: f32, increment: f32) -> f32 {
 
 /// A reshaping of the phase a [`WavetableOscillator`] reads its table at.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[non_exhaustive]
 pub enum Warp {
     #[default]
     None,

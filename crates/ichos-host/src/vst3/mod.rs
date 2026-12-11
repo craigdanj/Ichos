@@ -742,6 +742,7 @@ impl HostedPlugin for Vst3Plugin {
             ParentWindow::X11(id) => (id as usize as *mut c_void, c"X11EmbedWindowID"),
             ParentWindow::AppKit(v) => (v, c"NSView"),
             ParentWindow::Win32(h) => (h, c"HWND"),
+            _ => return Err(EditorError("this window system isn't supported".into())),
         };
         if unsafe { view.isPlatformTypeSupported(kind.as_ptr()) } != kResultTrue {
             return Err(EditorError(

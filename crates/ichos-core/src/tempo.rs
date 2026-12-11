@@ -237,6 +237,7 @@ impl BeatClock {
 
 /// An LFO's wave.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum LfoShape {
     Sine,
     Triangle,

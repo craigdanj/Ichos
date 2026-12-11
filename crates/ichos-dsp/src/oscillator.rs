@@ -2,6 +2,7 @@ use std::f32::consts::TAU;
 
 /// Oscillator shapes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub enum Waveform {
     #[default]
     Sine,

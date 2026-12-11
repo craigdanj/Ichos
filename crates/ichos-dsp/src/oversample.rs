@@ -29,6 +29,7 @@ pub const STOPBAND_DB: f64 = 110.0;
 
 /// Filter style for an oversampler.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub enum Phase {
     /// Linear-phase FIR: exact whole-sample latency, no phase distortion.
     #[default]

@@ -46,6 +46,7 @@ pub fn clamp_editor_size(size: (u32, u32), min: (u32, u32)) -> (u32, u32) {
 
 /// A native window handle supplied by a plugin host.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ParentWindow {
     /// An X11 window ID (Linux).
     X11(u64),

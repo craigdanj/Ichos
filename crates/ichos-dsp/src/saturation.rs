@@ -38,6 +38,7 @@
 /// The shape of the saturation. Each maps `drive × input` to an output that
 /// stays within ±1.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub enum Curve {
     /// tanh: smooth, symmetric, odd harmonics.
     #[default]

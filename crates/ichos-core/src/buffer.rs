@@ -9,9 +9,16 @@ use std::ops::{Add, AddAssign, Mul, MulAssign, Neg, Sub};
 /// The most channels a [`Buffer`] built by [`OwnedBuffer`] can have.
 pub const MAX_CHANNELS: usize = 64;
 
-/// An audio sample type: `f32` or `f64`.
+mod sealed {
+    pub trait Sealed {}
+    impl Sealed for f32 {}
+    impl Sealed for f64 {}
+}
+
+/// An audio sample type: `f32` or `f64`. Sealed: only these two implement it.
 pub trait Sample:
-    Copy
+    sealed::Sealed
+    + Copy
     + Default
     + PartialEq
     + PartialOrd

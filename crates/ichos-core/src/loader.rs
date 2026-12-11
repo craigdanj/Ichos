@@ -53,6 +53,7 @@ struct Job<T> {
 
 /// Where the latest load request is.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum LoadStatus {
     /// Nothing asked for yet.
     Idle,

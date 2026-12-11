@@ -19,6 +19,7 @@ const HEADER: &str = "ichos-state 1";
 
 /// Why a state blob couldn't be loaded. Nothing is changed when this is returned.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum StateError {
     /// The first line isn't a supported header.
     UnknownFormat,

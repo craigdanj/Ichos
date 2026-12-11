@@ -2,6 +2,7 @@ use std::f32::consts::PI;
 
 /// Which output of the state-variable filter to use.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub enum FilterMode {
     #[default]
     LowPass,
@@ -81,6 +82,7 @@ impl Svf {
 
 /// How steep a [`SteepFilter`] is: 12 dB per octave per two poles.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub enum Slope {
     Db12,
     #[default]

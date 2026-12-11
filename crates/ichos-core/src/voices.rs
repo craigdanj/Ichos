@@ -97,6 +97,7 @@ pub trait Voice: Send {
 
 /// How notes share voices.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum VoiceMode {
     /// Each note gets its own voice (or voices, with unison).
     Poly,
@@ -111,6 +112,7 @@ pub enum VoiceMode {
 /// Which voice to take when every voice is busy. Voices whose key is already
 /// released are always taken before held ones.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Stealing {
     /// The note that started first.
     Oldest,
@@ -126,6 +128,7 @@ pub enum Stealing {
 
 /// When the pitch slides from the previous note.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Glide {
     Off,
     /// From the last note played, every time.

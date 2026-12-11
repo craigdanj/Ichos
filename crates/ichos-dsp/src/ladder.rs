@@ -40,6 +40,7 @@
 /// gain in its passband (or at the cutoff, for the band-passes) without
 /// resonance.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub enum LadderMode {
     /// 24 dB/octave low-pass: the classic ladder.
     #[default]

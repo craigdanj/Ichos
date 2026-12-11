@@ -38,6 +38,7 @@ pub const PRESET_EXTENSION: &str = "ichospreset";
 
 /// Why a preset couldn't be read, applied or saved.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum PresetError {
     /// The text isn't an Ichos preset.
     UnknownFormat,

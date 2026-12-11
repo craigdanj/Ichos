@@ -94,6 +94,7 @@ const MARK: &str = "\u{1}ichos-scan\t";
 
 /// Why a plugin file couldn't be scanned.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ScanFailure {
     /// The helper process crashed loading it: the plugin would have taken
     /// the host down. The text describes the exit (a signal or code).
@@ -113,6 +114,8 @@ impl std::fmt::Display for ScanFailure {
         }
     }
 }
+
+impl std::error::Error for ScanFailure {}
 
 /// What an [`IsolatedScan`] found.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

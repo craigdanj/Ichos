@@ -36,6 +36,7 @@ const MAX_BLOCK: usize = 32768;
 
 /// Why a [`Convolver`] couldn't be built.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ConvolverError {
     /// No impulse responses were given.
     NoImpulse,

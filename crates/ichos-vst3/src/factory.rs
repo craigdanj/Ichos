@@ -27,6 +27,7 @@ fn sub_categories<P: Plugin>() -> &'static str {
     match P::INFO.kind {
         PluginKind::Instrument => "Instrument|Synth",
         PluginKind::Effect => "Fx",
+        _ => "Fx",
     }
 }
 

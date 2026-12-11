@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 /// Whether a plugin makes sound from notes or changes incoming audio.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum PluginKind {
     Instrument,
     Effect,
@@ -94,6 +95,7 @@ pub struct ProcessContext<'a> {
 
 /// What [`Plugin::process`] reports back to the host.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ProcessStatus {
     /// Keep calling as normal.
     Normal,

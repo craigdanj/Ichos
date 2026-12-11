@@ -9,6 +9,7 @@ use rustfft::{Fft as Plan, FftPlanner};
 
 /// Why an [`Fft`] could not be created or run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum FftError {
     /// The size is not a power of two in `16..=32768`.
     InvalidSize(usize),

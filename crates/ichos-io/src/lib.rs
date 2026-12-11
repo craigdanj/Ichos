@@ -25,6 +25,7 @@ pub use wav::{SampleFormat, WavReader, WavSpec, WavWriter};
 
 /// Errors from reading or writing audio files.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum IoError {
     Io(std::io::Error),
     /// The file isn't in a format we understand.

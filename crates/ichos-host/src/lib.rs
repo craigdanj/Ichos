@@ -38,6 +38,7 @@ use std::path::PathBuf;
 
 /// Plugin formats the host can load.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum PluginFormat {
     Clap,
     Vst3,

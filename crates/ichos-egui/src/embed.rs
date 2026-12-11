@@ -37,6 +37,7 @@ fn raw_handle(parent: ParentWindow) -> Result<RawWindowHandle, EditorError> {
         ParentWindow::Win32(hwnd) => RawWindowHandle::Win32(Win32WindowHandle::new(
             std::num::NonZeroIsize::new(hwnd as isize).ok_or_else(null)?,
         )),
+        _ => return Err(EditorError("this window system isn't supported".into())),
     })
 }
 

@@ -180,6 +180,7 @@ pub fn file_slot(ui: &mut Ui, dialog: &mut FileDialog, status: &LoadStatus, idle
             LoadStatus::Failed { label, error } => {
                 (format!("Couldn't load {label}: {error}"), Some(ui.visuals().error_fg_color))
             }
+            _ => (idle.to_string(), None),
         };
         let mut text = RichText::new(text);
         if let Some(c) = colour {

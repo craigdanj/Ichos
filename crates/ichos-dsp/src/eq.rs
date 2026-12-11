@@ -40,6 +40,7 @@ use std::f64::consts::PI;
 
 /// The shape of an EQ band.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub enum EqShape {
     /// Boost or cut around the frequency; `q` sets the width.
     #[default]

@@ -70,6 +70,7 @@ impl GrainSource {
 
 /// The envelope each grain is shaped by.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub enum GrainWindow {
     /// Smooth all the way: the classic cloud.
     Hann,
