@@ -39,6 +39,7 @@ pub struct ParamTable {
     bypass_index: Option<usize>,
     midi: Arc<MidiMap>,
     presets: Arc<PresetSync>,
+    load: Arc<crate::ProcessLoad>,
 }
 
 // SAFETY: the pointers refer to data owned by `owner`, which is `Send + Sync`
@@ -95,6 +96,7 @@ impl ParamTable {
             bypass_index,
             midi: Arc::new(MidiMap::new()),
             presets: Arc::new(PresetSync::new()),
+            load: Arc::new(crate::ProcessLoad::new()),
         }
     }
 
@@ -147,6 +149,12 @@ impl ParamTable {
     /// editor's preset bar.
     pub fn preset_sync(&self) -> &Arc<PresetSync> {
         &self.presets
+    }
+
+    /// How much of the audio thread the instance uses, recorded by
+    /// [`super::Shell`] each block and shown by the editor.
+    pub fn process_load(&self) -> &Arc<crate::ProcessLoad> {
+        &self.load
     }
 
     /// The whole parameter set, for state saving.

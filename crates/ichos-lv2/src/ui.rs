@@ -122,7 +122,9 @@ unsafe extern "C" fn instantiate<P: Plugin>(
             if P::INFO.wants_midi {
                 host = host.with_midi_map(shared.table.midi_map().clone());
             }
-            host = host.with_presets(shared.table.preset_sync().clone());
+            host = host
+                .with_presets(shared.table.preset_sync().clone())
+                .with_process_load(shared.table.process_load().clone());
             Link { shared: shared.clone(), host: Arc::new(host), write, controller, touch }
         });
         let mut editor = shared.editor.lock().unwrap_or_else(|e| e.into_inner());

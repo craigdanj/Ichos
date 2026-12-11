@@ -39,6 +39,9 @@ pub struct Rendered {
     pub audio: Vec<Vec<f32>>,
     /// Events the plugin sent, timed from the start of the render.
     pub events: Vec<Event>,
+    /// How long `process` took against the audio it made (meaningful in
+    /// release builds).
+    pub load: crate::LoadStats,
 }
 
 /// Runs a plugin offline. Useful in tests and for bouncing without a device.
@@ -66,7 +69,9 @@ pub fn render_offline<P: Plugin>(plugin: &mut P, job: &OfflineRender<'_>) -> Ren
     let mut rendered = Rendered {
         audio: vec![Vec::with_capacity(job.frames); channels],
         events: Vec::new(),
+        load: crate::LoadStats::default(),
     };
+    let load = crate::ProcessLoad::new();
     let mut scratch = OwnedBuffer::new(channels, job.block_frames);
     let side_channels = (P::INFO.sidechain_channels as usize).min(job.sidechain.len());
     let mut side = OwnedBuffer::new(side_channels, job.block_frames);
@@ -110,7 +115,7 @@ pub fn render_offline<P: Plugin>(plugin: &mut P, job: &OfflineRender<'_>) -> Ren
             };
             {
                 let _audio_thread = crate::audio_thread::enter();
-                plugin.process(buffer, &mut context);
+                load.measure(frames, job.sample_rate, || plugin.process(buffer, &mut context));
             }
             for (dst, src) in rendered.audio.iter_mut().zip(buffer.channels()) {
                 dst.extend_from_slice(src);
@@ -124,6 +129,7 @@ pub fn render_offline<P: Plugin>(plugin: &mut P, job: &OfflineRender<'_>) -> Ren
             }));
         start += frames;
     }
+    rendered.load = load.stats();
     rendered
 }
 
@@ -221,5 +227,8 @@ mod tests {
         assert_eq!(out.audio[0][..4], [1.0, 0.5, 0.0, 1.0]);
         assert_eq!(out.audio[0][9], 1.0);
         assert_eq!(out.events, vec![Event::new(6, note)]);
+        // three blocks (4, 4 and 2 frames) timed against 10 frames of audio
+        assert_eq!(out.load.blocks, 3);
+        assert_eq!(out.load.audio.as_nanos(), 208_332, "10 frames at 48 kHz, in whole ns per block");
     }
 }

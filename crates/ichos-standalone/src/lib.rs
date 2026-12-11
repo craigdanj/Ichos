@@ -183,7 +183,8 @@ pub fn run_with<P: Plugin>(mut plugin: P, options: Options) -> Result<(), Standa
     let engine = engine::Engine::with_table(plugin, table, process_config, midi_receivers, input_audio, taps);
     let autosave = saved.as_ref().map(|s| s.autosave(AUTOSAVE_EVERY));
     let failed = engine.failed_flag();
-    let host = Arc::new(AppHost { midi_map: P::INFO.wants_midi.then(|| engine.midi_map()) });
+    let load = engine.process_load();
+    let host = Arc::new(AppHost { midi_map: P::INFO.wants_midi.then(|| engine.midi_map()), load: load.clone() });
     let stream =
         devices::build_output_stream(&output, &stream_config, supported.sample_format(), engine)?;
     stream
@@ -210,6 +211,14 @@ pub fn run_with<P: Plugin>(mut plugin: P, options: Options) -> Result<(), Standa
 
     drop(stream);
     report_failure(&failed);
+    let stats = load.stats();
+    if stats.blocks > 0 {
+        println!("{stats}");
+    }
+    let violations = ichos_core::audio_thread::total_violations();
+    if violations > 0 {
+        eprintln!("warning: process() allocated, freed or blocked {violations} time(s) on the audio thread (see the reports above)");
+    }
     if let (Some(autosave), Some(saved)) = (autosave, &saved) {
         if let Err(e) = autosave.finish() {
             eprintln!("warning: couldn't save settings to {}: {e}", saved.path().display());
@@ -240,6 +249,7 @@ fn report_failure(failed: &Arc<std::sync::atomic::AtomicBool>) {
 /// and MIDI learn reaches the engine's controller links.
 struct AppHost {
     midi_map: Option<Arc<ichos_core::MidiMap>>,
+    load: Arc<ichos_core::ProcessLoad>,
 }
 
 impl ichos_core::GuiHost for AppHost {
@@ -250,5 +260,8 @@ impl ichos_core::GuiHost for AppHost {
     fn end_edit(&self, _: &dyn ichos_params::Param) {}
     fn midi_map(&self) -> Option<&ichos_core::MidiMap> {
         self.midi_map.as_deref()
+    }
+    fn process_load(&self) -> Option<&ichos_core::ProcessLoad> {
+        Some(&self.load)
     }
 }

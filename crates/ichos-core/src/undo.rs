@@ -296,6 +296,10 @@ impl GuiHost for UndoHost {
         self.inner.presets()
     }
 
+    fn process_load(&self) -> Option<&crate::ProcessLoad> {
+        self.inner.process_load()
+    }
+
     fn preset_changed(&self) {
         self.inner.preset_changed();
     }

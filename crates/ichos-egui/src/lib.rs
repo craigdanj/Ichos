@@ -16,6 +16,7 @@
 //! # }
 //! ```
 
+mod cpu;
 mod embed;
 mod file_dialog;
 mod keyboard;
@@ -28,6 +29,7 @@ mod widgets;
 
 pub use egui;
 pub use ichos_core::GuiHost;
+pub use cpu::{cpu_meter, load_bar, profile_view};
 pub use file_dialog::{FileDialog, drop_zone, file_slot};
 pub use keyboard::Keyboard;
 pub use midi_learn::midi_learn_menu;

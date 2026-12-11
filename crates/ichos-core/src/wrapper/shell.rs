@@ -293,8 +293,18 @@ impl<P: Plugin> Shell<P> {
         }
     }
 
-    /// Processes the block. Real-time safe.
+    /// Processes the block, timing it in the table's
+    /// [`process_load`](ParamTable::process_load). Real-time safe.
     pub fn run(&mut self, transport: Transport) -> ProcessStatus {
+        let start = std::time::Instant::now();
+        let status = self.run_block(transport);
+        if let Some(config) = self.config {
+            self.table.process_load().record(start.elapsed(), self.frames, config.sample_rate);
+        }
+        status
+    }
+
+    fn run_block(&mut self, transport: Transport) -> ProcessStatus {
         let Some(config) = self.config else {
             return ProcessStatus::Error("not prepared");
         };
@@ -668,6 +678,11 @@ mod tests {
         s.push_param(6, stable_hash("level"), 0.25);
         s.run(Transport::default());
         assert_eq!(s.output(0), &[1.0, 1.0, 1.0, 1.5, 1.5, 1.5, 1.25, 1.25]);
+        // the block was timed once, as a whole, for the editor's CPU meter
+        let load = s.table().process_load().stats();
+        assert_eq!(load.blocks, 1);
+        assert_eq!(load.audio.as_nanos(), 166_666, "8 frames at 48 kHz");
+        assert!(load.longest_block > std::time::Duration::ZERO);
     }
 
     #[test]

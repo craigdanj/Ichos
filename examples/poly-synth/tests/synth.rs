@@ -220,3 +220,25 @@ fn lfo_and_mod_envelope_drive_the_filter_through_the_matrix() {
     assert!(env[0] > 3.0 * env[10], "{} vs {}", env[0], env[10]);
     assert!(env[5..].iter().all(|v| (v - plain[29]).abs() < 0.01 * plain[29]), "{env:?}");
 }
+
+#[test]
+fn sixteen_voices_cpu_load() {
+    // 16 notes held for 10 s, in 256-frame blocks: the render's load, and
+    // the synth's own profile of where it goes
+    let mut synth = PolySynth::default();
+    let notes: Vec<Event> = (0..16).map(|i| note_on(0, 40 + 2 * i as u8)).collect();
+    let rendered = ichos::render_offline(
+        &mut synth,
+        &ichos::OfflineRender { block_frames: 256, frames: 480_000, events: &notes, ..Default::default() },
+    );
+    let load = rendered.load;
+    assert_eq!(load.blocks, 1875);
+    assert!(load.average > 0.0 && load.max >= load.average);
+    let parts = synth.profile().stats();
+    assert_eq!(parts.iter().map(|p| p.calls).collect::<Vec<_>>(), [1875, 1875]);
+    assert!(parts[0].share > parts[1].share, "the voices are most of the work");
+    println!("16 voices, 256-frame blocks: {load}");
+    for p in parts {
+        println!("  {}: {:.1} µs per block, {:.0} %", p.name, p.mean.as_secs_f64() * 1e6, p.share * 100.0);
+    }
+}

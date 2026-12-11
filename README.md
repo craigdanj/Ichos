@@ -167,6 +167,33 @@ tests. Release builds don't install the allocator. A plugin with its own
 global allocator turns off the `audio-thread-guard` feature, or wraps it in
 `ichos::audio_thread::GuardedAllocator` to keep the checks.
 
+## CPU meter and profiling
+
+Every block is timed by the wrapper (in each plugin format and the
+standalone app), so every plugin knows how much of the audio thread it
+uses: the time spent processing over the time the block lasts. Put
+`ichos::gui::cpu_meter(ui)` in an editor for a small meter showing the
+recent load and peak, and overruns (blocks that took longer than they
+last) in red. Hover it for the average, the busiest block and any
+real-time violations; click it to start again. The standalone app prints
+the totals when it quits:
+
+```text
+CPU 0.5 % on average, 1.3 % at most (0.07 ms), 0 overruns in 1875 blocks
+```
+
+To see where the time goes inside `process`, time its parts with an
+`ichos::load::Profile` and show them with `ichos::gui::profile_view`:
+
+```rust
+let profile = Arc::new(Profile::new(&["Voices", "Effects"])); // when created
+let _voices = profile.section(0);                             // in process
+```
+
+`render_offline` returns the same figures in `Rendered::load`, so a test
+or benchmark can check a plugin stays within budget. The poly-synth shows
+both in its editor. Timing costs about 46 ns per block.
+
 ## Presets
 
 A `Preset` is a named snapshot of the parameters (plus any `PluginState`),

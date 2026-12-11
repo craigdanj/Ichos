@@ -8,7 +8,8 @@ use ichos::dsp::{
     Adsr, AdsrSettings, FilterMode, Oscillator, Smoother, Svf, Waveform, db_to_gain,
 };
 use ichos::dsp::monitor::{Scope, TapReader, TapWriter, audio_tap};
-use ichos::gui::{Keyboard, PresetBar, create_editor, mod_matrix, param_choice, param_slider, scope, undo_buttons};
+use ichos::gui::{Keyboard, PresetBar, cpu_meter, create_editor, mod_matrix, param_choice, param_slider, profile_view, scope, undo_buttons};
+use ichos::load::Profile;
 use ichos::modulation::{ModMatrix, ModRoute, ModSource, ModSources};
 use ichos::modulators::{EnvelopeSettings, Lfo, LfoRate, LfoSettings, LfoTrigger, ModEnvelope};
 use ichos::tempo::LfoShape;
@@ -226,7 +227,13 @@ pub struct PolySynth {
     /// filter per voice; saved with the project.
     matrix: Arc<ModMatrix>,
     mod_wheel: f32,
+    /// Where `process` spends its time, for the editor's Performance view.
+    profile: Arc<Profile>,
 }
+
+/// [`PolySynth::profile`]'s sections.
+const VOICES_SECTION: usize = 0;
+const OUTPUT_SECTION: usize = 1;
 
 impl Default for PolySynth {
     fn default() -> Self {
@@ -259,11 +266,17 @@ impl Default for PolySynth {
                 Arc::new(m)
             },
             mod_wheel: 0.0,
+            profile: Arc::new(Profile::new(&["Voices", "Mix & output"])),
         }
     }
 }
 
 impl PolySynth {
+    /// Where `process` spends its time.
+    pub fn profile(&self) -> &Arc<Profile> {
+        &self.profile
+    }
+
     /// Reads parameters once per block and pushes them into every voice.
     fn apply_block_params(&mut self) {
         let p = &self.params;
@@ -369,6 +382,7 @@ impl Plugin for PolySynth {
         out.fill(0.0);
         let cutoff = &mut self.cutoff;
         let params = &*self.params;
+        let voices_timer = self.profile.section(VOICES_SECTION);
         // Voices plays the notes and splits the block at each event and
         // every CONTROL_RATE frames; filters and pitches update per chunk.
         self.voices.process(context.events, frames, |voices, range| {
@@ -394,6 +408,8 @@ impl Plugin for PolySynth {
                 }
             }
         });
+        drop(voices_timer);
+        let _output_timer = self.profile.section(OUTPUT_SECTION);
         for sample in out.iter_mut() {
             *sample *= self.gain.next_sample();
         }
@@ -418,14 +434,18 @@ impl Plugin for PolySynth {
             self.tap_reader.take(),
             Scope::new(1, 600),
             self.matrix.clone(),
+            self.profile.clone(),
         );
         Some(create_editor(
             (560, 420),
             state,
-            |ui, (params, keyboard_tx, keyboard, presets, tap, wave, matrix)| {
+            |ui, (params, keyboard_tx, keyboard, presets, tap, wave, matrix, profile)| {
                 ui.horizontal(|ui| {
                     ui.heading(Self::INFO.name);
                     undo_buttons(ui, &**params);
+                    ui.with_layout(ichos::gui::egui::Layout::right_to_left(ichos::gui::egui::Align::Center), |ui| {
+                        cpu_meter(ui);
+                    });
                 });
                 presets.show(ui, &**params, None);
                 ui.add_space(8.0);
@@ -465,6 +485,7 @@ impl Plugin for PolySynth {
                     let sources: Vec<(ModSource, &str)> = ModSource::BUILT_IN.into_iter().chain([(LFO, "LFO"), (MOD_ENV, "Mod env")]).collect();
                     mod_matrix(ui, matrix, &sources, &[&params.cutoff, &params.resonance]);
                 });
+                ui.collapsing("Performance", |ui| profile_view(ui, profile));
                 if let Some(tap) = tap {
                     tap.drain(|frame| wave.push(frame));
                 }

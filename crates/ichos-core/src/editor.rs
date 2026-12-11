@@ -1,4 +1,4 @@
-use crate::{MidiMap, PresetSync};
+use crate::{MidiMap, PresetSync, ProcessLoad};
 use ichos_params::Param;
 use std::sync::{Arc, Mutex};
 
@@ -118,6 +118,12 @@ pub trait GuiHost: Send + Sync {
         None
     }
 
+    /// How much of the audio thread the plugin uses, timed by the wrapper
+    /// each block, for a CPU meter.
+    fn process_load(&self) -> Option<&ProcessLoad> {
+        None
+    }
+
     /// The editor changed [`presets`](Self::presets) (loaded, saved or
     /// deleted a preset), so the wrapper can tell the DAW.
     fn preset_changed(&self) {}
@@ -152,6 +158,7 @@ pub struct QueuedHost {
     notify: Box<dyn Fn() + Send + Sync>,
     midi_map: Option<Arc<MidiMap>>,
     presets: Option<Arc<PresetSync>>,
+    load: Option<Arc<ProcessLoad>>,
 }
 
 impl std::fmt::Debug for QueuedHost {
@@ -169,6 +176,7 @@ impl QueuedHost {
             notify: Box::new(notify),
             midi_map: None,
             presets: None,
+            load: None,
         }
     }
 
@@ -181,6 +189,12 @@ impl QueuedHost {
     /// Offers `presets` to the editor through [`GuiHost::presets`].
     pub fn with_presets(mut self, presets: Arc<PresetSync>) -> Self {
         self.presets = Some(presets);
+        self
+    }
+
+    /// Offers `load` to the editor through [`GuiHost::process_load`].
+    pub fn with_process_load(mut self, load: Arc<ProcessLoad>) -> Self {
+        self.load = Some(load);
         self
     }
 
@@ -222,6 +236,9 @@ impl GuiHost for QueuedHost {
     }
     fn presets(&self) -> Option<&PresetSync> {
         self.presets.as_deref()
+    }
+    fn process_load(&self) -> Option<&ProcessLoad> {
+        self.load.as_deref()
     }
     fn preset_changed(&self) {
         (self.notify)();

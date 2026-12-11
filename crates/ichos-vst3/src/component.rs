@@ -123,7 +123,9 @@ impl<P: Plugin> Component<P> {
             if P::INFO.wants_midi {
                 gui_host = gui_host.with_midi_map(table.midi_map().clone());
             }
-            gui_host = gui_host.with_presets(table.preset_sync().clone());
+            gui_host = gui_host
+                .with_presets(table.preset_sync().clone())
+                .with_process_load(table.process_load().clone());
             let gui_host = Arc::new(gui_host);
             Shared {
                 table: table.clone(),

@@ -111,6 +111,11 @@ impl<P: Plugin> Engine<P> {
         &mut self.plugin
     }
 
+    /// The audio callback's load, for the editor's CPU meter.
+    pub fn process_load(&self) -> Arc<ichos_core::ProcessLoad> {
+        self.table.process_load().clone()
+    }
+
     /// The MIDI controller links applied to incoming control changes.
     pub fn midi_map(&self) -> Arc<MidiMap> {
         self.table.midi_map().clone()
@@ -128,6 +133,7 @@ impl<P: Plugin> Engine<P> {
         device_channels: usize,
     ) {
         let _denormals = ichos_core::wrapper::DenormalGuard::new();
+        let started = std::time::Instant::now();
         let total_frames = out.len() / device_channels.max(1);
         self.collect_events();
         self.trim_input_backlog(total_frames);
@@ -220,6 +226,9 @@ impl<P: Plugin> Engine<P> {
         out[total_frames * device_channels..]
             .iter_mut()
             .for_each(|s| *s = T::from_sample(0.0));
+        // the whole device callback against the time it lasts
+        let sample_rate = self.sample_rate;
+        self.table.process_load().record(started.elapsed(), total_frames, sample_rate);
     }
 
     fn collect_events(&mut self) {
@@ -514,6 +523,11 @@ mod tests {
         );
         let mut out = vec![1.0f32; (MAX_BLOCK_FRAMES * 2 + 10) * 3]; // 3-channel device
         engine.render(&mut out, 3);
+        // the whole device callback is one block for the CPU meter
+        let load = engine.process_load().stats();
+        assert_eq!(load.blocks, 1);
+        let lasts = (MAX_BLOCK_FRAMES * 2 + 10) as f64 / 48_000.0;
+        assert!((load.audio.as_secs_f64() - lasts).abs() < 1e-8);
         for frame in out.chunks(3) {
             assert_eq!(frame, &[0.5, 0.0, 0.0]);
         }
