@@ -9,9 +9,9 @@ use ichos::dsp::{
 };
 use ichos::dsp::monitor::{Scope, TapReader, TapWriter, audio_tap};
 use ichos::gui::{Keyboard, PresetBar, cpu_meter, create_editor, mod_matrix, param_choice, param_slider, profile_view, scope, undo_buttons};
-use ichos::load::Profile;
+use ichos::cpu::Profile;
 use ichos::modulation::{ModMatrix, ModRoute, ModSource, ModSources};
-use ichos::modulators::{EnvelopeSettings, Lfo, LfoRate, LfoSettings, LfoTrigger, ModEnvelope};
+use ichos::modulation::{EnvelopeSettings, Lfo, LfoRate, LfoSettings, LfoTrigger, ModEnvelope};
 use ichos::tempo::LfoShape;
 use ichos::{PluginState, Preset, PresetLibrary};
 use ichos::prelude::*;

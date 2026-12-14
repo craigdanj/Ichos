@@ -69,7 +69,7 @@ pub enum EventKind {
     /// normalized value without changing the parameter. With `note_id`,
     /// `channel` and `key` all `-1` it applies to every voice (monophonic
     /// modulation); otherwise to the matching notes only (polyphonic).
-    /// Only parameters marked [`modulatable`](ichos_params::Param::modulatable)
+    /// Only parameters marked [`is_poly_modulatable`](ichos_params::Param::is_poly_modulatable)
     /// get it. [`crate::voices::Voices`] keeps track of it per note.
     ParamMod {
         /// The parameter's hash.
@@ -143,7 +143,7 @@ impl NoteExpression {
     }
 
     /// Whether this expression applies to a note.
-    pub fn matches(note_id: i32, channel: i16, key: i16, note: (i32, u8, u8)) -> bool {
+    pub(crate) fn matches(note_id: i32, channel: i16, key: i16, note: (i32, u8, u8)) -> bool {
         (note_id < 0 || note_id == note.0)
             && (channel < 0 || channel == note.1 as i16)
             && (key < 0 || key == note.2 as i16)

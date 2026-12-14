@@ -15,11 +15,11 @@ pub mod audio_thread;
 mod buffer;
 mod editor;
 mod event;
-pub mod load;
+pub mod cpu;
 pub mod loader;
 pub mod midi_map;
 pub mod modulation;
-pub mod modulators;
+mod modulators;
 pub mod mts;
 mod offline;
 mod plugin;
@@ -40,7 +40,7 @@ pub use editor::{
 pub use event::{
     Event, EventKind, EventOutput, EventReceiver, EventSender, NoteExpression, event_queue,
 };
-pub use load::{LoadStats, ProcessLoad, Profile};
+pub use cpu::{LoadStats, ProcessLoad, Profile};
 pub use loader::{LoadReceiver, LoadStatus, Loader, loader};
 pub use midi_map::{CcMapping, MidiMap};
 pub use modulation::{ModMatrix, ModRoute, ModSource, ModSources};

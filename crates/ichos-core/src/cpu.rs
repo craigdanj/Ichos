@@ -15,7 +15,7 @@
 //! time goes:
 //!
 //! ```
-//! use ichos_core::load::Profile;
+//! use ichos_core::cpu::Profile;
 //! use std::sync::Arc;
 //!
 //! let profile = Arc::new(Profile::new(&["voices", "effects"]));

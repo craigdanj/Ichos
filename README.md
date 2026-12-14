@@ -183,7 +183,7 @@ CPU 0.5 % on average, 1.3 % at most (0.07 ms), 0 overruns in 1875 blocks
 ```
 
 To see where the time goes inside `process`, time its parts with an
-`ichos::load::Profile` and show them with `ichos::gui::profile_view`:
+`ichos::cpu::Profile` and show them with `ichos::gui::profile_view`:
 
 ```rust
 let profile = Arc::new(Profile::new(&["Voices", "Effects"])); // when created

@@ -2,7 +2,7 @@
 //! [`ProcessLoad`](ichos_core::ProcessLoad).
 
 use egui::{Color32, Rect, Response, Sense, Stroke, Ui, Vec2, pos2};
-use ichos_core::load::{LoadStats, Profile};
+use ichos_core::cpu::{LoadStats, Profile};
 use std::time::Duration;
 
 /// How often an open meter redraws.

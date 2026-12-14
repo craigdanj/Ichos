@@ -64,6 +64,19 @@ pub fn library_path() -> PathBuf {
     }
 }
 
+/// Why [`MtsClient::connect_to`] couldn't load a `libMTS`: it's missing, or
+/// isn't a library with MTS-ESP's functions.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MtsError(pub String);
+
+impl std::fmt::Display for MtsError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "couldn't load libMTS: {}", self.0)
+    }
+}
+
+impl std::error::Error for MtsError {}
+
 /// A connection to MTS-ESP (see the [module docs](self)). Registers as a
 /// client when made and deregisters when dropped.
 pub struct MtsClient {
@@ -87,7 +100,11 @@ impl MtsClient {
     }
 
     /// Connects through the `libMTS` at `path`.
-    pub fn connect_to(path: &Path) -> Result<Self, libloading::Error> {
+    pub fn connect_to(path: &Path) -> Result<Self, MtsError> {
+        Self::open(path).map_err(|e| MtsError(e.to_string()))
+    }
+
+    fn open(path: &Path) -> Result<Self, libloading::Error> {
         // SAFETY: libMTS is a plain C library whose initialisers only set up
         // its shared-memory link; the symbols are read with their C types.
         unsafe {

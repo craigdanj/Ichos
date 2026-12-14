@@ -37,7 +37,45 @@
 //! assert_eq!(targets.get(cutoff.hash()), 0.0);
 //! assert_eq!(targets.modulate(&cutoff, 1000.0), 1000.0);
 //! ```
+//!
+//! ## LFOs and envelopes
+//!
+//! [`Lfo`] and [`ModEnvelope`] are sources to feed it.
+//!
+//! Both run per sample ([`next_sample`](Lfo::next_sample)) or per control
+//! chunk ([`next_block`](Lfo::next_block): the value for a chunk, then
+//! moved on by its length), keep exact time either way, and never
+//! allocate. Give each voice its own for per-note modulation, or keep one
+//! for the whole instrument.
+//!
+//! ```
+//! use ichos_core::modulation::{EnvelopeSettings, Lfo, LfoRate, LfoSettings, LfoTrigger, ModEnvelope};
+//! use ichos_core::modulation::{ModSource, ModSources};
+//! use ichos_core::tempo::LfoShape;
+//!
+//! // per voice: vibrato that waits 0.3 s and fades in over 0.5 s, and a
+//! // filter envelope
+//! let mut vibrato = Lfo::new(48_000.0);
+//! vibrato.set(LfoSettings {
+//!     rate: LfoRate::Hz(5.5),
+//!     shape: LfoShape::Sine,
+//!     trigger: LfoTrigger::Retrigger,
+//!     delay: 0.3,
+//!     fade: 0.5,
+//!     ..LfoSettings::default()
+//! });
+//! let mut env = ModEnvelope::new(48_000.0);
+//! env.set(EnvelopeSettings { attack: 0.01, decay: 0.4, sustain: 0.2, ..EnvelopeSettings::default() });
+//! // at the note's start
+//! vibrato.trigger();
+//! env.note_on();
+//! // per 32-frame chunk
+//! let mut sources = ModSources::default();
+//! sources.set(ModSource::custom(0), vibrato.next_block(32));
+//! sources.set(ModSource::custom(1), env.next_block(32));
+//! ```
 
+pub use crate::modulators::{EnvelopeSettings, Lfo, LfoRate, LfoSettings, LfoTrigger, ModEnvelope};
 use ichos_params::ParamHash;
 use crate::voices::NoteState;
 use crate::{NoteExpression, PluginState};

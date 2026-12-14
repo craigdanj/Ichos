@@ -1,38 +1,4 @@
-//! Sources for the [modulation matrix](crate::modulation): an [`Lfo`] and a
-//! [`ModEnvelope`].
-//!
-//! Both run per sample ([`next_sample`](Lfo::next_sample)) or per control
-//! chunk ([`next_block`](Lfo::next_block): the value for a chunk, then
-//! moved on by its length), keep exact time either way, and never
-//! allocate. Give each voice its own for per-note modulation, or keep one
-//! for the whole instrument.
-//!
-//! ```
-//! use ichos_core::modulators::{EnvelopeSettings, Lfo, LfoRate, LfoSettings, LfoTrigger, ModEnvelope};
-//! use ichos_core::modulation::{ModSource, ModSources};
-//! use ichos_core::tempo::LfoShape;
-//!
-//! // per voice: vibrato that waits 0.3 s and fades in over 0.5 s, and a
-//! // filter envelope
-//! let mut vibrato = Lfo::new(48_000.0);
-//! vibrato.set(LfoSettings {
-//!     rate: LfoRate::Hz(5.5),
-//!     shape: LfoShape::Sine,
-//!     trigger: LfoTrigger::Retrigger,
-//!     delay: 0.3,
-//!     fade: 0.5,
-//!     ..LfoSettings::default()
-//! });
-//! let mut env = ModEnvelope::new(48_000.0);
-//! env.set(EnvelopeSettings { attack: 0.01, decay: 0.4, sustain: 0.2, ..EnvelopeSettings::default() });
-//! // at the note's start
-//! vibrato.trigger();
-//! env.note_on();
-//! // per 32-frame chunk
-//! let mut sources = ModSources::default();
-//! sources.set(ModSource::custom(0), vibrato.next_block(32));
-//! sources.set(ModSource::custom(1), env.next_block(32));
-//! ```
+//! The LFO and envelope sources, re-exported from [`crate::modulation`].
 
 use crate::tempo::{BeatClock, LfoShape, NoteValue, lfo_value};
 
@@ -97,7 +63,7 @@ impl Default for LfoSettings {
 }
 
 /// A low-frequency oscillator for modulation, in `-1..=1`. See the
-/// [module docs](self).
+/// [module docs](crate::modulation).
 #[derive(Debug, Clone)]
 pub struct Lfo {
     settings: LfoSettings,
@@ -360,7 +326,7 @@ impl Segment {
 /// A delay-attack-hold-decay-sustain-release envelope for modulation, in
 /// `0..=1`. Each segment takes exactly its time (to the sample, at any
 /// curve), and a note-on or note-off part way through carries on from the
-/// level it's at, so it never jumps. See the [module docs](self).
+/// level it's at, so it never jumps. See the [module docs](crate::modulation).
 #[derive(Debug, Clone)]
 pub struct ModEnvelope {
     settings: EnvelopeSettings,
