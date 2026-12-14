@@ -81,74 +81,69 @@ impl<S> std::fmt::Debug for EguiEditor<S> {
     }
 }
 
-/// Creates an editor. `state` is whatever the UI needs, usually the plugin's
-/// `Arc<Params>` plus any queues to the audio thread. `ui` is called every frame.
+/// Creates a fixed-size editor: shorthand for
+/// `Box::new(EguiEditor::new(size, state, ui))`. `state` is whatever the UI
+/// needs, usually the plugin's `Arc<Params>` plus any queues to the audio
+/// thread. `ui` is called every frame.
 pub fn create_editor<S: Send + 'static>(
     size: (u32, u32),
     state: S,
     ui: impl FnMut(&mut egui::Ui, &mut S) + Send + 'static,
 ) -> Box<dyn Editor> {
-    Box::new(EguiEditor::new(size, false, size, state, ui))
+    Box::new(EguiEditor::new(size, state, ui))
 }
 
-/// Like [`create_editor`], but the user (or host) may resize the window.
-pub fn create_resizable_editor<S: Send + 'static>(
-    size: (u32, u32),
-    state: S,
-    ui: impl FnMut(&mut egui::Ui, &mut S) + Send + 'static,
-) -> Box<dyn Editor> {
-    Box::new(EguiEditor::new(size, true, DEFAULT_MIN_SIZE, state, ui))
-}
+/// A small minimum size for [`EguiEditor::with_resizing`], for a UI that
+/// works at any size.
+pub const DEFAULT_MIN_SIZE: (u32, u32) = (200, 120);
 
-/// Like [`create_resizable_editor`], with a smallest size the host may
-/// shrink it to (for a UI that stops fitting below some scale).
-pub fn create_resizable_editor_with_min_size<S: Send + 'static>(
-    size: (u32, u32),
-    min_size: (u32, u32),
-    state: S,
-    ui: impl FnMut(&mut egui::Ui, &mut S) + Send + 'static,
-) -> Box<dyn Editor> {
-    Box::new(EguiEditor::new(size, true, min_size, state, ui))
-}
-
-/// Like [`create_editor`], with an icon for the stand-alone app's window and
-/// Dock (`rgba` is straight-alpha RGBA, `width`×`height`). Plugin windows
-/// inside a host ignore it.
-pub fn create_editor_with_icon<S: Send + 'static>(
-    size: (u32, u32),
-    icon: egui::IconData,
-    state: S,
-    ui: impl FnMut(&mut egui::Ui, &mut S) + Send + 'static,
-) -> Box<dyn Editor> {
-    let mut editor = EguiEditor::new(size, false, size, state, ui);
-    editor.icon = Some(Arc::new(icon));
-    Box::new(editor)
-}
-
-/// The minimum size of a resizable editor that doesn't set one.
-const DEFAULT_MIN_SIZE: (u32, u32) = (200, 120);
-
-impl<S> EguiEditor<S> {
-    fn new(
-        size: (u32, u32),
-        resizable: bool,
-        min_size: (u32, u32),
-        state: S,
-        ui: impl FnMut(&mut egui::Ui, &mut S) + Send + 'static,
-    ) -> Self {
+impl<S: Send + 'static> EguiEditor<S> {
+    /// An editor of `size` drawing `state` with `ui` every frame. Fixed size
+    /// unless given [`with_resizing`](Self::with_resizing):
+    ///
+    /// ```no_run
+    /// # use ichos_egui::EguiEditor;
+    /// # use ichos_core::Editor;
+    /// let editor: Box<dyn Editor> = EguiEditor::new((560, 420), (), |ui, _| {
+    ///     ui.label("Hello");
+    /// })
+    /// .with_resizing((400, 300))
+    /// .boxed();
+    /// ```
+    pub fn new(size: (u32, u32), state: S, ui: impl FnMut(&mut egui::Ui, &mut S) + Send + 'static) -> Self {
         Self {
             size,
-            min_size: ichos_core::clamp_editor_size(min_size, (1, 1)),
-            resizable,
+            min_size: size,
+            resizable: false,
             icon: None,
-            inner: Arc::new(Mutex::new(Inner {
-                state,
-                ui: Box::new(ui),
-            })),
+            inner: Arc::new(Mutex::new(Inner { state, ui: Box::new(ui) })),
             history: Arc::new(UndoHistory::new()),
         }
     }
 
+    /// Lets the user (or host) resize the window, down to `min_size` (for a
+    /// UI that stops fitting below some size; [`DEFAULT_MIN_SIZE`] if any
+    /// size will do).
+    pub fn with_resizing(mut self, min_size: (u32, u32)) -> Self {
+        self.resizable = true;
+        self.min_size = ichos_core::clamp_editor_size(min_size, (1, 1));
+        self
+    }
+
+    /// An icon for the stand-alone app's window and Dock. Plugin windows
+    /// inside a host ignore it.
+    pub fn with_icon(mut self, icon: egui::IconData) -> Self {
+        self.icon = Some(Arc::new(icon));
+        self
+    }
+
+    /// As a `Box<dyn Editor>`, what [`Plugin::editor`](ichos_core::Plugin::editor) returns.
+    pub fn boxed(self) -> Box<dyn Editor> {
+        Box::new(self)
+    }
+}
+
+impl<S> EguiEditor<S> {
     /// Wraps the host a window gets so its edits are recorded for undo.
     fn recording(&self, host: Arc<dyn GuiHost>) -> Arc<UndoHost> {
         Arc::new(UndoHost::new(host, self.history.clone()))
