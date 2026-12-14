@@ -91,8 +91,8 @@ pub fn render_offline<P: Plugin>(plugin: &mut P, job: &OfflineRender<'_>) -> Ren
             });
             next_event += 1;
         }
-        for c in 0..side_channels {
-            copy_window(&job.sidechain[c], start, &mut side.channel_mut(c)[..frames]);
+        for (c, source) in job.sidechain.iter().enumerate().take(side_channels) {
+            copy_window(source, start, &mut side.channel_mut(c)[..frames]);
         }
         let side_slices: Vec<&[f32]> = (0..side_channels)
             .map(|c| &side.channel(c)[..frames])
@@ -100,8 +100,8 @@ pub fn render_offline<P: Plugin>(plugin: &mut P, job: &OfflineRender<'_>) -> Ren
         output_events.clear();
         scratch.with_buffer(frames, |buffer| {
             buffer.clear();
-            for c in 0..inputs.min(job.input.len()) {
-                copy_window(&job.input[c], start, buffer.channel_mut(c));
+            for (c, source) in job.input.iter().enumerate().take(inputs) {
+                copy_window(source, start, buffer.channel_mut(c));
             }
             let mut context = ProcessContext {
                 events: &block_events,
