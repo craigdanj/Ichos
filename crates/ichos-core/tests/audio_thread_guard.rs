@@ -31,7 +31,11 @@ impl Plugin for Test {
     fn params(&self) -> Arc<NoParams> {
         Arc::new(NoParams)
     }
-    fn process(&mut self, buffer: &mut Buffer<'_, '_>, _: &mut ProcessContext<'_>) -> ProcessStatus {
+    fn process(
+        &mut self,
+        buffer: &mut Buffer<'_, '_>,
+        _: &mut ProcessContext<'_>,
+    ) -> ProcessStatus {
         if self.leaky {
             let v = std::hint::black_box(vec![0.5f32; buffer.frames()]);
             buffer.channel_mut(0)[0] = v[0];
@@ -61,26 +65,61 @@ fn catches_allocations_in_process() {
     // a clean plugin, and one that allocates only on purpose: nothing
     audio_thread::set_mode(GuardMode::Panic);
     render(&mut Test::default(), 48_000.0, 64, 1000, &[]);
-    render(&mut Test { polite: true, ..Test::default() }, 48_000.0, 64, 1000, &[]);
+    render(
+        &mut Test {
+            polite: true,
+            ..Test::default()
+        },
+        48_000.0,
+        64,
+        1000,
+        &[],
+    );
     assert_eq!(audio_thread::violations(), start);
 
     // warn: each block's allocation and free counted, the render carries on
     audio_thread::set_mode(GuardMode::Warn);
-    let out = render(&mut Test { leaky: true, ..Test::default() }, 48_000.0, 64, 640, &[]);
+    let out = render(
+        &mut Test {
+            leaky: true,
+            ..Test::default()
+        },
+        48_000.0,
+        64,
+        640,
+        &[],
+    );
     assert_eq!(out[0], vec![0.25; 640]);
     assert_eq!(audio_thread::violations(), start + 2 * 10);
 
     // panic: render fails as soon as process returns
     audio_thread::set_mode(GuardMode::Panic);
-    let failed = std::panic::catch_unwind(|| render(&mut Test { leaky: true, ..Test::default() }, 48_000.0, 64, 640, &[]));
+    let failed = std::panic::catch_unwind(|| {
+        render(
+            &mut Test {
+                leaky: true,
+                ..Test::default()
+            },
+            48_000.0,
+            64,
+            640,
+            &[],
+        )
+    });
     let message = failed.unwrap_err();
     let message = message.downcast_ref::<&str>().copied().unwrap_or_default();
     assert!(message.contains("real-time violation"), "{message}");
-    assert!(!audio_thread::is_audio_thread(), "the scope is closed after the panic");
+    assert!(
+        !audio_thread::is_audio_thread(),
+        "the scope is closed after the panic"
+    );
 
     // in a wrapper (the same shell CLAP, VST3, LV2 and AU use): the plugin
     // is silenced, as after any panic in process, and the host carries on
-    let mut s = shell(Test { leaky: true, ..Test::default() });
+    let mut s = shell(Test {
+        leaky: true,
+        ..Test::default()
+    });
     s.begin(32);
     s.run(Transport::default());
     assert!(s.failed());
@@ -94,7 +133,16 @@ fn catches_allocations_in_process() {
     // off: still counted (an editor can show it) but nothing else happens
     audio_thread::set_mode(GuardMode::Off);
     let before = audio_thread::violations();
-    render(&mut Test { leaky: true, ..Test::default() }, 48_000.0, 64, 64, &[]);
+    render(
+        &mut Test {
+            leaky: true,
+            ..Test::default()
+        },
+        48_000.0,
+        64,
+        64,
+        &[],
+    );
     assert_eq!(audio_thread::violations(), before + 2);
     assert!(audio_thread::total_violations() >= before + 2);
 

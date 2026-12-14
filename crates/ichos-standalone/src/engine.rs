@@ -5,8 +5,8 @@ use crate::devices::InputAudio;
 use cpal::{FromSample, SizedSample};
 use ichos_core::wrapper::ParamTable;
 use ichos_core::{
-    Event, EventKind, EventOutput, EventReceiver, MidiMap, OwnedBuffer, Plugin, ProcessConfig, ProcessContext,
-    ProcessStatus, Transport,
+    Event, EventKind, EventOutput, EventReceiver, MidiMap, OwnedBuffer, Plugin, ProcessConfig,
+    ProcessContext, ProcessStatus, Transport,
 };
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
@@ -183,10 +183,13 @@ impl<P: Plugin> Engine<P> {
             scratch.with_buffer(frames, |buffer| {
                 if !failed.load(Ordering::Relaxed) {
                     output_events.clear();
-                    let mut context = ProcessContext::new(block_events, &mut *output_events, *sample_rate).with_transport(Transport {
-                            position_samples: Some(*position),
-                            ..Transport::default()
-                        }).with_sidechain(&side[..side_count]);
+                    let mut context =
+                        ProcessContext::new(block_events, &mut *output_events, *sample_rate)
+                            .with_transport(Transport {
+                                position_samples: Some(*position),
+                                ..Transport::default()
+                            })
+                            .with_sidechain(&side[..side_count]);
                     match catch_unwind(AssertUnwindSafe(|| {
                         let _audio_thread = ichos_core::audio_thread::enter();
                         plugin.process(buffer, &mut context)
@@ -222,7 +225,9 @@ impl<P: Plugin> Engine<P> {
             .for_each(|s| *s = T::from_sample(0.0));
         // the whole device callback against the time it lasts
         let sample_rate = self.sample_rate;
-        self.table.process_load().record(started.elapsed(), total_frames, sample_rate);
+        self.table
+            .process_load()
+            .record(started.elapsed(), total_frames, sample_rate);
     }
 
     fn collect_events(&mut self) {

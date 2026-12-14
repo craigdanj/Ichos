@@ -25,7 +25,10 @@ struct Lookahead {
 
 impl Lookahead {
     fn new(channels: usize, delay: usize) -> Self {
-        Self { lines: vec![vec![0.0; delay + 1]; channels.max(1)], pos: 0 }
+        Self {
+            lines: vec![vec![0.0; delay + 1]; channels.max(1)],
+            pos: 0,
+        }
     }
 
     fn delay(&self) -> usize {
@@ -62,7 +65,13 @@ struct MinHold {
 
 impl MinHold {
     fn new(capacity: usize) -> Self {
-        Self { values: vec![0.0; capacity], times: vec![0; capacity], head: 0, len: 0, now: 0 }
+        Self {
+            values: vec![0.0; capacity],
+            times: vec![0; capacity],
+            head: 0,
+            len: 0,
+            now: 0,
+        }
     }
 
     #[inline]
@@ -101,7 +110,11 @@ struct BoxAverage {
 
 impl BoxAverage {
     fn new(len: usize, fill: f32) -> Self {
-        Self { values: vec![fill; len], pos: 0, sum: f64::from(fill) * len as f64 }
+        Self {
+            values: vec![fill; len],
+            pos: 0,
+            sum: f64::from(fill) * len as f64,
+        }
     }
 
     #[inline]
@@ -124,7 +137,11 @@ impl BoxAverage {
 
 fn coefficient(ms: f32, sample_rate: f64) -> f32 {
     let samples = f64::from(ms.max(0.0)) * 0.001 * sample_rate;
-    if samples < 1.0 { 0.0 } else { (-1.0 / samples).exp() as f32 }
+    if samples < 1.0 {
+        0.0
+    } else {
+        (-1.0 / samples).exp() as f32
+    }
 }
 
 fn db_to_gain(db: f32) -> f32 {
@@ -205,10 +222,18 @@ impl Limiter {
     #[inline]
     pub fn process_frame(&mut self, frame: &mut [f32]) {
         let peak = frame.iter().fold(0.0f32, |m, x| m.max(x.abs()));
-        let needed = if peak > self.ceiling { self.ceiling / peak } else { 1.0 };
+        let needed = if peak > self.ceiling {
+            self.ceiling / peak
+        } else {
+            1.0
+        };
         let held = self.hold.push(needed);
         // down at once (the average provides the attack), up at the release rate
-        self.released = if held < self.released { held } else { held + (self.released - held) * self.release };
+        self.released = if held < self.released {
+            held
+        } else {
+            held + (self.released - held) * self.release
+        };
         self.gain = self.smooth.push(self.released).min(1.0);
         self.delay.exchange(frame);
         for x in frame.iter_mut() {
@@ -396,7 +421,11 @@ impl Compressor {
             }
         };
         let target = self.curve(level_db) - level_db;
-        let coef = if target < self.reduction { self.attack } else { self.release };
+        let coef = if target < self.reduction {
+            self.attack
+        } else {
+            self.release
+        };
         self.reduction = target + (self.reduction - target) * coef;
         let gain = db_to_gain(self.reduction) * self.makeup;
         self.delay.exchange(frame);
@@ -410,14 +439,23 @@ mod tests {
 
     fn burst(len: usize, from: usize, to: usize, amplitude: f32) -> Vec<f32> {
         (0..len)
-            .map(|i| if (from..to).contains(&i) { amplitude * (i as f32 * 0.07).sin() } else { 0.0 })
+            .map(|i| {
+                if (from..to).contains(&i) {
+                    amplitude * (i as f32 * 0.07).sin()
+                } else {
+                    0.0
+                }
+            })
             .collect()
     }
 
     #[test]
     fn min_hold_and_average() {
         let mut hold = MinHold::new(3);
-        let out: Vec<f32> = [5.0, 3.0, 4.0, 6.0, 7.0, 8.0, 1.0].iter().map(|&v| hold.push(v)).collect();
+        let out: Vec<f32> = [5.0, 3.0, 4.0, 6.0, 7.0, 8.0, 1.0]
+            .iter()
+            .map(|&v| hold.push(v))
+            .collect();
         assert_eq!(out, [5.0, 3.0, 3.0, 3.0, 4.0, 6.0, 1.0]);
         let mut avg = BoxAverage::new(4, 1.0);
         assert_eq!(avg.push(0.0), 0.75);
@@ -434,10 +472,16 @@ mod tests {
         left[30_000] = 8.0;
         let mut right: Vec<f32> = left.iter().map(|x| -0.5 * x).collect();
         limiter.process_stereo(&mut left, &mut right);
-        let peak = left.iter().chain(&right).fold(0.0f32, |m, x| m.max(x.abs()));
+        let peak = left
+            .iter()
+            .chain(&right)
+            .fold(0.0f32, |m, x| m.max(x.abs()));
         assert!(peak <= ceiling, "{peak}");
         assert!(peak > ceiling * 0.99, "and pushed right up to it: {peak}");
-        assert_eq!(limiter.safety, 0, "the gain alone kept it there, no hard clip");
+        assert_eq!(
+            limiter.safety, 0,
+            "the gain alone kept it there, no hard clip"
+        );
         // the gain changed smoothly: never more than the look-ahead ramp allows
         let mut limiter = Limiter::new(48_000.0, 1, 2.0);
         let mut spike = vec![0.0f32; 400];
@@ -447,9 +491,18 @@ mod tests {
             limiter.process_frame(std::slice::from_mut(x));
             gains.push(limiter.gain);
         }
-        let worst = gains.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0f32, f32::max);
-        assert!(worst <= 0.9 / 96.0 + 1e-6, "a ramp over 97 samples, not a jump: {worst}");
-        assert!((spike[200 + 96] - 1.0).abs() < 1e-5, "the spike arrives at the ceiling, on time");
+        let worst = gains
+            .windows(2)
+            .map(|w| (w[1] - w[0]).abs())
+            .fold(0.0f32, f32::max);
+        assert!(
+            worst <= 0.9 / 96.0 + 1e-6,
+            "a ramp over 97 samples, not a jump: {worst}"
+        );
+        assert!(
+            (spike[200 + 96] - 1.0).abs() < 1e-5,
+            "the spike arrives at the ceiling, on time"
+        );
     }
 
     #[test]
@@ -475,7 +528,10 @@ mod tests {
         limiter.process_mono(&mut x[4_800..4_800 + 48 + 2_400]);
         let recovered = 1.0 - limiter.gain / db_to_gain(deepest);
         let expected = 1.0 - db_to_gain(deepest);
-        assert!(((1.0 - limiter.gain) / expected - (-1.0f32).exp()).abs() < 0.03, "{recovered}");
+        assert!(
+            ((1.0 - limiter.gain) / expected - (-1.0f32).exp()).abs() < 0.03,
+            "{recovered}"
+        );
     }
 
     #[test]
@@ -489,7 +545,10 @@ mod tests {
         c.set_knee_db(10.0);
         assert_eq!(c.curve(-26.0), -26.0, "below the knee");
         assert_eq!(c.curve(-10.0), -17.5, "above it");
-        assert!((c.curve(-20.0) - (-20.0 - 0.9375)).abs() < 1e-4, "in it: a gentle bend");
+        assert!(
+            (c.curve(-20.0) - (-20.0 - 0.9375)).abs() < 1e-4,
+            "in it: a gentle bend"
+        );
         // continuous at the knee's edges
         for edge in [-25.0, -15.0] {
             assert!((c.curve(edge - 1e-3) - c.curve(edge + 1e-3)).abs() < 1e-2);
@@ -508,14 +567,22 @@ mod tests {
         c.set_attack_ms(5.0);
         // a square wave at -10 dBFS: peak level is constant
         let a = db_to_gain(-10.0);
-        let mut x: Vec<f32> = (0..24_000).map(|i| if i / 50 % 2 == 0 { a } else { -a }).collect();
+        let mut x: Vec<f32> = (0..24_000)
+            .map(|i| if i / 50 % 2 == 0 { a } else { -a })
+            .collect();
         c.process_mono(&mut x[..240]);
         let after_attack = c.gain_reduction_db();
-        assert!((after_attack / -7.5 - (1.0 - (-1.0f32).exp())).abs() < 0.02, "63% in 5 ms: {after_attack}");
+        assert!(
+            (after_attack / -7.5 - (1.0 - (-1.0f32).exp())).abs() < 0.02,
+            "63% in 5 ms: {after_attack}"
+        );
         c.process_mono(&mut x[240..]);
         assert!((c.gain_reduction_db() + 7.5).abs() < 1e-3);
         let out_db = 20.0 * x[23_999].abs().log10();
-        assert!((out_db + 17.5).abs() < 1e-2, "-10 in, -17.5 out at 4:1 over -20: {out_db}");
+        assert!(
+            (out_db + 17.5).abs() < 1e-2,
+            "-10 in, -17.5 out at 4:1 over -20: {out_db}"
+        );
         // make-up adds on top
         c.set_makeup_db(7.5);
         let mut y = [a];
@@ -531,7 +598,11 @@ mod tests {
         c.set_attack_ms(0.0);
         let mut frame = [0.1f32];
         c.process_frame_keyed(&mut frame, &[1.0]);
-        assert!(frame[0] < 0.01, "a loud key pulls the quiet signal down: {}", frame[0]);
+        assert!(
+            frame[0] < 0.01,
+            "a loud key pulls the quiet signal down: {}",
+            frame[0]
+        );
 
         // with look-ahead, a step is already turned down when it comes out
         let mut c = Compressor::new(48_000.0, 1, 1.0);
@@ -542,7 +613,11 @@ mod tests {
         x[100..].fill(1.0);
         c.process_mono(&mut x);
         assert_eq!(c.latency(), 48);
-        assert!(x[148] < 0.5, "the first loud sample out is already reduced: {}", x[148]);
+        assert!(
+            x[148] < 0.5,
+            "the first loud sample out is already reduced: {}",
+            x[148]
+        );
         let mut rms = Compressor::new(48_000.0, 1, 0.0);
         rms.set_detector(Detector::Rms);
         let mut y = vec![0.5f32; 4_800];

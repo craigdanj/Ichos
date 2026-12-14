@@ -178,7 +178,10 @@ pub fn mode() -> GuardMode {
             // read once, outside any check (reading the environment allocates)
             let previous = state();
             set_state(previous | SUSPENDED);
-            let mode = match std::env::var("ICHOS_AUDIO_THREAD_GUARD").as_deref().map(str::trim) {
+            let mode = match std::env::var("ICHOS_AUDIO_THREAD_GUARD")
+                .as_deref()
+                .map(str::trim)
+            {
                 Ok("off" | "0") => GuardMode::Off,
                 Ok("panic") => GuardMode::Panic,
                 Ok("abort") => GuardMode::Abort,
@@ -193,7 +196,12 @@ pub fn mode() -> GuardMode {
 }
 
 fn mode_from(m: u8) -> GuardMode {
-    [GuardMode::Off, GuardMode::Warn, GuardMode::Panic, GuardMode::Abort][usize::from(m).min(3)]
+    [
+        GuardMode::Off,
+        GuardMode::Warn,
+        GuardMode::Panic,
+        GuardMode::Abort,
+    ][usize::from(m).min(3)]
 }
 
 enum Violation {
@@ -229,7 +237,8 @@ fn report(what: &Violation) {
     let frames = user_frames(&trace);
     // once per place: the frames identify it
     let hash = frames.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, f| {
-        f.bytes().fold(h, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
+        f.bytes()
+            .fold(h, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
     }) | 1;
     let mut fresh = false;
     for slot in &REPORTED {
@@ -285,20 +294,45 @@ fn user_frames(trace: &str) -> Vec<String> {
     let machinery = |name: &str, at: Option<&str>| {
         let name = name.trim_start_matches('<');
         at.is_some_and(|at| at.starts_with("/rustc/") || at.contains("/library/"))
-            || ["std::", "core::", "alloc::", "__rust", "rust_", "ichos_core::audio_thread::"].iter().any(|p| name.starts_with(p))
+            || [
+                "std::",
+                "core::",
+                "alloc::",
+                "__rust",
+                "rust_",
+                "ichos_core::audio_thread::",
+            ]
+            .iter()
+            .any(|p| name.starts_with(p))
             || name.contains("GuardedAllocator")
     };
     // ichos's own blocking calls: the report starts at their caller
     let ichos_call = |name: &str| {
         let name = name.trim_start_matches('<');
-        ["ichos_core::preset::", "ichos_core::undo::", "ichos_core::editor::", "ichos_core::loader::"].iter().any(|p| name.starts_with(p))
+        [
+            "ichos_core::preset::",
+            "ichos_core::undo::",
+            "ichos_core::editor::",
+            "ichos_core::loader::",
+        ]
+        .iter()
+        .any(|p| name.starts_with(p))
     };
     // where `process` was called from: the report stops there
     let caller = |name: &str| {
         let name = name.trim_start_matches('<');
-        ["std::panicking", "std::panic::catch_unwind", "std::rt::", "std::thread::", "test::", "ichos_core::wrapper::", "ichos_core::offline::", "ichos_standalone::"]
-            .iter()
-            .any(|p| name.starts_with(p))
+        [
+            "std::panicking",
+            "std::panic::catch_unwind",
+            "std::rt::",
+            "std::thread::",
+            "test::",
+            "ichos_core::wrapper::",
+            "ichos_core::offline::",
+            "ichos_standalone::",
+        ]
+        .iter()
+        .any(|p| name.starts_with(p))
             || name.contains("AssertUnwindSafe")
     };
     frames
@@ -417,6 +451,12 @@ mod tests {
    7: std::panicking::try
 ";
         let frames = user_frames(trace);
-        assert_eq!(frames, vec!["    my_synth::helper\n        at ./src/dsp.rs:9:5\n", "    my_synth::Synth::process\n        at ./src/lib.rs:212:23\n"]);
+        assert_eq!(
+            frames,
+            vec![
+                "    my_synth::helper\n        at ./src/dsp.rs:9:5\n",
+                "    my_synth::Synth::process\n        at ./src/lib.rs:212:23\n"
+            ]
+        );
     }
 }

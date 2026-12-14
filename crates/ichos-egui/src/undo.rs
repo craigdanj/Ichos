@@ -8,7 +8,8 @@ use ichos_params::Params;
 use std::sync::Arc;
 
 const UNDO: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Z);
-const REDO: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Z);
+const REDO: KeyboardShortcut =
+    KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Z);
 const REDO_Y: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Y);
 
 /// The current editor's undo history and host, for custom undo controls.
@@ -49,14 +50,22 @@ pub fn undo_buttons(ui: &mut Ui, params: &dyn Params) {
     ui.horizontal(|ui| {
         let undo = ui
             .add_enabled(history.can_undo(), egui::Button::new("↶").small())
-            .on_hover_text(history.undo_label().map_or("Nothing to undo".into(), |l| format!("Undo {l}")))
+            .on_hover_text(
+                history
+                    .undo_label()
+                    .map_or("Nothing to undo".into(), |l| format!("Undo {l}")),
+            )
             .on_disabled_hover_text("Nothing to undo");
         if undo.clicked() {
             host.undo(params);
         }
         let redo = ui
             .add_enabled(history.can_redo(), egui::Button::new("↷").small())
-            .on_hover_text(history.redo_label().map_or("Nothing to redo".into(), |l| format!("Redo {l}")))
+            .on_hover_text(
+                history
+                    .redo_label()
+                    .map_or("Nothing to redo".into(), |l| format!("Redo {l}")),
+            )
             .on_disabled_hover_text("Nothing to redo");
         if redo.clicked() {
             host.redo(params);
@@ -77,9 +86,21 @@ mod tests {
         }
     }
 
-    fn press(ctx: &egui::Context, host: &Arc<UndoHost>, params: &P, modifiers: Modifiers, key: Key) {
+    fn press(
+        ctx: &egui::Context,
+        host: &Arc<UndoHost>,
+        params: &P,
+        modifiers: Modifiers,
+        key: Key,
+    ) {
         let mut input = egui::RawInput::default();
-        input.events.push(egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers });
+        input.events.push(egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        });
         let mut output = ctx.run_ui(input, |ui| {
             crate::set_host(ui.ctx(), host.clone());
             undo_shortcuts(ui.ctx(), params);
@@ -89,15 +110,29 @@ mod tests {
 
     #[test]
     fn shortcuts_undo_and_redo() {
-        let p = P(FloatParam::new("a", "A", 0.0, FloatRange::Linear { min: 0.0, max: 1.0 }));
-        let host = Arc::new(UndoHost::new(Arc::new(DirectHost), Arc::new(UndoHistory::new())));
+        let p = P(FloatParam::new(
+            "a",
+            "A",
+            0.0,
+            FloatRange::Linear { min: 0.0, max: 1.0 },
+        ));
+        let host = Arc::new(UndoHost::new(
+            Arc::new(DirectHost),
+            Arc::new(UndoHistory::new()),
+        ));
         host.begin_edit(&p.0);
         host.set_param(&p.0, 0.5);
         host.end_edit(&p.0);
         let ctx = egui::Context::default();
         press(&ctx, &host, &p, Modifiers::COMMAND, Key::Z);
         assert_eq!(p.0.value(), 0.0);
-        press(&ctx, &host, &p, Modifiers::COMMAND | Modifiers::SHIFT, Key::Z);
+        press(
+            &ctx,
+            &host,
+            &p,
+            Modifiers::COMMAND | Modifiers::SHIFT,
+            Key::Z,
+        );
         assert_eq!(p.0.value(), 0.5);
         press(&ctx, &host, &p, Modifiers::COMMAND, Key::Z);
         press(&ctx, &host, &p, Modifiers::COMMAND, Key::Y);

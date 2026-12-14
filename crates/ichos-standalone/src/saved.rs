@@ -18,7 +18,11 @@ use std::time::Duration;
 /// * Linux and others: `$XDG_CONFIG_HOME/<vendor>/<name>/state.ichosstate`
 ///   (`~/.config/…` by default)
 pub fn default_state_path(info: &PluginInfo) -> Option<PathBuf> {
-    let env = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
+    let env = |k: &str| {
+        std::env::var_os(k)
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+    };
     let base = if cfg!(target_os = "macos") {
         env("HOME")?.join("Library/Application Support")
     } else if cfg!(target_os = "windows") {
@@ -26,15 +30,31 @@ pub fn default_state_path(info: &PluginInfo) -> Option<PathBuf> {
     } else {
         env("XDG_CONFIG_HOME").or_else(|| env("HOME").map(|h| h.join(".config")))?
     };
-    Some(base.join(file_name(info.vendor)).join(file_name(info.name)).join("state.ichosstate"))
+    Some(
+        base.join(file_name(info.vendor))
+            .join(file_name(info.name))
+            .join("state.ichosstate"),
+    )
 }
 
 /// `name` made safe as a file name on every platform.
 fn file_name(name: &str) -> String {
-    let cleaned: String =
-        name.chars().map(|c| if c.is_control() || "/\\:*?\"<>|".contains(c) { '_' } else { c }).collect();
+    let cleaned: String = name
+        .chars()
+        .map(|c| {
+            if c.is_control() || "/\\:*?\"<>|".contains(c) {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
     let trimmed = cleaned.trim().trim_matches('.');
-    if trimmed.is_empty() { "Untitled".into() } else { trimmed.into() }
+    if trimmed.is_empty() {
+        "Untitled".into()
+    } else {
+        trimmed.into()
+    }
 }
 
 /// A plugin's state, kept in a file between launches of the standalone app.
@@ -48,15 +68,26 @@ pub struct SavedState {
 
 impl std::fmt::Debug for SavedState {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("SavedState").field("path", &self.path).finish_non_exhaustive()
+        f.debug_struct("SavedState")
+            .field("path", &self.path)
+            .finish_non_exhaustive()
     }
 }
 
 impl SavedState {
     /// State for the parameters in `table` and the plugin's own `custom`
     /// state ([`Plugin::state`](ichos_core::Plugin::state)), kept at `path`.
-    pub fn new(path: impl Into<PathBuf>, table: Arc<ParamTable>, custom: Option<Arc<dyn PluginState>>) -> Self {
-        Self { path: path.into(), table, custom, written: Mutex::new(Vec::new()) }
+    pub fn new(
+        path: impl Into<PathBuf>,
+        table: Arc<ParamTable>,
+        custom: Option<Arc<dyn PluginState>>,
+    ) -> Self {
+        Self {
+            path: path.into(),
+            table,
+            custom,
+            written: Mutex::new(Vec::new()),
+        }
     }
 
     pub fn path(&self) -> &Path {
@@ -74,7 +105,10 @@ impl SavedState {
             Err(e) => return Err(e),
         };
         if !load_state(&self.table, self.custom.as_deref(), &bytes) {
-            return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "not a state this plugin can read"));
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "not a state this plugin can read",
+            ));
         }
         *self.written.lock().unwrap_or_else(|e| e.into_inner()) = bytes;
         Ok(true)
@@ -116,7 +150,10 @@ impl SavedState {
                 state.save().map(|_| ())
             })
             .ok();
-        Autosave { stop: Some(stop), thread }
+        Autosave {
+            stop: Some(stop),
+            thread,
+        }
     }
 }
 
@@ -177,7 +214,17 @@ mod tests {
     }
 
     fn app() -> (Arc<P>, Arc<ParamTable>, Arc<FilePath>) {
-        let p = Arc::new(P { level: FloatParam::new("level", "Level", 1.0, FloatRange::Linear { min: 0.0, max: 10.0 }) });
+        let p = Arc::new(P {
+            level: FloatParam::new(
+                "level",
+                "Level",
+                1.0,
+                FloatRange::Linear {
+                    min: 0.0,
+                    max: 10.0,
+                },
+            ),
+        });
         let table = Arc::new(ParamTable::new(p.clone()));
         (p, table, Arc::default())
     }
@@ -190,7 +237,11 @@ mod tests {
 
         // first launch: nothing saved; the user plays with it, then quits
         let (p, table, file) = app();
-        let saved = Arc::new(SavedState::new(&path, table.clone(), Some(file.clone() as Arc<dyn PluginState>)));
+        let saved = Arc::new(SavedState::new(
+            &path,
+            table.clone(),
+            Some(file.clone() as Arc<dyn PluginState>),
+        ));
         assert!(!saved.restore().unwrap());
         let autosave = saved.autosave(Duration::from_secs(3600));
         p.level.set_plain(7.0);
@@ -202,7 +253,11 @@ mod tests {
 
         // second launch
         let (p, table, file) = app();
-        let saved = SavedState::new(&path, table.clone(), Some(file.clone() as Arc<dyn PluginState>));
+        let saved = SavedState::new(
+            &path,
+            table.clone(),
+            Some(file.clone() as Arc<dyn PluginState>),
+        );
         assert!(saved.restore().unwrap());
         assert_eq!(p.level.plain(), 7.0);
         assert_eq!(table.midi_map().mappings_for(p.level.hash()).len(), 1);
@@ -219,8 +274,15 @@ mod tests {
 
     #[test]
     fn paths_follow_platform_conventions() {
-        let info = PluginInfo { name: "Synth/X", vendor: "Acme", ..PluginInfo::instrument() };
+        let info = PluginInfo {
+            name: "Synth/X",
+            vendor: "Acme",
+            ..PluginInfo::instrument()
+        };
         let path = default_state_path(&info).unwrap();
-        assert!(path.ends_with("Acme/Synth_X/state.ichosstate") || path.ends_with(r"Acme\Synth_X\state.ichosstate"));
+        assert!(
+            path.ends_with("Acme/Synth_X/state.ichosstate")
+                || path.ends_with(r"Acme\Synth_X\state.ichosstate")
+        );
     }
 }

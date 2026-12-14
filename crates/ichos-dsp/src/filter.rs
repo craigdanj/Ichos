@@ -172,7 +172,11 @@ pub struct SteepFilter {
 impl SteepFilter {
     /// `Notch` is treated as `BandPass` rejected: the input minus the band.
     pub fn new(mode: FilterMode, slope: Slope) -> Self {
-        let mut f = Self { mode, slope, sections: [Section::default(); 4] };
+        let mut f = Self {
+            mode,
+            slope,
+            sections: [Section::default(); 4],
+        };
         f.set(1000.0, 0.0, 48_000.0);
         f
     }
@@ -207,7 +211,12 @@ impl SteepFilter {
     /// [`set_band`](Self::set_band). One `tan`: fine every sample.
     #[inline]
     pub fn set(&mut self, cutoff_hz: f32, resonance: f32, sample_rate: f64) {
-        self.set_band(cutoff_hz, resonance, std::f32::consts::FRAC_1_SQRT_2, sample_rate);
+        self.set_band(
+            cutoff_hz,
+            resonance,
+            std::f32::consts::FRAC_1_SQRT_2,
+            sample_rate,
+        );
     }
 
     /// Like [`set`](Self::set), with the band-pass/notch Q as well.
@@ -259,7 +268,11 @@ impl SteepFilter {
                 FilterMode::BandPass | FilterMode::Notch => s.k * bp,
             };
         }
-        if self.mode == FilterMode::Notch { (x - v) as f32 } else { v as f32 }
+        if self.mode == FilterMode::Notch {
+            (x - v) as f32
+        } else {
+            v as f32
+        }
     }
 
     pub fn process_block(&mut self, buf: &mut [f32]) {
@@ -297,7 +310,10 @@ pub struct DcBlocker {
 impl DcBlocker {
     /// A 5 Hz blocker.
     pub fn new(sample_rate: f64) -> Self {
-        let mut d = Self { section: Section::default(), cutoff: 5.0 };
+        let mut d = Self {
+            section: Section::default(),
+            cutoff: 5.0,
+        };
         d.set_sample_rate(sample_rate);
         d
     }
@@ -364,7 +380,9 @@ mod tests {
         f.reset();
         let w = std::f64::consts::TAU * hz / 48_000.0;
         let n = 96_000;
-        let out: Vec<f64> = (0..n).map(|i| f64::from(f.process((w * i as f64).sin() as f32))).collect();
+        let out: Vec<f64> = (0..n)
+            .map(|i| f64::from(f.process((w * i as f64).sin() as f32)))
+            .collect();
         let tail = &out[n / 2..];
         let rms = (tail.iter().map(|s| s * s).sum::<f64>() / tail.len() as f64).sqrt();
         20.0 * (rms * std::f64::consts::SQRT_2).log10()
@@ -374,7 +392,11 @@ mod tests {
     fn steep_slopes_are_butterworth_with_the_cutoff_at_3_db() {
         for slope in [Slope::Db12, Slope::Db24, Slope::Db36, Slope::Db48] {
             let order = 2 * slope.sections() as i32;
-            for (mode, fc) in [(FilterMode::LowPass, 1000.0), (FilterMode::HighPass, 1000.0), (FilterMode::LowPass, 40.0)] {
+            for (mode, fc) in [
+                (FilterMode::LowPass, 1000.0),
+                (FilterMode::HighPass, 1000.0),
+                (FilterMode::LowPass, 40.0),
+            ] {
                 let mut f = SteepFilter::new(mode, slope);
                 f.set(fc as f32, 0.0, 48_000.0);
                 for ratio in [0.25, 0.5, 0.8, 1.0, 1.25, 2.0, 4.0] {
@@ -382,13 +404,20 @@ mod tests {
                     // through tan: exact at the cutoff, steeper towards Nyquist
                     let warp = |hz: f64| (std::f64::consts::PI * hz / 48_000.0).tan();
                     let r = warp(fc * ratio) / warp(fc);
-                    let x: f64 = if mode == FilterMode::LowPass { r } else { 1.0 / r };
+                    let x: f64 = if mode == FilterMode::LowPass {
+                        r
+                    } else {
+                        1.0 / r
+                    };
                     let analog = -10.0 * (1.0 + x.powi(2 * order)).log10();
                     if analog < -100.0 {
                         continue;
                     }
                     let got = gain_db(&mut f, fc * ratio);
-                    assert!((got - analog).abs() < 0.02, "{mode:?} {slope:?} {fc} Hz at ×{ratio}: {got:.2} vs {analog:.2}");
+                    assert!(
+                        (got - analog).abs() < 0.02,
+                        "{mode:?} {slope:?} {fc} Hz at ×{ratio}: {got:.2} vs {analog:.2}"
+                    );
                 }
             }
         }
@@ -397,7 +426,13 @@ mod tests {
         naive.set(1000.0, 0.707, 48_000.0);
         let mut chain = [naive.clone(), naive.clone(), naive.clone(), naive];
         let w = std::f32::consts::TAU * 1000.0 / 48_000.0;
-        let out: Vec<f32> = (0..48_000).map(|i| chain.iter_mut().fold((w * i as f32).sin(), |v, s| s.process(v))).collect();
+        let out: Vec<f32> = (0..48_000)
+            .map(|i| {
+                chain
+                    .iter_mut()
+                    .fold((w * i as f32).sin(), |v, s| s.process(v))
+            })
+            .collect();
         let rms = (out[24_000..].iter().map(|s| s * s).sum::<f32>() / 24_000.0).sqrt();
         assert!((20.0 * (rms * std::f32::consts::SQRT_2).log10() + 12.04).abs() < 0.1);
     }
@@ -412,7 +447,10 @@ mod tests {
             for hz in [500.0, 800.0, 1250.0] {
                 assert!(gain_db(&mut f, hz) < peak - 6.0, "{slope:?} at {hz}");
             }
-            assert!(gain_db(&mut f, 100.0).abs() < 0.1, "{slope:?}: passband stays at 0 dB");
+            assert!(
+                gain_db(&mut f, 100.0).abs() < 0.1,
+                "{slope:?}: passband stays at 0 dB"
+            );
         }
     }
 
@@ -425,7 +463,10 @@ mod tests {
             // Q 2: 3 dB down where |x - 1/x| = 1/2
             let upper = 1000.0 * (0.25 + (1.0f64 + 1.0 / 16.0).sqrt());
             let edge = gain_db(&mut f, upper);
-            assert!((edge + 3.01).abs() < 0.1, "{slope:?}: {edge:.2} dB at the band edge");
+            assert!(
+                (edge + 3.01).abs() < 0.1,
+                "{slope:?}: {edge:.2} dB at the band edge"
+            );
             let mut notch = SteepFilter::new(FilterMode::Notch, slope);
             notch.set_band(1000.0, 0.0, 2.0, 48_000.0);
             assert!(gain_db(&mut notch, 1000.0) < -60.0, "{slope:?} notch depth");
@@ -439,7 +480,11 @@ mod tests {
             seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
             (seed >> 8) as f32 / (1u32 << 24) as f32
         };
-        for mode in [FilterMode::LowPass, FilterMode::HighPass, FilterMode::BandPass] {
+        for mode in [
+            FilterMode::LowPass,
+            FilterMode::HighPass,
+            FilterMode::BandPass,
+        ] {
             let mut f = SteepFilter::new(mode, Slope::Db48);
             for i in 0..200_000 {
                 if i % 50_000 == 0 {
@@ -457,7 +502,9 @@ mod tests {
         let mut dc = DcBlocker::new(48_000.0);
         // a 0.5 offset under a quiet 1 kHz tone: after a second the offset is gone
         let out: Vec<f32> = (0..96_000)
-            .map(|i| dc.process(0.5 + 0.1 * (std::f32::consts::TAU * 1000.0 * i as f32 / 48_000.0).sin()))
+            .map(|i| {
+                dc.process(0.5 + 0.1 * (std::f32::consts::TAU * 1000.0 * i as f32 / 48_000.0).sin())
+            })
             .collect();
         let mean = out[48_000..].iter().map(|s| f64::from(*s)).sum::<f64>() / 48_000.0;
         assert!(mean.abs() < 1e-6, "residual DC {mean}");
@@ -465,7 +512,9 @@ mod tests {
         let gain = |dc: &mut DcBlocker, hz: f64| {
             dc.reset();
             let w = std::f64::consts::TAU * hz / 48_000.0;
-            let out: Vec<f64> = (0..480_000).map(|i| f64::from(dc.process((w * i as f64).sin() as f32))).collect();
+            let out: Vec<f64> = (0..480_000)
+                .map(|i| f64::from(dc.process((w * i as f64).sin() as f32)))
+                .collect();
             let rms = (out[240_000..].iter().map(|s| s * s).sum::<f64>() / 240_000.0).sqrt();
             20.0 * (rms * std::f64::consts::SQRT_2).log10()
         };

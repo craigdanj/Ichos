@@ -149,7 +149,10 @@ pub enum ParamsError {
 impl std::fmt::Display for ParamsError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::BadId(id) => write!(f, "parameter ID {id:?} must be non-empty and use only A-Z a-z 0-9 . _ -"),
+            Self::BadId(id) => write!(
+                f,
+                "parameter ID {id:?} must be non-empty and use only A-Z a-z 0-9 . _ -"
+            ),
             Self::Collision(a, b) => write!(f, "parameter IDs {a:?} and {b:?} collide"),
         }
     }
@@ -174,7 +177,10 @@ pub fn validate(params: &dyn Params) -> Result<(), ParamsError> {
             .iter()
             .find(|o| o.id() == id || o.hash() == p.hash())
         {
-            return Err(ParamsError::Collision(other.id().to_string(), id.to_string()));
+            return Err(ParamsError::Collision(
+                other.id().to_string(),
+                id.to_string(),
+            ));
         }
     }
     Ok(())

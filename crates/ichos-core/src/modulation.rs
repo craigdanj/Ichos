@@ -76,10 +76,10 @@
 //! ```
 
 pub use crate::modulators::{EnvelopeSettings, Lfo, LfoRate, LfoSettings, LfoTrigger, ModEnvelope};
-use ichos_params::ParamHash;
 use crate::voices::NoteState;
 use crate::{NoteExpression, PluginState};
 use ichos_params::Param;
+use ichos_params::ParamHash;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 /// Routes a matrix holds.
@@ -154,12 +154,20 @@ pub struct ModRoute {
 
 impl ModRoute {
     pub fn new(source: ModSource, destination: ParamHash, amount: f32) -> Self {
-        Self { source, via: ModSource::NONE, destination, amount }
+        Self {
+            source,
+            via: ModSource::NONE,
+            destination,
+            amount,
+        }
     }
 
     fn pack(&self) -> u64 {
         let amount = (self.amount.clamp(-1.0, 1.0) * 32767.0).round() as i16 as u16;
-        (amount as u64) << 48 | (self.via.0 as u64) << 40 | (self.source.0 as u64) << 32 | self.destination as u64
+        (amount as u64) << 48
+            | (self.via.0 as u64) << 40
+            | (self.source.0 as u64) << 32
+            | self.destination as u64
     }
 
     fn unpack(bits: u64) -> Option<Self> {
@@ -184,7 +192,9 @@ pub struct ModMatrix {
 
 impl std::fmt::Debug for ModMatrix {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ModMatrix").field("routes", &self.list()).finish()
+        f.debug_struct("ModMatrix")
+            .field("routes", &self.list())
+            .finish()
     }
 }
 
@@ -196,7 +206,10 @@ impl Default for ModMatrix {
 
 impl ModMatrix {
     pub fn new() -> Self {
-        Self { slots: std::array::from_fn(|_| AtomicU64::new(0)), changes: AtomicU32::new(0) }
+        Self {
+            slots: std::array::from_fn(|_| AtomicU64::new(0)),
+            changes: AtomicU32::new(0),
+        }
     }
 
     /// The route in `slot` (`0..MAX_ROUTES`), if any.
@@ -207,7 +220,12 @@ impl ModMatrix {
     /// Puts `route` in `slot`, or empties it.
     pub fn set(&self, slot: usize, route: Option<ModRoute>) {
         if let Some(s) = self.slots.get(slot) {
-            s.store(route.filter(|r| r.source != ModSource::NONE).map_or(0, |r| r.pack()), Ordering::Release);
+            s.store(
+                route
+                    .filter(|r| r.source != ModSource::NONE)
+                    .map_or(0, |r| r.pack()),
+                Ordering::Release,
+            );
             self.changes.fetch_add(1, Ordering::Relaxed);
         }
     }
@@ -227,7 +245,9 @@ impl ModMatrix {
 
     /// Every route, with its slot. Allocates: for the editor.
     pub fn list(&self) -> Vec<(usize, ModRoute)> {
-        (0..MAX_ROUTES).filter_map(|i| self.get(i).map(|r| (i, r))).collect()
+        (0..MAX_ROUTES)
+            .filter_map(|i| self.get(i).map(|r| (i, r)))
+            .collect()
     }
 
     /// Counts every change, so an editor can tell when to redraw.
@@ -251,7 +271,10 @@ impl ModMatrix {
     pub fn to_text(&self) -> String {
         let mut out = format!("{TEXT_HEADER}\n");
         for (slot, r) in self.list() {
-            out += &format!("{slot} {} {} {:08x} {}\n", r.source.0, r.via.0, r.destination, r.amount);
+            out += &format!(
+                "{slot} {} {} {:08x} {}\n",
+                r.source.0, r.via.0, r.destination, r.amount
+            );
         }
         out
     }
@@ -275,7 +298,10 @@ impl ModMatrix {
                     destination: u32::from_str_radix(f.get(3)?, 16).ok()?,
                     amount: f.get(4)?.parse().ok()?,
                 };
-                (slot < MAX_ROUTES && (route.source.0 as usize) < MAX_SOURCES && (route.via.0 as usize) < MAX_SOURCES).then_some((slot, route))
+                (slot < MAX_ROUTES
+                    && (route.source.0 as usize) < MAX_SOURCES
+                    && (route.via.0 as usize) < MAX_SOURCES)
+                    .then_some((slot, route))
             })();
             match parsed {
                 Some(r) => routes.push(r),
@@ -309,7 +335,10 @@ pub struct ModRoutes {
 
 impl Default for ModRoutes {
     fn default() -> Self {
-        Self { routes: [ModRoute::new(ModSource::NONE, 0, 0.0); MAX_ROUTES], len: 0 }
+        Self {
+            routes: [ModRoute::new(ModSource::NONE, 0, 0.0); MAX_ROUTES],
+            len: 0,
+        }
     }
 }
 
@@ -333,7 +362,11 @@ impl ModRoutes {
     pub fn apply(&self, sources: &ModSources) -> ModTargets {
         let mut out = ModTargets::default();
         for r in self.iter() {
-            let via = if r.via == ModSource::NONE { 1.0 } else { sources.get(r.via) };
+            let via = if r.via == ModSource::NONE {
+                1.0
+            } else {
+                sources.get(r.via)
+            };
             out.add(r.destination, r.amount * sources.get(r.source) * via);
         }
         out
@@ -358,7 +391,10 @@ impl ModSources {
         s.set(ModSource::VELOCITY, note.velocity);
         s.set(ModSource::KEY, note.key as f32 / 127.0);
         s.set(ModSource::PRESSURE, note.pressure());
-        s.set(ModSource::BRIGHTNESS, note.expression(NoteExpression::Brightness));
+        s.set(
+            ModSource::BRIGHTNESS,
+            note.expression(NoteExpression::Brightness),
+        );
         s.set(ModSource::UNISON, note.unison_spread());
         s.set(ModSource::RANDOM, note.random());
         s
@@ -371,7 +407,11 @@ impl ModSources {
 
     #[inline]
     pub fn set(&mut self, source: ModSource, value: f32) {
-        if let Some(v) = self.0.get_mut(source.0 as usize).filter(|_| source != ModSource::NONE) {
+        if let Some(v) = self
+            .0
+            .get_mut(source.0 as usize)
+            .filter(|_| source != ModSource::NONE)
+        {
             *v = value;
         }
     }
@@ -386,7 +426,10 @@ pub struct ModTargets {
 
 impl ModTargets {
     fn add(&mut self, destination: u32, amount: f32) {
-        if let Some(e) = self.entries[..self.len].iter_mut().find(|e| e.0 == destination) {
+        if let Some(e) = self.entries[..self.len]
+            .iter_mut()
+            .find(|e| e.0 == destination)
+        {
             e.1 += amount;
         } else if self.len < MAX_TARGETS {
             self.entries[self.len] = (destination, amount);
@@ -399,7 +442,10 @@ impl ModTargets {
     /// your own, in whatever units you choose.
     #[inline]
     pub fn get(&self, destination: ParamHash) -> f32 {
-        self.entries[..self.len].iter().find(|e| e.0 == destination).map_or(0.0, |e| e.1)
+        self.entries[..self.len]
+            .iter()
+            .find(|e| e.0 == destination)
+            .map_or(0.0, |e| e.1)
     }
 
     /// `value` (in `param`'s plain units, such as a smoothed copy of it)
@@ -411,7 +457,11 @@ impl ModTargets {
     /// As [`modulate`](Self::modulate), plus the host's modulation of
     /// `note` (CLAP polyphonic and monophonic modulation).
     pub fn modulate_note(&self, note: &NoteState, param: &dyn Param, value: f32) -> f32 {
-        offset(param, value, self.get(param.hash()) + note.param_mod(param.hash()))
+        offset(
+            param,
+            value,
+            self.get(param.hash()) + note.param_mod(param.hash()),
+        )
     }
 }
 
@@ -430,16 +480,33 @@ mod tests {
     use ichos_params::{FloatParam, FloatRange};
 
     fn cutoff() -> FloatParam {
-        FloatParam::new("cutoff", "Cutoff", 1000.0, FloatRange::Skewed { min: 20.0, max: 20_000.0, factor: 0.25 })
+        FloatParam::new(
+            "cutoff",
+            "Cutoff",
+            1000.0,
+            FloatRange::Skewed {
+                min: 20.0,
+                max: 20_000.0,
+                factor: 0.25,
+            },
+        )
     }
 
     #[test]
     fn routes_pack_and_slots_fill() {
         let m = ModMatrix::new();
-        let r = ModRoute { source: ModSource::custom(3), via: ModSource::MOD_WHEEL, destination: 0xDEAD_BEEF, amount: -0.6 };
+        let r = ModRoute {
+            source: ModSource::custom(3),
+            via: ModSource::MOD_WHEEL,
+            destination: 0xDEAD_BEEF,
+            amount: -0.6,
+        };
         let slot = m.add(r).unwrap();
         let got = m.get(slot).unwrap();
-        assert_eq!((got.source, got.via, got.destination), (r.source, r.via, r.destination));
+        assert_eq!(
+            (got.source, got.via, got.destination),
+            (r.source, r.via, r.destination)
+        );
         assert!((got.amount - r.amount).abs() < 1e-4);
         assert_eq!(ModSource::custom(3).custom_index(), Some(3));
         assert_eq!(ModSource::VELOCITY.custom_index(), None);
@@ -464,7 +531,10 @@ mod tests {
         let lfo = ModSource::custom(0);
         let m = ModMatrix::new();
         m.add(ModRoute::new(ModSource::VELOCITY, cutoff.hash(), 0.5));
-        m.add(ModRoute { via: ModSource::MOD_WHEEL, ..ModRoute::new(lfo, cutoff.hash(), 0.2) });
+        m.add(ModRoute {
+            via: ModSource::MOD_WHEEL,
+            ..ModRoute::new(lfo, cutoff.hash(), 0.2)
+        });
         m.add(ModRoute::new(ModSource::KEY, 77, 1.0)); // a destination of the plugin's own
         let routes = m.routes();
         assert!(routes.uses(ModSource::MOD_WHEEL) && !routes.uses(ModSource::PRESSURE));
@@ -479,11 +549,15 @@ mod tests {
         assert_eq!(t.get(77), 0.25);
         assert_eq!(t.get(1234), 0.0);
         // +0.35 of the normalized range from 1000 Hz, clamped at the top
-        let moved = cutoff.normalized_of(t.modulate(&cutoff, 1000.0)) - cutoff.normalized_of(1000.0);
+        let moved =
+            cutoff.normalized_of(t.modulate(&cutoff, 1000.0)) - cutoff.normalized_of(1000.0);
         assert!((moved - 0.35).abs() < 1e-4, "{moved}");
         assert_eq!(t.modulate(&cutoff, 19_000.0), 20_000.0);
         // no routes: no change, exactly
-        assert_eq!(ModRoutes::default().apply(&s).modulate(&cutoff, 1234.5), 1234.5);
+        assert_eq!(
+            ModRoutes::default().apply(&s).modulate(&cutoff, 1234.5),
+            1234.5
+        );
     }
 
     #[derive(Default)]
@@ -500,12 +574,51 @@ mod tests {
     #[test]
     fn notes_feed_the_built_in_sources_and_add_host_modulation() {
         let cutoff = cutoff();
-        let mut voices = Voices::new(VoiceConfig { unison: 2, ..VoiceConfig::default() }, 48_000.0, |_| Quiet);
+        let mut voices = Voices::new(
+            VoiceConfig {
+                unison: 2,
+                ..VoiceConfig::default()
+            },
+            48_000.0,
+            |_| Quiet,
+        );
         let events = [
-            Event::new(0, EventKind::NoteOn { channel: 0, key: 127, velocity: 0.8, note_id: 5 }),
-            Event::new(0, EventKind::ParamMod { param: cutoff.hash(), note_id: 5, channel: -1, key: -1, amount: 0.1 }),
-            Event::new(0, EventKind::NoteExpression { note_id: 5, channel: -1, key: -1, expression: NoteExpression::Brightness, value: 0.9 }),
-            Event::new(0, EventKind::ChannelPressure { channel: 0, pressure: 0.3 }),
+            Event::new(
+                0,
+                EventKind::NoteOn {
+                    channel: 0,
+                    key: 127,
+                    velocity: 0.8,
+                    note_id: 5,
+                },
+            ),
+            Event::new(
+                0,
+                EventKind::ParamMod {
+                    param: cutoff.hash(),
+                    note_id: 5,
+                    channel: -1,
+                    key: -1,
+                    amount: 0.1,
+                },
+            ),
+            Event::new(
+                0,
+                EventKind::NoteExpression {
+                    note_id: 5,
+                    channel: -1,
+                    key: -1,
+                    expression: NoteExpression::Brightness,
+                    value: 0.9,
+                },
+            ),
+            Event::new(
+                0,
+                EventKind::ChannelPressure {
+                    channel: 0,
+                    pressure: 0.3,
+                },
+            ),
         ];
         let m = ModMatrix::new();
         m.add(ModRoute::new(ModSource::VELOCITY, cutoff.hash(), 0.5));
@@ -537,7 +650,13 @@ mod tests {
     #[test]
     fn saves_and_loads_as_plugin_state() {
         let m = ModMatrix::new();
-        m.set(3, Some(ModRoute { via: ModSource::MOD_WHEEL, ..ModRoute::new(ModSource::custom(1), 0xABCD, -0.5) }));
+        m.set(
+            3,
+            Some(ModRoute {
+                via: ModSource::MOD_WHEEL,
+                ..ModRoute::new(ModSource::custom(1), 0xABCD, -0.5)
+            }),
+        );
         m.set(7, Some(ModRoute::new(ModSource::VELOCITY, 42, 0.25)));
         let saved = PluginState::save(&m);
         let other = ModMatrix::new();

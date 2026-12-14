@@ -39,25 +39,56 @@ pub fn level_meter(ui: &mut Ui, readings: &[MeterReading], height: f32) -> Respo
         painter.rect_filled(column, 1.0, dim);
         if r.peak_db > METER_MIN_DB {
             let top = meter_y(column, r.peak_db);
-            painter.rect_filled(Rect::from_min_max(pos2(x, top), column.max), 1.0, level_colour(r.peak_db).gamma_multiply(0.55));
+            painter.rect_filled(
+                Rect::from_min_max(pos2(x, top), column.max),
+                1.0,
+                level_colour(r.peak_db).gamma_multiply(0.55),
+            );
         }
         if r.rms_db > METER_MIN_DB {
             let top = meter_y(column, r.rms_db);
-            painter.rect_filled(Rect::from_min_max(pos2(x + 1.5, top), pos2(x + bar - 1.5, column.bottom())), 1.0, level_colour(r.rms_db));
+            painter.rect_filled(
+                Rect::from_min_max(pos2(x + 1.5, top), pos2(x + bar - 1.5, column.bottom())),
+                1.0,
+                level_colour(r.rms_db),
+            );
         }
         if r.hold_db > METER_MIN_DB {
             let y = meter_y(column, r.hold_db);
-            painter.line_segment([pos2(x, y), pos2(x + bar, y)], Stroke::new(1.5, level_colour(r.hold_db)));
+            painter.line_segment(
+                [pos2(x, y), pos2(x + bar, y)],
+                Stroke::new(1.5, level_colour(r.hold_db)),
+            );
         }
         let light = Rect::from_min_size(pos2(x, rect.top()), Vec2::new(bar, bar - 2.0));
-        painter.rect_filled(light, 1.0, if r.clipped { Color32::from_rgb(230, 50, 40) } else { dim });
+        painter.rect_filled(
+            light,
+            1.0,
+            if r.clipped {
+                Color32::from_rgb(230, 50, 40)
+            } else {
+                dim
+            },
+        );
     }
     // 0 dB mark
-    let y = meter_y(Rect::from_min_max(pos2(rect.left(), rect.top() + bar), rect.max), 0.0);
-    painter.line_segment([pos2(rect.left(), y), pos2(rect.right(), y)], Stroke::new(0.5, ui.visuals().weak_text_color()));
+    let y = meter_y(
+        Rect::from_min_max(pos2(rect.left(), rect.top() + bar), rect.max),
+        0.0,
+    );
+    painter.line_segment(
+        [pos2(rect.left(), y), pos2(rect.right(), y)],
+        Stroke::new(0.5, ui.visuals().weak_text_color()),
+    );
     let hover = readings
         .iter()
-        .map(|r| if r.peak_db.is_finite() { format!("{:.1} dB", r.peak_db) } else { "-inf".into() })
+        .map(|r| {
+            if r.peak_db.is_finite() {
+                format!("{:.1} dB", r.peak_db)
+            } else {
+                "-inf".into()
+            }
+        })
         .collect::<Vec<_>>()
         .join(" / ");
     response.on_hover_text(format!("Peak {hover} (click to reset the clip lights)"))
@@ -69,8 +100,14 @@ pub fn scope(ui: &mut Ui, window: &[Vec<f32>], size: Vec2) -> Response {
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 2.0, ui.visuals().extreme_bg_color);
     let mid = rect.center().y;
-    painter.line_segment([pos2(rect.left(), mid), pos2(rect.right(), mid)], Stroke::new(0.5, ui.visuals().weak_text_color()));
-    let colours = [Color32::from_rgb(100, 190, 255), Color32::from_rgb(255, 160, 90)];
+    painter.line_segment(
+        [pos2(rect.left(), mid), pos2(rect.right(), mid)],
+        Stroke::new(0.5, ui.visuals().weak_text_color()),
+    );
+    let colours = [
+        Color32::from_rgb(100, 190, 255),
+        Color32::from_rgb(255, 160, 90),
+    ];
     for (c, samples) in window.iter().enumerate() {
         if samples.len() < 2 {
             continue;
@@ -79,9 +116,17 @@ pub fn scope(ui: &mut Ui, window: &[Vec<f32>], size: Vec2) -> Response {
         let points: Vec<Pos2> = samples
             .iter()
             .enumerate()
-            .map(|(i, &s)| pos2(rect.left() + i as f32 * dx, mid - s.clamp(-1.0, 1.0) * rect.height() * 0.5))
+            .map(|(i, &s)| {
+                pos2(
+                    rect.left() + i as f32 * dx,
+                    mid - s.clamp(-1.0, 1.0) * rect.height() * 0.5,
+                )
+            })
             .collect();
-        painter.add(Shape::line(points, Stroke::new(1.2, colours[c % colours.len()])));
+        painter.add(Shape::line(
+            points,
+            Stroke::new(1.2, colours[c % colours.len()]),
+        ));
     }
     response
 }
@@ -105,13 +150,21 @@ pub fn spectrum(ui: &mut Ui, analyser: &Spectrum, size: Vec2) -> Response {
         painter.line_segment([pos2(rect.left(), y), pos2(rect.right(), y)], grid);
     }
     let bands = analyser.bands((rect.width() / 2.0).max(8.0) as usize, min_hz, max_hz);
-    let points: Vec<Pos2> = bands.iter().map(|&(hz, db)| pos2(x_of(hz), y_of(db))).collect();
+    let points: Vec<Pos2> = bands
+        .iter()
+        .map(|&(hz, db)| pos2(x_of(hz), y_of(db)))
+        .collect();
     if points.len() > 1 {
         let colour = Color32::from_rgb(120, 200, 255);
         for pair in points.windows(2) {
             // a convex quad per segment fills under the curve
             painter.add(Shape::convex_polygon(
-                vec![pair[0], pair[1], pos2(pair[1].x, rect.bottom()), pos2(pair[0].x, rect.bottom())],
+                vec![
+                    pair[0],
+                    pair[1],
+                    pos2(pair[1].x, rect.bottom()),
+                    pos2(pair[0].x, rect.bottom()),
+                ],
                 colour.gamma_multiply(0.15),
                 Stroke::NONE,
             ));

@@ -48,7 +48,9 @@ impl fmt::Display for ConvolverError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::NoImpulse => f.write_str("no impulse response given"),
-            Self::InvalidHead(n) => write!(f, "convolver head {n} is not a power of two in 16..=1024"),
+            Self::InvalidHead(n) => {
+                write!(f, "convolver head {n} is not a power of two in 16..=1024")
+            }
         }
     }
 }
@@ -212,11 +214,17 @@ impl Convolver {
                 for p in 0..parts {
                     let start = offset + p * block;
                     for (k, t) in stage.time.iter_mut().enumerate() {
-                        *t = if k < block { tap(o, start + k) * scale } else { 0.0 };
+                        *t = if k < block {
+                            tap(o, start + k) * scale
+                        } else {
+                            0.0
+                        };
                     }
-                    let _ = stage
-                        .fwd
-                        .process_with_scratch(&mut stage.time, &mut stage.spec, &mut stage.scratch);
+                    let _ = stage.fwd.process_with_scratch(
+                        &mut stage.time,
+                        &mut stage.spec,
+                        &mut stage.scratch,
+                    );
                     let at = (o * parts + p) * bins;
                     for (k, c) in stage.spec.iter().enumerate() {
                         stage.h_re[at + k] = c.re;
@@ -356,7 +364,10 @@ impl Convolver {
                 continue;
             }
             let units = s.units();
-            let (start, end) = ((t * units).div_ceil(s.ticks), ((t + 1) * units).div_ceil(s.ticks));
+            let (start, end) = (
+                (t * units).div_ceil(s.ticks),
+                ((t + 1) * units).div_ceil(s.ticks),
+            );
             for unit in start..end {
                 if unit == 0 {
                     // the last two blocks of input, transformed into the newest slot
@@ -365,7 +376,9 @@ impl Convolver {
                     for (k, v) in s.time.iter_mut().enumerate() {
                         *v = self.hist[from.wrapping_add(k) & hist_mask];
                     }
-                    let _ = s.fwd.process_with_scratch(&mut s.time, &mut s.spec, &mut s.scratch);
+                    let _ = s
+                        .fwd
+                        .process_with_scratch(&mut s.time, &mut s.spec, &mut s.scratch);
                     s.newest = (s.newest + 1) % s.parts;
                     let at = s.newest * s.bins;
                     for (k, c) in s.spec.iter().enumerate() {
@@ -399,7 +412,9 @@ impl Convolver {
                         s.spec[s.bins - 1].im = 0.0;
                         s.acc_re[a.clone()].fill(0.0);
                         s.acc_im[a].fill(0.0);
-                        let _ = s.inv.process_with_scratch(&mut s.spec, &mut s.time, &mut s.scratch);
+                        let _ =
+                            s.inv
+                                .process_with_scratch(&mut s.spec, &mut s.time, &mut s.scratch);
                         let ring = &mut self.ring[o * self.ring_len..(o + 1) * self.ring_len];
                         let mask = self.ring_len - 1;
                         for (j, v) in s.time[s.block..].iter().enumerate() {
@@ -432,9 +447,22 @@ fn dot(a: &[f32], b: &[f32]) -> f32 {
 
 /// `acc += x·h` over split real/imaginary arrays (vectorizes).
 #[inline]
-fn complex_mac(acc_re: &mut [f32], acc_im: &mut [f32], x_re: &[f32], x_im: &[f32], h_re: &[f32], h_im: &[f32]) {
+fn complex_mac(
+    acc_re: &mut [f32],
+    acc_im: &mut [f32],
+    x_re: &[f32],
+    x_im: &[f32],
+    h_re: &[f32],
+    h_im: &[f32],
+) {
     let n = acc_re.len();
-    let (acc_im, x_re, x_im, h_re, h_im) = (&mut acc_im[..n], &x_re[..n], &x_im[..n], &h_re[..n], &h_im[..n]);
+    let (acc_im, x_re, x_im, h_re, h_im) = (
+        &mut acc_im[..n],
+        &x_re[..n],
+        &x_im[..n],
+        &h_re[..n],
+        &h_im[..n],
+    );
     for k in 0..n {
         acc_re[k] += x_re[k] * h_re[k] - x_im[k] * h_im[k];
         acc_im[k] += x_re[k] * h_im[k] + x_im[k] * h_re[k];
@@ -483,7 +511,10 @@ mod tests {
     }
 
     fn max_error(a: &[f32], b: &[f32]) -> f32 {
-        a.iter().zip(b).map(|(x, y)| (x - y).abs()).fold(0.0, f32::max)
+        a.iter()
+            .zip(b)
+            .map(|(x, y)| (x - y).abs())
+            .fold(0.0, f32::max)
     }
 
     #[test]
@@ -500,7 +531,10 @@ mod tests {
                 end = offset + parts * block;
             }
             assert!(end >= len);
-            assert!(end < len.max(64) + stages.last().map_or(64, |s| s.0), "no wasted partitions");
+            assert!(
+                end < len.max(64) + stages.last().map_or(64, |s| s.0),
+                "no wasted partitions"
+            );
         }
         // 64 → 512 → 4096 → 32768, switching as early as the slack allows
         let blocks: Vec<usize> = layout(500_000, 64).iter().map(|s| s.0).collect();
@@ -510,15 +544,30 @@ mod tests {
     #[test]
     fn matches_direct_convolution_for_any_block_size() {
         let x = noise(40_000, 1);
-        for (len, seed) in [(1, 2), (50, 3), (64, 4), (65, 5), (1500, 6), (9000, 7), (20_000, 8)] {
-            let h: Vec<f32> = noise(len, seed).iter().enumerate().map(|(i, v)| v * (-(i as f32) / 3000.0).exp()).collect();
+        for (len, seed) in [
+            (1, 2),
+            (50, 3),
+            (64, 4),
+            (65, 5),
+            (1500, 6),
+            (9000, 7),
+            (20_000, 8),
+        ] {
+            let h: Vec<f32> = noise(len, seed)
+                .iter()
+                .enumerate()
+                .map(|(i, v)| v * (-(i as f32) / 3000.0).exp())
+                .collect();
             let want = direct(&x, &h);
             let peak = want.iter().fold(0.0f32, |m, v| m.max(v.abs()));
             for blocks in [&[64][..], &[1], &[7, 300, 1], &[1024], &[333, 4096]] {
                 let mut c = Convolver::new(&[&h]).unwrap();
                 let got = run(&mut c, &x, blocks);
                 let err = max_error(&got[0], &want);
-                assert!(err < 2e-5 * peak.max(1.0), "len {len}, blocks {blocks:?}: error {err}");
+                assert!(
+                    err < 2e-5 * peak.max(1.0),
+                    "len {len}, blocks {blocks:?}: error {err}"
+                );
             }
         }
     }
@@ -563,20 +612,37 @@ mod tests {
         let c = Convolver::new(&[&h]).unwrap();
         assert_eq!(c.stages.len(), 4);
         for s in &c.stages[1..] {
-            assert_eq!(s.ticks, s.block / c.head, "block {} uses its whole period", s.block);
+            assert_eq!(
+                s.ticks,
+                s.block / c.head,
+                "block {} uses its whole period",
+                s.block
+            );
             let counts: Vec<usize> = (0..s.ticks)
-                .map(|t| ((t + 1) * s.units()).div_ceil(s.ticks) - (t * s.units()).div_ceil(s.ticks))
+                .map(|t| {
+                    ((t + 1) * s.units()).div_ceil(s.ticks) - (t * s.units()).div_ceil(s.ticks)
+                })
                 .collect();
             assert_eq!(counts.iter().sum::<usize>(), s.units());
-            assert!(*counts.iter().max().unwrap() <= s.units().div_ceil(s.ticks), "block {}", s.block);
+            assert!(
+                *counts.iter().max().unwrap() <= s.units().div_ceil(s.ticks),
+                "block {}",
+                s.block
+            );
         }
     }
 
     #[test]
     fn rejects_bad_setups() {
         let none: [&[f32]; 0] = [];
-        assert_eq!(Convolver::new(&none).unwrap_err(), ConvolverError::NoImpulse);
-        assert_eq!(Convolver::with_head(&[[1.0]], 100).unwrap_err(), ConvolverError::InvalidHead(100));
+        assert_eq!(
+            Convolver::new(&none).unwrap_err(),
+            ConvolverError::NoImpulse
+        );
+        assert_eq!(
+            Convolver::with_head(&[[1.0]], 100).unwrap_err(),
+            ConvolverError::InvalidHead(100)
+        );
         // an empty IR is silence
         let mut c = Convolver::new(&[&[] as &[f32]]).unwrap();
         let mut out = [vec![1.0; 10]];

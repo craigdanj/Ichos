@@ -52,13 +52,16 @@ impl Oscillator {
             // corners at 0 (turning up: the slope goes from −4 to +4 per
             // cycle) and ½ (turning down)
             Waveform::Triangle => {
-                1.0 - 4.0 * (t - 0.5).abs() + edge_correction(t, dt, 0.0, 8.0 * dt)
+                1.0 - 4.0 * (t - 0.5).abs()
+                    + edge_correction(t, dt, 0.0, 8.0 * dt)
                     + edge_correction((t + 0.5).fract(), dt, 0.0, -8.0 * dt)
             }
             Waveform::Saw => 2.0 * t - 1.0 + edge_correction(t, dt, -2.0, 0.0),
             Waveform::Square => {
                 let naive = if t < 0.5 { 1.0 } else { -1.0 };
-                naive + edge_correction(t, dt, 2.0, 0.0) + edge_correction((t + 0.5).fract(), dt, -2.0, 0.0)
+                naive
+                    + edge_correction(t, dt, 2.0, 0.0)
+                    + edge_correction((t + 0.5).fract(), dt, -2.0, 0.0)
             }
         };
         self.phase += dt;
@@ -139,12 +142,17 @@ mod tests {
             .map(|_| {
                 let (t, dt) = (osc.phase, osc.increment);
                 let s = osc.next_sample();
-                let naive = s - edge_correction(t, dt, 0.0, 8.0 * dt) - edge_correction((t + 0.5).fract(), dt, 0.0, -8.0 * dt);
+                let naive = s
+                    - edge_correction(t, dt, 0.0, 8.0 * dt)
+                    - edge_correction((t + 0.5).fract(), dt, 0.0, -8.0 * dt);
                 Complex32::new(if smooth { s } else { naive }, 0.0)
             })
             .collect();
         Fft::new(n).unwrap().forward(&mut d).unwrap();
-        (0..n / 2).filter(|b| b % k != 0).map(|b| 20.0 * (d[b].norm() / d[k].norm()).log10()).fold(f32::MIN, f32::max)
+        (0..n / 2)
+            .filter(|b| b % k != 0)
+            .map(|b| 20.0 * (d[b].norm() / d[k].norm()).log10())
+            .fold(f32::MIN, f32::max)
     }
 
     #[test]
@@ -152,7 +160,10 @@ mod tests {
         // 1, 2 and 5 kHz at 48 kHz
         for k in [86, 171, 427] {
             let (naive, smooth) = (triangle_aliases(k, false), triangle_aliases(k, true));
-            assert!(smooth < naive - 8.0, "bin {k}: aliases {naive:.1} → {smooth:.1} dB");
+            assert!(
+                smooth < naive - 8.0,
+                "bin {k}: aliases {naive:.1} → {smooth:.1} dB"
+            );
         }
         assert!(triangle_aliases(86, true) < -64.0);
     }
@@ -172,9 +183,13 @@ mod tests {
             }
         }
         for (wave, expect) in [
-            (Waveform::Saw, (|t: f32, dt| 2.0 * t - 1.0 - poly_blep(t, dt)) as fn(f32, f32) -> f32),
+            (
+                Waveform::Saw,
+                (|t: f32, dt| 2.0 * t - 1.0 - poly_blep(t, dt)) as fn(f32, f32) -> f32,
+            ),
             (Waveform::Square, |t, dt| {
-                (if t < 0.5 { 1.0 } else { -1.0 }) + poly_blep(t, dt) - poly_blep((t + 0.5).fract(), dt)
+                (if t < 0.5 { 1.0 } else { -1.0 }) + poly_blep(t, dt)
+                    - poly_blep((t + 0.5).fract(), dt)
             }),
         ] {
             let mut osc = Oscillator::new(wave);

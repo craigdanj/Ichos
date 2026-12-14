@@ -1,8 +1,8 @@
 //! A convolution reverb: real spaces (or any IR) applied to mono or stereo audio.
 
 use super::{OutOfRange, in_ranges};
-use crate::convolution::{Convolver, ConvolverError};
 use crate::Smoother;
+use crate::convolution::{Convolver, ConvolverError};
 use std::fmt;
 
 /// Frames processed per inner step (the size of the wet scratch buffers).
@@ -25,7 +25,9 @@ pub enum ImpulseError {
 impl fmt::Display for ImpulseError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::IrChannels(n) => write!(f, "an impulse response needs 1, 2 or 4 channels, not {n}"),
+            Self::IrChannels(n) => {
+                write!(f, "an impulse response needs 1, 2 or 4 channels, not {n}")
+            }
             Self::Channels(n) => write!(f, "convolution reverb works on 1 or 2 channels, not {n}"),
             Self::UnevenChannels => f.write_str("impulse response channels have different lengths"),
             Self::Convolver(e) => e.fmt(f),
@@ -79,11 +81,19 @@ impl Impulse {
 
     /// Like [`new`](Self::new), with the IR used as-is (`gain` 1) or scaled by
     /// `gain`, instead of normalized.
-    pub fn unnormalized<C: AsRef<[f32]>>(ir: &[C], channels: usize, gain: f32) -> Result<Self, ImpulseError> {
+    pub fn unnormalized<C: AsRef<[f32]>>(
+        ir: &[C],
+        channels: usize,
+        gain: f32,
+    ) -> Result<Self, ImpulseError> {
         Self::with_gain(ir, channels, Some(gain))
     }
 
-    fn with_gain<C: AsRef<[f32]>>(ir: &[C], channels: usize, gain: Option<f32>) -> Result<Self, ImpulseError> {
+    fn with_gain<C: AsRef<[f32]>>(
+        ir: &[C],
+        channels: usize,
+        gain: Option<f32>,
+    ) -> Result<Self, ImpulseError> {
         let ir: Vec<&[f32]> = ir.iter().map(AsRef::as_ref).collect();
         if !matches!(ir.len(), 1 | 2 | 4) {
             return Err(ImpulseError::IrChannels(ir.len()));
@@ -129,10 +139,18 @@ impl Impulse {
                 .map(|&v| v as f64 * v as f64)
                 .sum::<f64>()
                 / channels as f64;
-            if energy > 0.0 { (1.0 / energy.sqrt()) as f32 } else { 1.0 }
+            if energy > 0.0 {
+                (1.0 / energy.sqrt()) as f32
+            } else {
+                1.0
+            }
         });
         if gain != 1.0 {
-            for v in plan.iter_mut().flat_map(|(_, irs, _)| irs).flat_map(|h| h.iter_mut()) {
+            for v in plan
+                .iter_mut()
+                .flat_map(|(_, irs, _)| irs)
+                .flat_map(|h| h.iter_mut())
+            {
                 *v *= gain;
             }
         }
@@ -140,7 +158,11 @@ impl Impulse {
             .into_iter()
             .map(|(input, irs, route)| Ok((input, Convolver::new(&irs)?, route)))
             .collect::<Result<_, ConvolverError>>()?;
-        Ok(Self { channels, engines, len })
+        Ok(Self {
+            channels,
+            engines,
+            len,
+        })
     }
 
     /// The channel count it was prepared for.
@@ -258,7 +280,8 @@ impl ConvolutionReverb {
     /// is still fading or hasn't been collected with
     /// [`take_retired`](Self::take_retired); try again later.
     pub fn load(&mut self, next: Impulse) -> Result<(), Impulse> {
-        if next.channels != self.current.channels || self.fading.is_some() || self.retired.is_some() {
+        if next.channels != self.current.channels || self.fading.is_some() || self.retired.is_some()
+        {
             return Err(next);
         }
         let old = std::mem::replace(&mut self.current, next);
@@ -289,7 +312,11 @@ impl ConvolutionReverb {
         if count == 0 {
             return;
         }
-        let frames = channels[..count].iter_mut().map(|c| c.as_mut().len()).min().unwrap_or(0);
+        let frames = channels[..count]
+            .iter_mut()
+            .map(|c| c.as_mut().len())
+            .min()
+            .unwrap_or(0);
         let mut at = 0;
         while at < frames {
             let n = CHUNK.min(frames - at);
@@ -360,7 +387,10 @@ mod tests {
         let lr: Vec<f32> = vec![0.0, 0.5, 0.0, 0.0];
         let rl: Vec<f32> = vec![0.0, 0.0, 0.25, 0.0];
         let rr: Vec<f32> = vec![0.0, 0.0, 0.0, 2.0];
-        let mut rev = ConvolutionReverb::new(Impulse::unnormalized(&[&ll, &lr, &rl, &rr], 2, 1.0).unwrap(), 48_000.0);
+        let mut rev = ConvolutionReverb::new(
+            Impulse::unnormalized(&[&ll, &lr, &rl, &rr], 2, 1.0).unwrap(),
+            48_000.0,
+        );
         rev.mix.reset(1.0);
         let (mut l, mut r) = (vec![0.0f32; 8], vec![0.0f32; 8]);
         l[0] = 1.0;
@@ -370,7 +400,10 @@ mod tests {
         assert_eq!(l, vec![1.0, 0.0, 0.25, 0.0, 0.0, 0.0, 0.0, 0.0]);
         assert_eq!(r, vec![0.0, 0.5, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0]);
 
-        let mut rev = ConvolutionReverb::new(Impulse::unnormalized(&[&ll, &rr], 2, 1.0).unwrap(), 48_000.0);
+        let mut rev = ConvolutionReverb::new(
+            Impulse::unnormalized(&[&ll, &rr], 2, 1.0).unwrap(),
+            48_000.0,
+        );
         rev.mix.reset(1.0);
         let (mut l, mut r) = (vec![0.0f32; 4], vec![0.0f32; 4]);
         l[0] = 1.0;
@@ -379,7 +412,10 @@ mod tests {
         assert_eq!((l[0], r[3]), (1.0, 2.0));
 
         // mono audio, true-stereo IR: L and R outputs averaged
-        let mut rev = ConvolutionReverb::new(Impulse::unnormalized(&[&ll, &lr, &rl, &rr], 1, 1.0).unwrap(), 48_000.0);
+        let mut rev = ConvolutionReverb::new(
+            Impulse::unnormalized(&[&ll, &lr, &rl, &rr], 1, 1.0).unwrap(),
+            48_000.0,
+        );
         rev.mix.reset(1.0);
         let mut m = vec![1.0f32, 0.0, 0.0, 0.0];
         rev.process(&mut [&mut m[..]]);
@@ -389,15 +425,28 @@ mod tests {
     #[test]
     fn normalized_impulses_keep_noise_at_its_level() {
         for (ir_channels, scale) in [(1, 0.01), (2, 5.0), (4, 1.0)] {
-            let ir: Vec<Vec<f32>> = (0..ir_channels).map(|c| decaying_noise(20_000, c + 1, 4000.0).iter().map(|v| v * scale).collect()).collect();
+            let ir: Vec<Vec<f32>> = (0..ir_channels)
+                .map(|c| {
+                    decaying_noise(20_000, c + 1, 4000.0)
+                        .iter()
+                        .map(|v| v * scale)
+                        .collect()
+                })
+                .collect();
             let mut rev = ConvolutionReverb::new(Impulse::new(&ir, 2).unwrap(), 48_000.0);
             rev.mix.reset(1.0);
-            let (mut l, mut r) = (decaying_noise(96_000, 50, f32::INFINITY), decaying_noise(96_000, 51, f32::INFINITY));
+            let (mut l, mut r) = (
+                decaying_noise(96_000, 50, f32::INFINITY),
+                decaying_noise(96_000, 51, f32::INFINITY),
+            );
             let level = rms(&l);
             rev.process(&mut [&mut l[..], &mut r[..]]);
             for out in [&l, &r] {
                 let ratio = rms(&out[40_000..]) / level;
-                assert!((0.8..1.25).contains(&ratio), "{ir_channels}-channel IR: level ×{ratio}");
+                assert!(
+                    (0.8..1.25).contains(&ratio),
+                    "{ir_channels}-channel IR: level ×{ratio}"
+                );
             }
         }
     }
@@ -412,19 +461,32 @@ mod tests {
         let mut x = decaying_noise(48_000, 3, f32::INFINITY);
         let mut first = x[..24_000].to_vec();
         rev.process(&mut [&mut first[..]]);
-        assert!(rev.load(Impulse::new(&[&b], 2).unwrap()).is_err(), "wrong channel count");
+        assert!(
+            rev.load(Impulse::new(&[&b], 2).unwrap()).is_err(),
+            "wrong channel count"
+        );
         rev.load(Impulse::new(&[&b], 1).unwrap()).unwrap();
-        assert!(rev.load(Impulse::new(&[&b], 1).unwrap()).is_err(), "busy fading");
+        assert!(
+            rev.load(Impulse::new(&[&b], 1).unwrap()).is_err(),
+            "busy fading"
+        );
         let rest = &mut x[24_000..];
         rev.process(&mut [&mut *rest]);
         assert!(rev.take_retired().is_some());
         assert!(rev.take_retired().is_none());
         // no jump at the switch: the sample-to-sample change stays like the signal's own
         let joined: Vec<f32> = first.iter().chain(rest.iter()).copied().collect();
-        let step = |s: &[f32]| s.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f32::max);
+        let step = |s: &[f32]| {
+            s.windows(2)
+                .map(|w| (w[1] - w[0]).abs())
+                .fold(0.0, f32::max)
+        };
         let around = step(&joined[23_990..24_010]);
         let typical = step(&joined[20_000..23_990]);
-        assert!(around <= typical * 1.2, "step {around} at the switch vs {typical}");
+        assert!(
+            around <= typical * 1.2,
+            "step {around} at the switch vs {typical}"
+        );
     }
 
     #[test]

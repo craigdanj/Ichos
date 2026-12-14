@@ -55,7 +55,10 @@ struct Api {
 /// Where MTS-ESP masters install `libMTS` on this system.
 pub fn library_path() -> PathBuf {
     if cfg!(target_os = "windows") {
-        let base = std::env::var_os("CommonProgramFiles").map_or_else(|| PathBuf::from(r"C:\Program Files\Common Files"), PathBuf::from);
+        let base = std::env::var_os("CommonProgramFiles").map_or_else(
+            || PathBuf::from(r"C:\Program Files\Common Files"),
+            PathBuf::from,
+        );
         base.join("MTS-ESP").join("LIBMTS.dll")
     } else if cfg!(target_os = "macos") {
         PathBuf::from("/Library/Application Support/MTS-ESP/libMTS.dylib")
@@ -87,7 +90,10 @@ pub struct MtsClient {
 
 impl std::fmt::Debug for MtsClient {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("MtsClient").field("installed", &self.is_installed()).field("has_master", &self.has_master()).finish()
+        f.debug_struct("MtsClient")
+            .field("installed", &self.is_installed())
+            .field("has_master", &self.has_master())
+            .finish()
     }
 }
 
@@ -96,7 +102,10 @@ impl MtsClient {
     /// MTS-ESP isn't installed this still succeeds, as a client that never
     /// has a master. Loads a library: call it off the audio thread.
     pub fn connect() -> Self {
-        Self::connect_to(&library_path()).unwrap_or(Self { api: None, _library: None })
+        Self::connect_to(&library_path()).unwrap_or(Self {
+            api: None,
+            _library: None,
+        })
     }
 
     /// Connects through the `libMTS` at `path`.
@@ -114,14 +123,29 @@ impl MtsClient {
                 deregister: *library.get::<VoidFn>(b"MTS_DeregisterClient\0")?,
                 has_master: *library.get::<BoolFn>(b"MTS_HasMaster\0")?,
                 should_filter: *library.get::<FilterFn>(b"MTS_ShouldFilterNote\0")?,
-                should_filter_channel: library.get::<FilterFn>(b"MTS_ShouldFilterNoteMultiChannel\0").ok().map(|f| *f),
+                should_filter_channel: library
+                    .get::<FilterFn>(b"MTS_ShouldFilterNoteMultiChannel\0")
+                    .ok()
+                    .map(|f| *f),
                 table: *library.get::<TableFn>(b"MTS_GetTuningTable\0")?,
-                channel_table: library.get::<ChannelTableFn>(b"MTS_GetMultiChannelTuningTable\0").ok().map(|f| *f),
-                use_channel_table: library.get::<ChannelBoolFn>(b"MTS_UseMultiChannelTuning\0").ok().map(|f| *f),
-                scale_name: library.get::<NameFn>(b"MTS_GetScaleName\0").ok().map(|f| *f),
+                channel_table: library
+                    .get::<ChannelTableFn>(b"MTS_GetMultiChannelTuningTable\0")
+                    .ok()
+                    .map(|f| *f),
+                use_channel_table: library
+                    .get::<ChannelBoolFn>(b"MTS_UseMultiChannelTuning\0")
+                    .ok()
+                    .map(|f| *f),
+                scale_name: library
+                    .get::<NameFn>(b"MTS_GetScaleName\0")
+                    .ok()
+                    .map(|f| *f),
             };
             register();
-            Ok(Self { api: Some(api), _library: Some(library) })
+            Ok(Self {
+                api: Some(api),
+                _library: Some(library),
+            })
         }
     }
 
@@ -185,7 +209,9 @@ impl MtsClient {
         // SAFETY: returns a NUL-terminated string owned by libMTS (or null)
         unsafe {
             let p = get();
-            (!p.is_null()).then(|| CStr::from_ptr(p).to_string_lossy().into_owned()).filter(|s| !s.is_empty())
+            (!p.is_null())
+                .then(|| CStr::from_ptr(p).to_string_lossy().into_owned())
+                .filter(|s| !s.is_empty())
         }
     }
 }

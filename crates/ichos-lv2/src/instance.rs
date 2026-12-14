@@ -84,7 +84,10 @@ pub fn descriptor<P: Plugin>(index: u32) -> *const c_void {
     ptr as *const c_void
 }
 
-pub(crate) unsafe fn feature<T>(features: *const *const LV2_Feature, uri: &str) -> Option<*const T> {
+pub(crate) unsafe fn feature<T>(
+    features: *const *const LV2_Feature,
+    uri: &str,
+) -> Option<*const T> {
     if features.is_null() {
         return None;
     }
@@ -148,7 +151,11 @@ unsafe extern "C" fn instantiate<P: Plugin>(
         // (a host restoring a session may start with non-default values).
         let last = vec![f32::NAN; table.len()];
         let ports = vec![std::ptr::null_mut(); layout.port_count() as usize];
-        let ui = Arc::new(UiShared { table: table.clone(), layout: layout.clone(), editor: Mutex::new(editor) });
+        let ui = Arc::new(UiShared {
+            table: table.clone(),
+            layout: layout.clone(),
+            editor: Mutex::new(editor),
+        });
         let instance = Instance {
             shell,
             custom,
@@ -161,7 +168,10 @@ unsafe extern "C" fn instantiate<P: Plugin>(
             position: 0,
             midi_capacity: 0,
         };
-        Box::into_raw(Box::new(Handle { ui, inner: UnsafeCell::new(instance) })) as LV2_Handle
+        Box::into_raw(Box::new(Handle {
+            ui,
+            inner: UnsafeCell::new(instance),
+        })) as LV2_Handle
     }));
     result.unwrap_or(std::ptr::null_mut())
 }
@@ -192,7 +202,10 @@ unsafe extern "C" fn extension_data<P: Plugin>(uri: *const c_char) -> *const c_v
     }
     // one plugin per library, like the descriptor
     *STATE.get_or_init(|| {
-        Box::into_raw(Box::new(LV2_State_Interface { save: save::<P>, restore: restore::<P> })) as usize
+        Box::into_raw(Box::new(LV2_State_Interface {
+            save: save::<P>,
+            restore: restore::<P>,
+        })) as usize
     }) as *const c_void
 }
 
@@ -212,12 +225,23 @@ unsafe extern "C" fn save<P: Plugin>(
     let Some(urids) = &this.urids else {
         return STATE_ERR_NO_FEATURE;
     };
-    let result = catch_unwind(AssertUnwindSafe(|| save_state(&this.table, this.custom.as_deref())));
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        save_state(&this.table, this.custom.as_deref())
+    }));
     let Ok(bytes) = result else {
         return STATE_ERR_UNKNOWN;
     };
     let flags = STATE_IS_POD | STATE_IS_PORTABLE;
-    unsafe { store(store_handle, urids.state, bytes.as_ptr().cast(), bytes.len(), urids.chunk, flags) }
+    unsafe {
+        store(
+            store_handle,
+            urids.state,
+            bytes.as_ptr().cast(),
+            bytes.len(),
+            urids.chunk,
+            flags,
+        )
+    }
 }
 
 /// Restores what [`save`] stored, or a preset's own plugin state.
@@ -251,7 +275,11 @@ unsafe extern "C" fn restore<P: Plugin>(
         }
         ok
     }));
-    if matches!(ok, Ok(true)) { STATE_SUCCESS } else { STATE_ERR_UNKNOWN }
+    if matches!(ok, Ok(true)) {
+        STATE_SUCCESS
+    } else {
+        STATE_ERR_UNKNOWN
+    }
 }
 
 unsafe extern "C" fn cleanup<P: Plugin>(handle: LV2_Handle) {

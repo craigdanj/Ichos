@@ -62,8 +62,14 @@ pub enum WavetableError {
 impl fmt::Display for WavetableError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::InvalidSize(n) => write!(f, "wavetable frames of {n} samples: need a power of two in 16..=32768"),
-            Self::BadFrames => write!(f, "a wavetable needs at least one frame, all the same length"),
+            Self::InvalidSize(n) => write!(
+                f,
+                "wavetable frames of {n} samples: need a power of two in 16..=32768"
+            ),
+            Self::BadFrames => write!(
+                f,
+                "a wavetable needs at least one frame, all the same length"
+            ),
         }
     }
 }
@@ -124,14 +130,20 @@ fn level_harmonics(size: usize) -> Vec<usize> {
 
 /// Samples per stored cycle of a level keeping `harmonics` of frames of `size`.
 fn level_len(harmonics: usize, size: usize) -> usize {
-    (harmonics * STORAGE).next_power_of_two().clamp(MIN_LEN, MAX_LEN.max(size))
+    (harmonics * STORAGE)
+        .next_power_of_two()
+        .clamp(MIN_LEN, MAX_LEN.max(size))
 }
 
 impl Wavetable {
     /// From frames of equal power-of-two length. DC is removed; levels are
     /// kept as given (normalize first if you want them matched).
     pub fn from_frames<F: AsRef<[f32]>>(frames: &[F]) -> Result<Self, WavetableError> {
-        let size = frames.first().ok_or(WavetableError::BadFrames)?.as_ref().len();
+        let size = frames
+            .first()
+            .ok_or(WavetableError::BadFrames)?
+            .as_ref()
+            .len();
         if frames.iter().any(|f| f.as_ref().len() != size) {
             return Err(WavetableError::BadFrames);
         }
@@ -140,7 +152,11 @@ impl Wavetable {
             .into_iter()
             .map(|harmonics| {
                 let len = level_len(harmonics, size);
-                Level { harmonics, len, data: vec![0.0; frames.len() * (len + GUARD)] }
+                Level {
+                    harmonics,
+                    len,
+                    data: vec![0.0; frames.len() * (len + GUARD)],
+                }
             })
             .collect();
         let mut plans: Vec<(usize, Fft)> = Vec::new();
@@ -149,13 +165,18 @@ impl Wavetable {
             for (s, &x) in spectrum.iter_mut().zip(frame.as_ref()) {
                 *s = Complex32::new(x, 0.0);
             }
-            fft.forward(&mut spectrum).map_err(|_| WavetableError::InvalidSize(size))?;
+            fft.forward(&mut spectrum)
+                .map_err(|_| WavetableError::InvalidSize(size))?;
             for level in &mut levels {
                 let n = level.len;
                 if !plans.iter().any(|(len, _)| *len == n) {
                     plans.push((n, Fft::new(n).map_err(|_| WavetableError::InvalidSize(n))?));
                 }
-                let plan = &mut plans.iter_mut().find(|(len, _)| *len == n).expect("planned above").1;
+                let plan = &mut plans
+                    .iter_mut()
+                    .find(|(len, _)| *len == n)
+                    .expect("planned above")
+                    .1;
                 // harmonic k sits in bin k and its mirror; the inverse is scaled
                 // by 1/n, so rescale for the change of length
                 let scale = n as f32 / size as f32;
@@ -164,7 +185,8 @@ impl Wavetable {
                     work[k] = spectrum[k] * scale;
                     work[n - k] = spectrum[size - k] * scale;
                 }
-                plan.inverse(&mut work).map_err(|_| WavetableError::InvalidSize(n))?;
+                plan.inverse(&mut work)
+                    .map_err(|_| WavetableError::InvalidSize(n))?;
                 let out = &mut level.data[f * (n + GUARD)..(f + 1) * (n + GUARD)];
                 out[0] = work[n - 1].re;
                 for (o, w) in out[1..=n].iter_mut().zip(&work) {
@@ -174,7 +196,11 @@ impl Wavetable {
                 out[n + 2] = work[1].re;
             }
         }
-        Ok(Self { size, frames: frames.len(), levels })
+        Ok(Self {
+            size,
+            frames: frames.len(),
+            levels,
+        })
     }
 
     /// A wavetable file's samples (mono, frames end to end, as wavetable
@@ -202,7 +228,11 @@ impl Wavetable {
     ///     .collect();
     /// let table = Wavetable::from_file(&mono, clm_frame_size(&bytes), 256)?;
     /// ```
-    pub fn from_file(samples: &[f32], frame_size: Option<usize>, max_frames: usize) -> Result<Self, WavetableError> {
+    pub fn from_file(
+        samples: &[f32],
+        frame_size: Option<usize>,
+        max_frames: usize,
+    ) -> Result<Self, WavetableError> {
         const COMMON: usize = 2048;
         if samples.len() < 16 || max_frames == 0 {
             return Err(WavetableError::BadFrames);
@@ -215,11 +245,20 @@ impl Wavetable {
         };
         let count = samples.len() / len;
         let picks: Vec<usize> = if count > max_frames {
-            if max_frames == 1 { vec![0] } else { (0..max_frames).map(|i| i * (count - 1) / (max_frames - 1)).collect() }
+            if max_frames == 1 {
+                vec![0]
+            } else {
+                (0..max_frames)
+                    .map(|i| i * (count - 1) / (max_frames - 1))
+                    .collect()
+            }
         } else {
             (0..count).collect()
         };
-        let frames: Vec<&[f32]> = picks.iter().map(|&f| &samples[f * len..(f + 1) * len]).collect();
+        let frames: Vec<&[f32]> = picks
+            .iter()
+            .map(|&f| &samples[f * len..(f + 1) * len])
+            .collect();
         if len.is_power_of_two() && len <= 32768 {
             return Self::from_frames(&frames);
         }
@@ -240,9 +279,14 @@ impl Wavetable {
 
     /// `frames` frames of `size`, each drawn by `f(frame, phase)` with phase
     /// in `0..1`.
-    pub fn from_fn(size: usize, frames: usize, f: impl Fn(usize, f32) -> f32) -> Result<Self, WavetableError> {
-        let frames: Vec<Vec<f32>> =
-            (0..frames).map(|k| (0..size).map(|i| f(k, i as f32 / size as f32)).collect()).collect();
+    pub fn from_fn(
+        size: usize,
+        frames: usize,
+        f: impl Fn(usize, f32) -> f32,
+    ) -> Result<Self, WavetableError> {
+        let frames: Vec<Vec<f32>> = (0..frames)
+            .map(|k| (0..size).map(|i| f(k, i as f32 / size as f32)).collect())
+            .collect();
         Self::from_frames(&frames)
     }
 
@@ -250,7 +294,11 @@ impl Wavetable {
     /// fundamental), sine phase.
     pub fn from_harmonics(size: usize, amplitudes: &[f32]) -> Result<Self, WavetableError> {
         Self::from_fn(size, 1, |_, t| {
-            amplitudes.iter().enumerate().map(|(h, a)| a * ((h + 1) as f32 * t * std::f32::consts::TAU).sin()).sum()
+            amplitudes
+                .iter()
+                .enumerate()
+                .map(|(h, a)| a * ((h + 1) as f32 * t * std::f32::consts::TAU).sin())
+                .sum()
         })
     }
 
@@ -296,7 +344,10 @@ impl Wavetable {
     /// The richest level whose highest harmonic passes `fits`.
     #[inline]
     fn richest(&self, fits: impl Fn(usize) -> bool) -> usize {
-        self.levels.iter().position(|l| fits(l.harmonics)).unwrap_or(self.levels.len() - 1)
+        self.levels
+            .iter()
+            .position(|l| fits(l.harmonics))
+            .unwrap_or(self.levels.len() - 1)
     }
 
     /// Highest harmonic played at `increment` cycles per sample.
@@ -313,7 +364,10 @@ impl Wavetable {
         let i = (x as usize).min(l.len - 1);
         let t = x - i as f32;
         let (y0, y1, y2, y3) = (data[i], data[i + 1], data[i + 2], data[i + 3]);
-        y1 + 0.5 * t * (y2 - y0 + t * (2.0 * y0 - 5.0 * y1 + 4.0 * y2 - y3 + t * (3.0 * (y1 - y2) + y3 - y0)))
+        y1 + 0.5
+            * t
+            * (y2 - y0
+                + t * (2.0 * y0 - 5.0 * y1 + 4.0 * y2 - y3 + t * (3.0 * (y1 - y2) + y3 - y0)))
     }
 }
 
@@ -350,9 +404,16 @@ pub fn clm_frame_size(wav: &[u8]) -> Option<usize> {
         if &wav[at..at + 4] == b"clm " {
             let text = body.strip_prefix(b"<!>")?;
             let digits = text.iter().take_while(|b| b.is_ascii_digit()).count();
-            return std::str::from_utf8(&text[..digits]).ok()?.parse().ok().filter(|n| (16..=65_536).contains(n));
+            return std::str::from_utf8(&text[..digits])
+                .ok()?
+                .parse()
+                .ok()
+                .filter(|n| (16..=65_536).contains(n));
         }
-        at = at.saturating_add(8).saturating_add(len).saturating_add(len & 1);
+        at = at
+            .saturating_add(8)
+            .saturating_add(len)
+            .saturating_add(len & 1);
     }
     None
 }
@@ -416,14 +477,27 @@ enum Room {
     Spread(f32),
     /// Phase modulation by a sine: index per harmonic (radians) and the
     /// modulator's frequency over the pitch.
-    Phase { index: f32, ratio: f32 },
+    Phase {
+        index: f32,
+        ratio: f32,
+    },
 }
 
 impl WavetableOscillator {
     /// The first oscillator made builds the shared [`MinBlep`] tables:
     /// make it off the audio thread.
     pub fn new(table: Arc<Wavetable>) -> Self {
-        Self { table, phase: 0.0, increment: 0.0, level: 0, position: 0.0, room: Room::None, warp: Warp::None, correct: true, edges: MinBlep::new() }
+        Self {
+            table,
+            phase: 0.0,
+            increment: 0.0,
+            level: 0,
+            position: 0.0,
+            room: Room::None,
+            warp: Warp::None,
+            correct: true,
+            edges: MinBlep::new(),
+        }
     }
 
     /// Swaps the table. The old one is dropped here unless something else
@@ -450,7 +524,11 @@ impl WavetableOscillator {
     /// stay under Nyquist even then are played. `1.0`, the default, plays
     /// every harmonic that fits the plain pitch.
     pub fn set_spread(&mut self, spread: f32) {
-        self.room = if spread > 1.0 { Room::Spread(spread) } else { Room::None };
+        self.room = if spread > 1.0 {
+            Room::Spread(spread)
+        } else {
+            Room::None
+        };
         self.choose_level();
     }
 
@@ -468,7 +546,14 @@ impl WavetableOscillator {
     /// fundamental alone is played then, and oversampling is the remedy.
     pub fn set_phase_modulation(&mut self, depth: f32, ratio: f32) {
         let index = std::f32::consts::TAU * depth.abs();
-        self.room = if index > 0.0 && ratio != 0.0 { Room::Phase { index, ratio: ratio.abs() } } else { Room::None };
+        self.room = if index > 0.0 && ratio != 0.0 {
+            Room::Phase {
+                index,
+                ratio: ratio.abs(),
+            }
+        } else {
+            Room::None
+        };
         self.choose_level();
     }
 
@@ -543,11 +628,18 @@ impl WavetableOscillator {
         let out = match self.warp {
             Warp::None => self.read(phi + offset),
             Warp::Bend(a) => {
-                let psi = phi - 0.95 * a / std::f32::consts::TAU * (std::f32::consts::TAU * phi).sin();
+                let psi =
+                    phi - 0.95 * a / std::f32::consts::TAU * (std::f32::consts::TAU * phi).sin();
                 self.read(psi + offset)
             }
             Warp::Sync(r) => self.read((phi * sync_ratio(r, dt)).fract() + offset),
-            Warp::Mirror => self.read(if phi < 0.5 { 2.0 * phi } else { 2.0 - 2.0 * phi } + offset),
+            Warp::Mirror => self.read(
+                if phi < 0.5 {
+                    2.0 * phi
+                } else {
+                    2.0 - 2.0 * phi
+                } + offset,
+            ),
         } + self.edges.next_sample();
         let before = self.phase;
         self.phase += f64::from(dt);
@@ -572,7 +664,10 @@ impl WavetableOscillator {
                 let r = sync_ratio(r, dt);
                 // from the end of the last part-cycle back to the start,
                 // the table running r × dt cycles per sample
-                let (a, b) = (self.derivatives(offset, r * dt), self.derivatives(r.fract() + offset, r * dt));
+                let (a, b) = (
+                    self.derivatives(offset, r * dt),
+                    self.derivatives(r.fract() + offset, r * dt),
+                );
                 (1.0, [a[0] - b[0], a[1] - b[1], a[2] - b[2], a[3] - b[3]])
             }
             Warp::Mirror => {
@@ -622,7 +717,11 @@ impl WavetableOscillator {
             let f = (x as usize).min(t.frames - 2);
             let blend = x - f as f32;
             let a = t.read(self.level, f, phase);
-            if blend == 0.0 { a } else { a + (t.read(self.level, f + 1, phase) - a) * blend }
+            if blend == 0.0 {
+                a
+            } else {
+                a + (t.read(self.level, f + 1, phase) - a) * blend
+            }
         }
     }
 
@@ -644,7 +743,10 @@ mod tests {
         let mut fft = Fft::new(x.len()).unwrap();
         let mut data: Vec<Complex32> = x.iter().map(|&s| Complex32::new(s, 0.0)).collect();
         fft.forward(&mut data).unwrap();
-        data[..x.len() / 2].iter().map(|c| c.norm() * 2.0 / x.len() as f32).collect()
+        data[..x.len() / 2]
+            .iter()
+            .map(|c| c.norm() * 2.0 / x.len() as f32)
+            .collect()
     }
 
     /// Every note keeps harmonics up to within a third of an octave of
@@ -659,8 +761,14 @@ mod tests {
             let hz = 440.0 * 2f32.powf((note as f32 - 69.0) / 12.0);
             let h = table.harmonics_at(hz / 48_000.0);
             let top = h as f32 * hz;
-            assert!(top < 24_000.0, "note {note}: harmonic {h} at {top} Hz passes Nyquist");
-            assert!(top > 19_000.0 || h == 1023, "note {note}: only {top} Hz kept");
+            assert!(
+                top < 24_000.0,
+                "note {note}: harmonic {h} at {top} Hz passes Nyquist"
+            );
+            assert!(
+                top > 19_000.0 || h == 1023,
+                "note {note}: only {top} Hz kept"
+            );
             if note % 3 != 0 {
                 continue;
             }
@@ -669,7 +777,9 @@ mod tests {
             let (mut err, mut sig) = (0.0f64, 0.0f64);
             for i in 0..4000 {
                 let ph = (f64::from(osc.increment) * i as f64).fract();
-                let exact: f64 = (1..=h).map(|k| (std::f64::consts::TAU * k as f64 * ph).sin() / k as f64).sum();
+                let exact: f64 = (1..=h)
+                    .map(|k| (std::f64::consts::TAU * k as f64 * ph).sin() / k as f64)
+                    .sum();
                 err += (f64::from(osc.next_sample()) - exact).powi(2);
                 sig += exact * exact;
             }
@@ -679,7 +789,11 @@ mod tests {
         }
         // what that costs: a 2048-sample frame keeps ~218 KB of levels
         let floats: usize = table.levels.iter().map(|l| l.len + GUARD).sum();
-        assert!(floats * 4 < 230 * 1024, "{} KB per frame", floats * 4 / 1024);
+        assert!(
+            floats * 4 < 230 * 1024,
+            "{} KB per frame",
+            floats * 4 / 1024
+        );
     }
 
     #[test]
@@ -698,18 +812,40 @@ mod tests {
         let db = |m: f32| 20.0 * (m / mag[k]).log10();
         for h in 2..=4 {
             let expected = 20.0 * (1.0 / h as f32).log10(); // saw: 1/h
-            assert!((db(mag[h * k]) - expected).abs() < 0.2, "harmonic {h}: {} dB", db(mag[h * k]));
+            assert!(
+                (db(mag[h * k]) - expected).abs() < 0.2,
+                "harmonic {h}: {} dB",
+                db(mag[h * k])
+            );
         }
-        let worst = (0..n / 2).filter(|b| b % k != 0).map(|b| db(mag[b])).fold(f32::MIN, f32::max);
-        assert!(worst < -90.0, "everything else (aliases, interpolation) under -90 dB: {worst}");
+        let worst = (0..n / 2)
+            .filter(|b| b % k != 0)
+            .map(|b| db(mag[b]))
+            .fold(f32::MIN, f32::max);
+        assert!(
+            worst < -90.0,
+            "everything else (aliases, interpolation) under -90 dB: {worst}"
+        );
     }
 
     #[test]
     fn low_notes_keep_every_harmonic_and_frames_morph() {
         let table = Arc::new(Wavetable::classic(2048));
-        assert_eq!(table.harmonics_at(20.0 / 48_000.0), 1023, "a 20 Hz saw keeps every harmonic");
-        assert_eq!(table.harmonics_at(0.25), 1, "at Nyquist/2 only the fundamental fits");
-        assert_eq!(table.harmonics_at(0.2), 2, "below it, the second harmonic too");
+        assert_eq!(
+            table.harmonics_at(20.0 / 48_000.0),
+            1023,
+            "a 20 Hz saw keeps every harmonic"
+        );
+        assert_eq!(
+            table.harmonics_at(0.25),
+            1,
+            "at Nyquist/2 only the fundamental fits"
+        );
+        assert_eq!(
+            table.harmonics_at(0.2),
+            2,
+            "below it, the second harmonic too"
+        );
         assert_eq!(table.harmonics_at(0.1), 4, "and every count under 16");
         let mut osc = WavetableOscillator::new(table);
         osc.set_frequency(48_000.0 / 512.0, 48_000.0);
@@ -734,9 +870,18 @@ mod tests {
 
     #[test]
     fn building_tables() {
-        assert_eq!(Wavetable::from_frames::<Vec<f32>>(&[]).unwrap_err(), WavetableError::BadFrames);
-        assert_eq!(Wavetable::from_frames(&[vec![0.0; 100]]).unwrap_err(), WavetableError::InvalidSize(100));
-        assert_eq!(Wavetable::from_frames(&[vec![0.0; 64], vec![0.0; 32]]).unwrap_err(), WavetableError::BadFrames);
+        assert_eq!(
+            Wavetable::from_frames::<Vec<f32>>(&[]).unwrap_err(),
+            WavetableError::BadFrames
+        );
+        assert_eq!(
+            Wavetable::from_frames(&[vec![0.0; 100]]).unwrap_err(),
+            WavetableError::InvalidSize(100)
+        );
+        assert_eq!(
+            Wavetable::from_frames(&[vec![0.0; 64], vec![0.0; 32]]).unwrap_err(),
+            WavetableError::BadFrames
+        );
         let t = Wavetable::from_samples(&vec![0.5; 256 * 3 + 10], 256).unwrap();
         assert_eq!((t.size(), t.frames()), (256, 3));
         // DC is gone: a constant frame plays silence
@@ -767,12 +912,23 @@ mod tests {
             osc.set_phase_modulation(depth, 1.0);
         }
         let out: Vec<f32> = (0..n)
-            .map(|i| osc.next_sample_with_offset(depth * (std::f32::consts::TAU * (k * i) as f32 / n as f32).sin()))
+            .map(|i| {
+                osc.next_sample_with_offset(
+                    depth * (std::f32::consts::TAU * (k * i) as f32 / n as f32).sin(),
+                )
+            })
             .collect();
         let mag = spectrum(&out);
         let peak = mag.iter().cloned().fold(0.0f32, f32::max);
-        let aliases = (0..n / 2).filter(|b| b % k != 0).map(|b| 20.0 * (mag[b] / peak).log10()).fold(f32::MIN, f32::max);
-        let top = (1..n / 2 / k).rev().find(|h| mag[h * k] / peak > 1e-3).unwrap_or(0) * k;
+        let aliases = (0..n / 2)
+            .filter(|b| b % k != 0)
+            .map(|b| 20.0 * (mag[b] / peak).log10())
+            .fold(f32::MIN, f32::max);
+        let top = (1..n / 2 / k)
+            .rev()
+            .find(|h| mag[h * k] / peak > 1e-3)
+            .unwrap_or(0)
+            * k;
         (aliases, top as f32 * 48_000.0 / n as f32)
     }
 
@@ -782,14 +938,26 @@ mod tests {
         for depth in [0.05, 0.25] {
             let (plain, _) = phase_modulated(171, depth, false);
             let (roomy, top) = phase_modulated(171, depth, true);
-            assert!(plain > -40.0, "depth {depth}: without room the sidebands fold back ({plain:.1} dB)");
-            assert!(roomy < -90.0, "depth {depth}: with room, aliases at {roomy:.1} dB");
-            assert!(top > 15_000.0, "depth {depth}: and still content to {top} Hz");
+            assert!(
+                plain > -40.0,
+                "depth {depth}: without room the sidebands fold back ({plain:.1} dB)"
+            );
+            assert!(
+                roomy < -90.0,
+                "depth {depth}: with room, aliases at {roomy:.1} dB"
+            );
+            assert!(
+                top > 15_000.0,
+                "depth {depth}: and still content to {top} Hz"
+            );
         }
         // a 500 Hz saw, a whole cycle deep
         let (plain, _) = phase_modulated(43, 1.0, false);
         let (roomy, top) = phase_modulated(43, 1.0, true);
-        assert!(plain > -30.0 && roomy < -70.0, "deep: {plain:.1} → {roomy:.1} dB");
+        assert!(
+            plain > -30.0 && roomy < -70.0,
+            "deep: {plain:.1} → {roomy:.1} dB"
+        );
         assert!(top > 8_000.0, "deep: content to {top} Hz");
         // no depth: the plain level
         let table = Arc::new(Wavetable::classic(2048));
@@ -801,7 +969,10 @@ mod tests {
         // a spread: harmonics stay under Nyquist even pushed 3× higher
         osc.set_spread(3.0);
         let h = table.levels[osc.level].harmonics;
-        assert!(h as f32 * 440.0 * 3.0 < 24_000.0 && h as f32 * 440.0 * 3.0 > 24_000.0 * 0.75, "{h} harmonics");
+        assert!(
+            h as f32 * 440.0 * 3.0 < 24_000.0 && h as f32 * 440.0 * 3.0 > 24_000.0 * 0.75,
+            "{h} harmonics"
+        );
         osc.set_spread(1.0);
         assert_eq!(osc.level, plain);
     }
@@ -823,31 +994,65 @@ mod tests {
     #[test]
     fn wavetable_files() {
         // the clm chunk, after an odd-sized chunk
-        let file = riff(&[(b"LIST", b"abc"), (b"clm ", b"<!>1024 10000000 wavetable (www.xferrecords.com)"), (b"data", &[0; 4])]);
+        let file = riff(&[
+            (b"LIST", b"abc"),
+            (b"clm ", b"<!>1024 10000000 wavetable (www.xferrecords.com)"),
+            (b"data", &[0; 4]),
+        ]);
         assert_eq!(clm_frame_size(&file), Some(1024));
         assert_eq!(clm_frame_size(&riff(&[(b"data", &[0; 4])])), None);
-        assert_eq!(clm_frame_size(&riff(&[(b"clm ", b"<!>3 x")])), None, "too small to be a frame");
+        assert_eq!(
+            clm_frame_size(&riff(&[(b"clm ", b"<!>3 x")])),
+            None,
+            "too small to be a frame"
+        );
         assert_eq!(clm_frame_size(b"RIFF"), None);
 
         // the declared size, then 2048s, then one short cycle, then 2048 slices
-        assert_eq!(Wavetable::from_file(&vec![0.0; 3 * 1024], Some(1024), 256).unwrap().frames(), 3);
-        assert_eq!(Wavetable::from_file(&vec![0.0; 3 * 2048], None, 256).unwrap().frames(), 3);
+        assert_eq!(
+            Wavetable::from_file(&vec![0.0; 3 * 1024], Some(1024), 256)
+                .unwrap()
+                .frames(),
+            3
+        );
+        assert_eq!(
+            Wavetable::from_file(&vec![0.0; 3 * 2048], None, 256)
+                .unwrap()
+                .frames(),
+            3
+        );
         let one = Wavetable::from_file(&vec![0.0; 3000], None, 256).unwrap();
         assert_eq!((one.frames(), one.size()), (1, 4096));
-        assert_eq!(Wavetable::from_file(&vec![0.0; 3 * 2048 + 5], None, 256).unwrap().frames(), 3);
-        assert_eq!(Wavetable::from_file(&[0.0; 8], None, 256).unwrap_err(), WavetableError::BadFrames);
+        assert_eq!(
+            Wavetable::from_file(&vec![0.0; 3 * 2048 + 5], None, 256)
+                .unwrap()
+                .frames(),
+            3
+        );
+        assert_eq!(
+            Wavetable::from_file(&[0.0; 8], None, 256).unwrap_err(),
+            WavetableError::BadFrames
+        );
 
         // thinned evenly, keeping the first and last frames: frame f is a sine of peak f + 1
-        let ramp: Vec<f32> = (0..1000).flat_map(|f| {
-            (0..64).map(move |i| (f + 1) as f32 * (i as f32 / 64.0 * std::f32::consts::TAU).sin())
-        }).collect();
+        let ramp: Vec<f32> = (0..1000)
+            .flat_map(|f| {
+                (0..64)
+                    .map(move |i| (f + 1) as f32 * (i as f32 / 64.0 * std::f32::consts::TAU).sin())
+            })
+            .collect();
         let thin = Arc::new(Wavetable::from_file(&ramp, Some(64), 10).unwrap());
         assert_eq!(thin.frames(), 10);
         let mut osc = WavetableOscillator::new(thin);
         osc.set_frequency(48_000.0 / 64.0, 48_000.0);
         osc.set_position(1.0);
-        let peak = (0..64).map(|_| osc.next_sample().abs()).fold(0.0f32, f32::max);
-        assert!((peak - 1000.0).abs() < 1.0, "the last frame is kept: {peak}");
+        let peak = (0..64)
+            .map(|_| osc.next_sample().abs())
+            .fold(0.0f32, f32::max);
+        assert!(
+            (peak - 1000.0).abs() < 1.0,
+            "the last frame is kept: {peak}"
+        );
 
         // a 600-sample cycle with harmonics 1 and 7 plays them at their own levels
         let cycle: Vec<f32> = (0..600)
@@ -871,8 +1076,14 @@ mod tests {
     fn phase_offsets_modulate() {
         let mut osc = WavetableOscillator::new(Arc::new(Wavetable::classic(1024)));
         osc.set_frequency(0.0, 48_000.0);
-        assert!((osc.next_sample_with_offset(0.25) - 1.0).abs() < 1e-4, "a quarter cycle into a sine");
-        assert!(osc.next_sample_with_offset(-0.75) > 0.999, "wraps negative offsets");
+        assert!(
+            (osc.next_sample_with_offset(0.25) - 1.0).abs() < 1e-4,
+            "a quarter cycle into a sine"
+        );
+        assert!(
+            osc.next_sample_with_offset(-0.75) > 0.999,
+            "wraps negative offsets"
+        );
     }
 
     /// (worst alias, highest true harmonic in Hz) of a bin-centred note at
@@ -893,8 +1104,15 @@ mod tests {
         let out: Vec<f32> = (0..2 * n).map(|_| osc.next_sample()).skip(n).collect();
         let mag = spectrum(&out);
         let peak = mag.iter().cloned().fold(0.0f32, f32::max);
-        let aliases = (0..n / 2).filter(|b| b % k != 0).map(|b| 20.0 * (mag[b] / peak).log10()).fold(f32::MIN, f32::max);
-        let top = (1..n / 2 / k).rev().find(|h| mag[h * k] / peak > 1e-3).unwrap_or(0) * k;
+        let aliases = (0..n / 2)
+            .filter(|b| b % k != 0)
+            .map(|b| 20.0 * (mag[b] / peak).log10())
+            .fold(f32::MIN, f32::max);
+        let top = (1..n / 2 / k)
+            .rev()
+            .find(|h| mag[h * k] / peak > 1e-3)
+            .unwrap_or(0)
+            * k;
         (aliases, top as f32 * 48_000.0 / n as f32)
     }
 
@@ -904,14 +1122,23 @@ mod tests {
             for k in [43, 171] {
                 let (plain, _) = warped(Warp::Bend(amount), 2.0 / 3.0, k, false, true);
                 let (roomy, top) = warped(Warp::Bend(amount), 2.0 / 3.0, k, true, true);
-                assert!(plain > -55.0, "bend {amount} bin {k}: without room {plain:.1} dB");
-                assert!(roomy < -90.0, "bend {amount} bin {k}: aliases at {roomy:.1} dB");
+                assert!(
+                    plain > -55.0,
+                    "bend {amount} bin {k}: without room {plain:.1} dB"
+                );
+                assert!(
+                    roomy < -90.0,
+                    "bend {amount} bin {k}: aliases at {roomy:.1} dB"
+                );
                 assert!(top > 18_000.0, "bend {amount} bin {k}: content to {top} Hz");
             }
         }
         // no bend is no change
         let table = Arc::new(Wavetable::classic(2048));
-        let (mut a, mut b) = (WavetableOscillator::new(table.clone()), WavetableOscillator::new(table));
+        let (mut a, mut b) = (
+            WavetableOscillator::new(table.clone()),
+            WavetableOscillator::new(table),
+        );
         for o in [&mut a, &mut b] {
             o.set_frequency(330.0, 48_000.0);
             o.set_position(0.5);
@@ -947,12 +1174,24 @@ mod tests {
         for (warp, position, k, limit) in cases {
             let (plain, _) = warped(warp, position, k, false, false);
             let (fixed, top) = warped(warp, position, k, true, true);
-            assert!(fixed < limit, "{warp:?} at {position} bin {k}: aliases {fixed:.1} dB");
-            assert!(fixed < plain - 25.0, "{warp:?} at {position} bin {k}: {plain:.1} → {fixed:.1} dB");
-            assert!(top > 14_000.0, "{warp:?} at {position} bin {k}: content to {top} Hz");
+            assert!(
+                fixed < limit,
+                "{warp:?} at {position} bin {k}: aliases {fixed:.1} dB"
+            );
+            assert!(
+                fixed < plain - 25.0,
+                "{warp:?} at {position} bin {k}: {plain:.1} → {fixed:.1} dB"
+            );
+            assert!(
+                top > 14_000.0,
+                "{warp:?} at {position} bin {k}: content to {top} Hz"
+            );
         }
         // a sync ratio whose cycle would pass Nyquist is held below it
-        assert_eq!(sync_ratio(16.0, 5000.0 / 48_000.0), EDGE_ROOM * 48_000.0 / 5000.0);
+        assert_eq!(
+            sync_ratio(16.0, 5000.0 / 48_000.0),
+            EDGE_ROOM * 48_000.0 / 5000.0
+        );
         assert_eq!(sync_ratio(3.0, 5000.0 / 48_000.0), 3.0);
         assert_eq!(sync_ratio(0.5, 0.01), 1.0);
     }
@@ -972,7 +1211,9 @@ mod tests {
         octave.set_frequency(200.0, 48_000.0);
         // with the harmonics sync keeps: to a third of the sample rate
         octave.set_spread(0.5 / EDGE_ROOM);
-        let err = (0..n).map(|_| (synced.next_sample() - octave.next_sample()).abs()).fold(0.0f32, f32::max);
+        let err = (0..n)
+            .map(|_| (synced.next_sample() - octave.next_sample()).abs())
+            .fold(0.0f32, f32::max);
         assert!(err < 1e-3, "sync ×2 vs octave: {err}");
         // a mirrored sine: a cycle forwards at twice the speed, then
         // backwards, sin 4πφ then −sin 4πφ (checked away from the two
@@ -985,8 +1226,10 @@ mod tests {
         for i in 0..n {
             let phi = i as f64 / n as f64;
             let y = mirrored.next_sample();
-            let want = (2.0 * std::f64::consts::TAU * phi).sin() * if phi < 0.5 { 1.0 } else { -1.0 };
-            let corner = (phi * n as f64 % (n as f64 / 2.0)).min(n as f64 / 2.0 - phi * n as f64 % (n as f64 / 2.0));
+            let want =
+                (2.0 * std::f64::consts::TAU * phi).sin() * if phi < 0.5 { 1.0 } else { -1.0 };
+            let corner = (phi * n as f64 % (n as f64 / 2.0))
+                .min(n as f64 / 2.0 - phi * n as f64 % (n as f64 / 2.0));
             if corner > 3.0 && (i % (n / 2)) > crate::minblep::LEN {
                 worst = worst.max((y - want as f32).abs());
             }

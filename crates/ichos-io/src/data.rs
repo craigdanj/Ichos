@@ -184,9 +184,16 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         // 0.5 s of decay, then 0.5 s of near-silence on both channels
         let decay = |i: usize| (i as f32 * 0.3).sin() * (-(i as f32) / 2000.0).exp();
-        let left: Vec<f32> = (0..44_100).map(|i| if i < 22_050 { decay(i) } else { 1e-8 }).collect();
-        let right: Vec<f32> = (0..44_100).map(|i| if i < 11_025 { decay(i) * 0.5 } else { 0.0 }).collect();
-        let audio = AudioData { sample_rate: 44_100, channels: vec![left, right] };
+        let left: Vec<f32> = (0..44_100)
+            .map(|i| if i < 22_050 { decay(i) } else { 1e-8 })
+            .collect();
+        let right: Vec<f32> = (0..44_100)
+            .map(|i| if i < 11_025 { decay(i) * 0.5 } else { 0.0 })
+            .collect();
+        let audio = AudioData {
+            sample_rate: 44_100,
+            channels: vec![left, right],
+        };
         let path = dir.join("ir.wav");
         write_file(&path, &audio, FileFormat::Wav(SampleFormat::Float32)).unwrap();
 
@@ -197,9 +204,16 @@ mod tests {
 
         let resampled = read_impulse_response(&path, 48_000).unwrap();
         assert_eq!(resampled.sample_rate, 48_000);
-        assert!((23_900..24_100).contains(&resampled.frames()), "{}", resampled.frames());
+        assert!(
+            (23_900..24_100).contains(&resampled.frames()),
+            "{}",
+            resampled.frames()
+        );
 
-        let silent = AudioData { sample_rate: 48_000, channels: vec![vec![0.0; 10]] };
+        let silent = AudioData {
+            sample_rate: 48_000,
+            channels: vec![vec![0.0; 10]],
+        };
         assert_eq!(silent.trimmed_tail(IR_FLOOR).frames(), 1);
         let _ = std::fs::remove_dir_all(dir);
     }

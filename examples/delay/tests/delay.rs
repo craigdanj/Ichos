@@ -116,7 +116,12 @@ fn parameters_set_after_reset_apply_without_gliding() {
 #[test]
 fn synced_time_follows_the_host_tempo() {
     // 1/8 dotted at 90 bpm: 0.75 beats of 2/3 s = 0.5 s = 24000 samples
-    let transport = Transport { playing: true, tempo: Some(90.0), position_beats: Some(0.0), ..Transport::default() };
+    let transport = Transport {
+        playing: true,
+        tempo: Some(90.0),
+        position_beats: Some(0.0),
+        ..Transport::default()
+    };
     let out = impulse_response_at(transport, |d| {
         d.params().time.set_plain(100.0); // ignored while synced
         d.params().feedback.set_plain(0.0);
@@ -124,6 +129,13 @@ fn synced_time_follows_the_host_tempo() {
         d.params().sync.set(true);
     });
     let l = &out[0];
-    assert!(l[..23_990].iter().all(|s| s.abs() < 1e-6), "nothing at the free time");
-    assert!((l[24_000] - 1.0).abs() < 1e-3, "echo on the dotted eighth: {}", l[24_000]);
+    assert!(
+        l[..23_990].iter().all(|s| s.abs() < 1e-6),
+        "nothing at the free time"
+    );
+    assert!(
+        (l[24_000] - 1.0).abs() < 1e-3,
+        "echo on the dotted eighth: {}",
+        l[24_000]
+    );
 }

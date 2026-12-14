@@ -1,7 +1,7 @@
 use super::ParamTable;
 use crate::{
-    Buffer, Event, EventKind, EventOutput, MAX_CHANNELS, OwnedBuffer, Plugin, PluginKind, ProcessConfig,
-    ProcessContext, ProcessStatus, Sample, Tail, Transport, convert,
+    Buffer, Event, EventKind, EventOutput, MAX_CHANNELS, OwnedBuffer, Plugin, PluginKind,
+    ProcessConfig, ProcessContext, ProcessStatus, Sample, Tail, Transport, convert,
 };
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
@@ -299,7 +299,9 @@ impl<P: Plugin> Shell<P> {
         let start = std::time::Instant::now();
         let status = self.run_block(transport);
         if let Some(config) = self.config {
-            self.table.process_load().record(start.elapsed(), self.frames, config.sample_rate);
+            self.table
+                .process_load()
+                .record(start.elapsed(), self.frames, config.sample_rate);
         }
         status
     }
@@ -477,8 +479,17 @@ impl Segment<'_> {
         range: std::ops::Range<usize>,
         process: Process<P, T>,
     ) -> ProcessStatus {
-        let Self { events, segment_output, output, sidechain, transport, sample_rate, offset, failed, bypassed } =
-            self;
+        let Self {
+            events,
+            segment_output,
+            output,
+            sidechain,
+            transport,
+            sample_rate,
+            offset,
+            failed,
+            bypassed,
+        } = self;
         main.with_range(range, |buffer| {
             if *failed || bypassed {
                 // Effects pass their input through; instruments go silent.
@@ -610,11 +621,22 @@ mod tests {
         fn params(&self) -> Arc<ichos_params::NoParams> {
             Arc::default()
         }
-        fn process(&mut self, buffer: &mut Buffer<'_, '_>, _: &mut ProcessContext<'_>) -> ProcessStatus {
-            buffer.channel_mut(0).iter_mut().for_each(|s| *s += TINY as f32);
+        fn process(
+            &mut self,
+            buffer: &mut Buffer<'_, '_>,
+            _: &mut ProcessContext<'_>,
+        ) -> ProcessStatus {
+            buffer
+                .channel_mut(0)
+                .iter_mut()
+                .for_each(|s| *s += TINY as f32);
             ProcessStatus::Normal
         }
-        fn process_f64(&mut self, buffer: &mut Buffer<'_, '_, f64>, _: &mut ProcessContext<'_>) -> ProcessStatus {
+        fn process_f64(
+            &mut self,
+            buffer: &mut Buffer<'_, '_, f64>,
+            _: &mut ProcessContext<'_>,
+        ) -> ProcessStatus {
             buffer.channel_mut(0).iter_mut().for_each(|s| *s += TINY);
             ProcessStatus::Normal
         }
@@ -656,7 +678,11 @@ mod tests {
 
     fn shell_with_level(level: f32) -> Shell<Level> {
         let s = shell();
-        s.table().params().find("level").unwrap().set_normalized(level);
+        s.table()
+            .params()
+            .find("level")
+            .unwrap()
+            .set_normalized(level);
         s
     }
 
@@ -711,12 +737,20 @@ mod tests {
         let level = stable_hash("level");
         s.table().midi_map().map(crate::CcMapping::new(0, 7, level));
         s.begin(6);
-        let cc = |cc, value| EventKind::ControlChange { channel: 0, cc, value };
+        let cc = |cc, value| EventKind::ControlChange {
+            channel: 0,
+            cc,
+            value,
+        };
         s.push_event(Event::new(2, cc(7, 0.5)));
         s.push_event(Event::new(3, cc(8, 0.5)));
         s.run(Transport::default());
         assert_eq!(s.output(0), &[0.0, 0.0, 0.5, 0.5, 0.5, 0.5]);
-        assert_eq!(s.output_events(), &[Event::new(3, cc(8, 0.5))], "mapped CCs are consumed");
+        assert_eq!(
+            s.output_events(),
+            &[Event::new(3, cc(8, 0.5))],
+            "mapped CCs are consumed"
+        );
         assert_eq!(s.midi_param_changes(), &[(2, level, 0.5)]);
 
         // learning: the next controller is linked and applied at once
@@ -726,7 +760,10 @@ mod tests {
         s.push_event(Event::new(0, cc(21, 1.0)));
         s.run(Transport::default());
         assert_eq!(s.output(0), &[1.0, 1.0]);
-        assert_eq!(s.table().midi_map().mappings_for(level), [crate::CcMapping::new(0, 21, level)]);
+        assert_eq!(
+            s.table().midi_map().mappings_for(level),
+            [crate::CcMapping::new(0, 21, level)]
+        );
     }
 
     #[test]

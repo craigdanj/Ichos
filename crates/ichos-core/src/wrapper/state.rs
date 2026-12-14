@@ -59,7 +59,11 @@ pub fn load_state(table: &ParamTable, custom: Option<&dyn PluginState>, data: &[
     let parts = match split(data) {
         Some(parts) => parts,
         None if data.starts_with(MAGIC) => return false,
-        None => Parts { text: data, extra: None, midi: None },
+        None => Parts {
+            text: data,
+            extra: None,
+            midi: None,
+        },
     };
     let Ok(text) = std::str::from_utf8(parts.text) else {
         return false;
@@ -109,7 +113,11 @@ fn split(data: &[u8]) -> Option<Parts<'_>> {
     let text = part()?;
     let extra = part()?;
     let midi = if version >= 3 { Some(part()?) } else { None };
-    Some(Parts { text, extra: (flags & HAS_EXTRA != 0).then_some(extra), midi })
+    Some(Parts {
+        text,
+        extra: (flags & HAS_EXTRA != 0).then_some(extra),
+        midi,
+    })
 }
 
 fn take_u32(b: &[u8]) -> Option<(u32, &[u8])> {

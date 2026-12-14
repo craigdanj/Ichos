@@ -114,7 +114,10 @@ pub fn run_with<P: Plugin>(mut plugin: P, options: Options) -> Result<(), Standa
         match saved.restore() {
             Ok(true) => println!("restored settings from {}", saved.path().display()),
             Ok(false) => {}
-            Err(e) => eprintln!("warning: couldn't restore {}: {e}; starting from the defaults", saved.path().display()),
+            Err(e) => eprintln!(
+                "warning: couldn't restore {}: {e}; starting from the defaults",
+                saved.path().display()
+            ),
         }
     }
 
@@ -180,11 +183,21 @@ pub fn run_with<P: Plugin>(mut plugin: P, options: Options) -> Result<(), Standa
         recordings.push(recording);
     }
 
-    let engine = engine::Engine::with_table(plugin, table, process_config, midi_receivers, input_audio, taps);
+    let engine = engine::Engine::with_table(
+        plugin,
+        table,
+        process_config,
+        midi_receivers,
+        input_audio,
+        taps,
+    );
     let autosave = saved.as_ref().map(|s| s.autosave(AUTOSAVE_EVERY));
     let failed = engine.failed_flag();
     let load = engine.process_load();
-    let host = Arc::new(AppHost { midi_map: P::INFO.wants_midi.then(|| engine.midi_map()), load: load.clone() });
+    let host = Arc::new(AppHost {
+        midi_map: P::INFO.wants_midi.then(|| engine.midi_map()),
+        load: load.clone(),
+    });
     let stream =
         devices::build_output_stream(&output, &stream_config, supported.sample_format(), engine)?;
     stream
@@ -217,11 +230,16 @@ pub fn run_with<P: Plugin>(mut plugin: P, options: Options) -> Result<(), Standa
     }
     let violations = ichos_core::audio_thread::total_violations();
     if violations > 0 {
-        eprintln!("warning: process() allocated, freed or blocked {violations} time(s) on the audio thread (see the reports above)");
+        eprintln!(
+            "warning: process() allocated, freed or blocked {violations} time(s) on the audio thread (see the reports above)"
+        );
     }
     if let (Some(autosave), Some(saved)) = (autosave, &saved) {
         if let Err(e) = autosave.finish() {
-            eprintln!("warning: couldn't save settings to {}: {e}", saved.path().display());
+            eprintln!(
+                "warning: couldn't save settings to {}: {e}",
+                saved.path().display()
+            );
         }
     }
     for recording in recordings {

@@ -96,7 +96,11 @@ pub struct Preset {
 
 impl Preset {
     /// Captures the current parameter values (and plugin state) under `name`.
-    pub fn capture(name: impl Into<String>, params: &dyn Params, state: Option<&dyn PluginState>) -> Self {
+    pub fn capture(
+        name: impl Into<String>,
+        params: &dyn Params,
+        state: Option<&dyn PluginState>,
+    ) -> Self {
         Self {
             name: name.into(),
             params: save_state(params),
@@ -152,7 +156,11 @@ impl Preset {
     /// The preset as file text.
     pub fn to_text(&self) -> String {
         let mut out = format!("{HEADER}\nname = {}\n", escape(&self.name));
-        for (key, value) in [("category", &self.category), ("author", &self.author), ("comment", &self.comment)] {
+        for (key, value) in [
+            ("category", &self.category),
+            ("author", &self.author),
+            ("comment", &self.comment),
+        ] {
             if !value.is_empty() {
                 out.push_str(&format!("{key} = {}\n", escape(value)));
             }
@@ -215,7 +223,9 @@ impl Preset {
 
 /// Keeps values on one line: `\n` and `\\` are escaped.
 fn escape(s: &str) -> String {
-    s.replace('\\', "\\\\").replace('\n', "\\n").replace('\r', "")
+    s.replace('\\', "\\\\")
+        .replace('\n', "\\n")
+        .replace('\r', "")
 }
 
 fn unescape(s: &str) -> String {
@@ -240,7 +250,11 @@ const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz012
 fn base64_encode(data: &[u8]) -> String {
     let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
     for chunk in data.chunks(3) {
-        let b = [chunk[0], *chunk.get(1).unwrap_or(&0), *chunk.get(2).unwrap_or(&0)];
+        let b = [
+            chunk[0],
+            *chunk.get(1).unwrap_or(&0),
+            *chunk.get(2).unwrap_or(&0),
+        ];
         let n = (b[0] as u32) << 16 | (b[1] as u32) << 8 | b[2] as u32;
         for i in 0..4 {
             if i <= chunk.len() {
@@ -297,7 +311,11 @@ pub struct PresetEntry {
 impl PresetEntry {
     /// What identifies this preset in a [`PresetSync`].
     pub fn key(&self) -> PresetKey {
-        PresetKey { source: self.source, name: self.preset.name.clone(), path: self.path.clone() }
+        PresetKey {
+            source: self.source,
+            name: self.preset.name.clone(),
+            path: self.path.clone(),
+        }
     }
 }
 
@@ -390,10 +408,19 @@ impl PresetSync {
 /// * Linux and others: `$XDG_DATA_HOME/<vendor>/<name>/presets`
 ///   (`~/.local/share/…` by default)
 pub fn user_preset_dir(info: &PluginInfo) -> Option<PathBuf> {
-    let env = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
+    let env = |k: &str| {
+        std::env::var_os(k)
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+    };
     let (vendor, name) = (file_name(info.vendor), file_name(info.name));
     if cfg!(target_os = "macos") {
-        Some(env("HOME")?.join("Library/Audio/Presets").join(vendor).join(name))
+        Some(
+            env("HOME")?
+                .join("Library/Audio/Presets")
+                .join(vendor)
+                .join(name),
+        )
     } else if cfg!(target_os = "windows") {
         Some(env("APPDATA")?.join(vendor).join(name).join("Presets"))
     } else {
@@ -406,10 +433,20 @@ pub fn user_preset_dir(info: &PluginInfo) -> Option<PathBuf> {
 fn file_name(name: &str) -> String {
     let cleaned: String = name
         .chars()
-        .map(|c| if c.is_control() || "/\\:*?\"<>|".contains(c) { '_' } else { c })
+        .map(|c| {
+            if c.is_control() || "/\\:*?\"<>|".contains(c) {
+                '_'
+            } else {
+                c
+            }
+        })
         .collect();
     let trimmed = cleaned.trim().trim_matches('.').to_string();
-    if trimmed.is_empty() { "Untitled".into() } else { trimmed }
+    if trimmed.is_empty() {
+        "Untitled".into()
+    } else {
+        trimmed
+    }
 }
 
 /// A plugin's factory presets plus the user's saved ones, and which is loaded.
@@ -456,24 +493,43 @@ impl PresetLibrary {
     /// Unreadable files are skipped. Keeps the current preset selected if it's
     /// still there.
     pub fn rescan(&mut self) {
-        let current = self.current.and_then(|i| self.entries.get(i)).map(|e| (e.source, e.preset.name.clone(), e.path.clone()));
+        let current = self
+            .current
+            .and_then(|i| self.entries.get(i))
+            .map(|e| (e.source, e.preset.name.clone(), e.path.clone()));
         let mut user = Vec::new();
         if let Some(Ok(read)) = self.dir.as_ref().map(std::fs::read_dir) {
             for path in read.flatten().map(|e| e.path()) {
                 if path.extension().and_then(|e| e.to_str()) != Some(PRESET_EXTENSION) {
                     continue;
                 }
-                if let Some(preset) = std::fs::read_to_string(&path).ok().and_then(|t| Preset::parse(&t).ok()) {
-                    user.push(PresetEntry { preset, source: PresetSource::User, path: Some(path) });
+                if let Some(preset) = std::fs::read_to_string(&path)
+                    .ok()
+                    .and_then(|t| Preset::parse(&t).ok())
+                {
+                    user.push(PresetEntry {
+                        preset,
+                        source: PresetSource::User,
+                        path: Some(path),
+                    });
                 }
             }
         }
-        let key = |e: &PresetEntry| (e.preset.category.to_lowercase(), e.preset.name.to_lowercase());
+        let key = |e: &PresetEntry| {
+            (
+                e.preset.category.to_lowercase(),
+                e.preset.name.to_lowercase(),
+            )
+        };
         user.sort_by_key(key);
         let mut factory: Vec<PresetEntry> = self
             .factory
             .iter()
-            .map(|p| PresetEntry { preset: p.clone(), source: PresetSource::Factory, path: None })
+            .map(|p| PresetEntry {
+                preset: p.clone(),
+                source: PresetSource::Factory,
+                path: None,
+            })
             .collect();
         factory.sort_by_key(key);
         self.entries = factory.into_iter().chain(user).collect();
@@ -520,7 +576,11 @@ impl PresetLibrary {
     pub fn is_modified(&self, params: &dyn Params) -> bool {
         self.current.is_some()
             && (params.list().len() != self.loaded.len()
-                || params.list().iter().zip(&self.loaded).any(|(p, v)| (p.normalized() - v).abs() > 1e-6))
+                || params
+                    .list()
+                    .iter()
+                    .zip(&self.loaded)
+                    .any(|(p, v)| (p.normalized() - v).abs() > 1e-6))
     }
 
     /// Loads preset `index` (see [`Preset::apply`]).
@@ -550,7 +610,9 @@ impl PresetLibrary {
         if n == 0 {
             return Err(PresetError::NotFound);
         }
-        let from = self.current.map_or(if step > 0 { -1 } else { 0 }, |c| c as isize);
+        let from = self
+            .current
+            .map_or(if step > 0 { -1 } else { 0 }, |c| c as isize);
         self.load((from + step).rem_euclid(n) as usize, params, host, state)
     }
 
@@ -567,7 +629,12 @@ impl PresetLibrary {
         if name.is_empty() {
             return Err(PresetError::EmptyName);
         }
-        let dir = self.dir.clone().ok_or(PresetError::Io(std::io::Error::other("no user preset folder")))?;
+        let dir = self
+            .dir
+            .clone()
+            .ok_or(PresetError::Io(std::io::Error::other(
+                "no user preset folder",
+            )))?;
         std::fs::create_dir_all(&dir)?;
         let mut preset = Preset::capture(name, params, state);
         preset.category = category.trim().to_string();
@@ -578,7 +645,10 @@ impl PresetLibrary {
         std::fs::rename(&tmp, &path)?;
         self.current = None;
         self.rescan();
-        self.current = self.entries.iter().position(|e| e.path.as_deref() == Some(path.as_path()));
+        self.current = self
+            .entries
+            .iter()
+            .position(|e| e.path.as_deref() == Some(path.as_path()));
         self.remember(params);
         Ok(())
     }
@@ -621,7 +691,15 @@ mod tests {
     }
     fn params() -> P {
         P {
-            cutoff: FloatParam::new("cutoff", "Cutoff", 1000.0, FloatRange::Linear { min: 20.0, max: 20_000.0 }),
+            cutoff: FloatParam::new(
+                "cutoff",
+                "Cutoff",
+                1000.0,
+                FloatRange::Linear {
+                    min: 20.0,
+                    max: 20_000.0,
+                },
+            ),
             voices: IntParam::new("voices", "Voices", 8, 1..=16),
         }
     }
@@ -665,7 +743,10 @@ mod tests {
         preset.comment = "two\nlines \\ slash".into();
         let back = Preset::parse(&preset.to_text()).unwrap();
         assert_eq!(back, preset);
-        assert!(matches!(Preset::parse("ichos-state 1\ncutoff = 1"), Err(PresetError::UnknownFormat)));
+        assert!(matches!(
+            Preset::parse("ichos-state 1\ncutoff = 1"),
+            Err(PresetError::UnknownFormat)
+        ));
         assert!(matches!(
             Preset::parse("ichos-preset 1\nname = x\nichos-state 1\ncutoff = loud"),
             Err(PresetError::Params(_))
@@ -680,7 +761,11 @@ mod tests {
         let preset = Preset::parse("ichos-preset 1\nname = Bright\nstate = AQI=\nichos-state 1\ncutoff = 5000\nremoved = 1\n").unwrap();
         preset.apply(&p, &DirectHost, Some(&extra)).unwrap();
         assert_eq!(p.cutoff.value(), 5000.0);
-        assert_eq!(p.voices.value(), 8, "not in the preset: back to its default");
+        assert_eq!(
+            p.voices.value(),
+            8,
+            "not in the preset: back to its default"
+        );
         assert_eq!(*extra.0.lock().unwrap(), vec![1, 2]);
     }
 
@@ -690,7 +775,10 @@ mod tests {
         let p = params();
         let factory = vec![
             Preset::parse("ichos-preset 1\nname = Init\nichos-state 1\n").unwrap(),
-            Preset::parse("ichos-preset 1\nname = Bright\ncategory = Leads\nichos-state 1\ncutoff = 9000\n").unwrap(),
+            Preset::parse(
+                "ichos-preset 1\nname = Bright\ncategory = Leads\nichos-state 1\ncutoff = 9000\n",
+            )
+            .unwrap(),
         ];
         let mut lib = PresetLibrary::with_dir(Some(dir.clone()), factory);
         assert_eq!(lib.entries().len(), 2);
@@ -708,7 +796,10 @@ mod tests {
         assert!(!lib.is_modified(&p));
         assert!(dir.join("My_ Sound.ichospreset").exists());
         assert_eq!(lib.entries().len(), 3);
-        assert_eq!(lib.entries()[lib.current().unwrap()].source, PresetSource::User);
+        assert_eq!(
+            lib.entries()[lib.current().unwrap()].source,
+            PresetSource::User
+        );
         // saving the same name replaces it
         lib.save("My: Sound", "Bass", &p, None).unwrap();
         assert_eq!(lib.entries().len(), 3);
@@ -730,7 +821,10 @@ mod tests {
         assert!(matches!(lib.delete(0), Err(PresetError::Factory)));
         lib.delete(2).unwrap();
         assert_eq!(lib.entries().len(), 2);
-        assert!(matches!(lib.save("  ", "", &p, None), Err(PresetError::EmptyName)));
+        assert!(matches!(
+            lib.save("  ", "", &p, None),
+            Err(PresetError::EmptyName)
+        ));
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -763,7 +857,11 @@ mod tests {
         assert!(!lib.is_modified(&p));
 
         // unknown or none: no preset
-        let gone = PresetKey { source: PresetSource::Factory, name: "Gone".into(), path: None };
+        let gone = PresetKey {
+            source: PresetSource::Factory,
+            name: "Gone".into(),
+            path: None,
+        };
         assert!(!lib.select(Some(&gone), &p));
         assert_eq!(lib.current(), None);
 
@@ -776,7 +874,11 @@ mod tests {
 
     #[test]
     fn preset_folders_follow_platform_conventions() {
-        let info = PluginInfo { name: "Synth/X", vendor: "Acme", ..PluginInfo::instrument() };
+        let info = PluginInfo {
+            name: "Synth/X",
+            vendor: "Acme",
+            ..PluginInfo::instrument()
+        };
         let dir = user_preset_dir(&info).unwrap();
         let s = dir.to_string_lossy();
         assert!(s.contains("Acme") && s.contains("Synth_X"), "{s}");

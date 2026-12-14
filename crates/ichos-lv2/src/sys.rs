@@ -133,8 +133,13 @@ pub const INSTANCE_ACCESS: &str = "http://lv2plug.in/ns/ext/instance-access";
 pub type LV2UI_Handle = *mut c_void;
 pub type LV2UI_Controller = *mut c_void;
 /// `port_protocol` 0: a control port's `f32` value.
-pub type LV2UI_Write_Function =
-    unsafe extern "C" fn(controller: LV2UI_Controller, port: u32, size: u32, protocol: u32, buffer: *const c_void);
+pub type LV2UI_Write_Function = unsafe extern "C" fn(
+    controller: LV2UI_Controller,
+    port: u32,
+    size: u32,
+    protocol: u32,
+    buffer: *const c_void,
+);
 
 #[repr(C)]
 pub struct LV2UI_Descriptor {
@@ -149,7 +154,15 @@ pub struct LV2UI_Descriptor {
         features: *const *const LV2_Feature,
     ) -> LV2UI_Handle,
     pub cleanup: unsafe extern "C" fn(ui: LV2UI_Handle),
-    pub port_event: Option<unsafe extern "C" fn(ui: LV2UI_Handle, port: u32, size: u32, format: u32, buffer: *const c_void)>,
+    pub port_event: Option<
+        unsafe extern "C" fn(
+            ui: LV2UI_Handle,
+            port: u32,
+            size: u32,
+            format: u32,
+            buffer: *const c_void,
+        ),
+    >,
     pub extension_data: Option<unsafe extern "C" fn(uri: *const c_char) -> *const c_void>,
 }
 

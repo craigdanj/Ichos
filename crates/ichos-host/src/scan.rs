@@ -162,8 +162,14 @@ impl IsolatedScan {
     /// Helpers from the host's own executable, 30 seconds each, as many at
     /// once as there are cores (at most 8).
     pub fn new() -> Self {
-        let jobs = std::thread::available_parallelism().map_or(4, |n| n.get()).min(8);
-        Self { helper: None, timeout: Duration::from_secs(30), jobs }
+        let jobs = std::thread::available_parallelism()
+            .map_or(4, |n| n.get())
+            .min(8);
+        Self {
+            helper: None,
+            timeout: Duration::from_secs(30),
+            jobs,
+        }
     }
 
     /// Runs this program as the helper instead of the host's executable.
@@ -191,28 +197,39 @@ impl IsolatedScan {
 
     /// Scans these `.clap` files and `.vst3` bundles.
     pub fn scan_files(&self, files: &[PathBuf]) -> ScanReport {
-        let program = match self.helper.clone().map(Ok).unwrap_or_else(std::env::current_exe) {
+        let program = match self
+            .helper
+            .clone()
+            .map(Ok)
+            .unwrap_or_else(std::env::current_exe)
+        {
             Ok(p) => p,
             Err(e) => {
                 let why = ScanFailure::Error(format!("no helper program: {e}"));
-                return ScanReport { plugins: Vec::new(), failures: files.iter().map(|f| (f.clone(), why.clone())).collect() };
+                return ScanReport {
+                    plugins: Vec::new(),
+                    failures: files.iter().map(|f| (f.clone(), why.clone())).collect(),
+                };
             }
         };
         let next = Arc::new(Mutex::new(0usize));
-        let results: Arc<Mutex<Vec<Option<FileResult>>>> = Arc::new(Mutex::new(vec![None; files.len()]));
+        let results: Arc<Mutex<Vec<Option<FileResult>>>> =
+            Arc::new(Mutex::new(vec![None; files.len()]));
         std::thread::scope(|scope| {
             for _ in 0..self.jobs.min(files.len()) {
                 let (next, results, program) = (next.clone(), results.clone(), &program);
-                scope.spawn(move || loop {
-                    let i = {
-                        let mut n = next.lock().unwrap_or_else(|e| e.into_inner());
-                        let i = *n;
-                        *n += 1;
-                        i
-                    };
-                    let Some(file) = files.get(i) else { break };
-                    let result = scan_one(program, file, self.timeout);
-                    results.lock().unwrap_or_else(|e| e.into_inner())[i] = Some(result);
+                scope.spawn(move || {
+                    loop {
+                        let i = {
+                            let mut n = next.lock().unwrap_or_else(|e| e.into_inner());
+                            let i = *n;
+                            *n += 1;
+                            i
+                        };
+                        let Some(file) = files.get(i) else { break };
+                        let result = scan_one(program, file, self.timeout);
+                        results.lock().unwrap_or_else(|e| e.into_inner())[i] = Some(result);
+                    }
                 });
             }
         });
@@ -239,11 +256,25 @@ fn scan_one(program: &Path, file: &Path, timeout: Duration) -> FileResult {
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
-        .map_err(|e| ScanFailure::Error(format!("couldn't start the helper {}: {e}", program.display())))?;
+        .map_err(|e| {
+            ScanFailure::Error(format!(
+                "couldn't start the helper {}: {e}",
+                program.display()
+            ))
+        })?;
     // read the answer on its own thread, so a chatty plugin can't fill the pipe
     let stdout = child.stdout.take().expect("piped");
     let reader = std::thread::spawn(move || {
-        BufReader::new(stdout).split(b'\n').map_while(Result::ok).filter_map(|l| String::from_utf8(l).ok()?.strip_prefix(MARK).map(str::to_owned)).collect::<Vec<String>>()
+        BufReader::new(stdout)
+            .split(b'\n')
+            .map_while(Result::ok)
+            .filter_map(|l| {
+                String::from_utf8(l)
+                    .ok()?
+                    .strip_prefix(MARK)
+                    .map(str::to_owned)
+            })
+            .collect::<Vec<String>>()
     });
     let start = Instant::now();
     let status = loop {
@@ -265,7 +296,11 @@ fn scan_one(program: &Path, file: &Path, timeout: Duration) -> FileResult {
         let fields: Vec<String> = line.split('\t').map(unescape).collect();
         match fields.first().map(String::as_str) {
             Some("plugin") if fields.len() == 8 => found.push(PluginDescription {
-                format: if fields[1] == "vst3" { PluginFormat::Vst3 } else { PluginFormat::Clap },
+                format: if fields[1] == "vst3" {
+                    PluginFormat::Vst3
+                } else {
+                    PluginFormat::Clap
+                },
                 path: PathBuf::from(OsString::from(&fields[2])),
                 id: fields[3].clone(),
                 name: fields[4].clone(),
@@ -273,7 +308,11 @@ fn scan_one(program: &Path, file: &Path, timeout: Duration) -> FileResult {
                 version: fields[6].clone(),
                 instrument: fields[7] == "1",
             }),
-            Some("error") => return Err(ScanFailure::Error(fields.get(1).cloned().unwrap_or_default())),
+            Some("error") => {
+                return Err(ScanFailure::Error(
+                    fields.get(1).cloned().unwrap_or_default(),
+                ));
+            }
             Some("done") => done = true,
             _ => {}
         }
@@ -300,7 +339,10 @@ fn describe_exit(status: std::process::ExitStatus) -> String {
 }
 
 fn escape(s: &str) -> String {
-    s.replace('\\', "\\\\").replace('\t', "\\t").replace('\n', "\\n").replace('\r', "\\r")
+    s.replace('\\', "\\\\")
+        .replace('\t', "\\t")
+        .replace('\n', "\\n")
+        .replace('\r', "\\r")
 }
 
 fn unescape(s: &str) -> String {
@@ -339,7 +381,12 @@ pub fn scan_helper_main() {
             .iter()
             .map(|d| {
                 let fields = [
-                    if d.format == PluginFormat::Vst3 { "vst3" } else { "clap" }.to_owned(),
+                    if d.format == PluginFormat::Vst3 {
+                        "vst3"
+                    } else {
+                        "clap"
+                    }
+                    .to_owned(),
                     d.path.to_string_lossy().into_owned(),
                     d.id.clone(),
                     d.name.clone(),
@@ -347,7 +394,14 @@ pub fn scan_helper_main() {
                     d.version.clone(),
                     if d.instrument { "1" } else { "0" }.to_owned(),
                 ];
-                format!("{MARK}plugin\t{}\n", fields.iter().map(|f| escape(f)).collect::<Vec<_>>().join("\t"))
+                format!(
+                    "{MARK}plugin\t{}\n",
+                    fields
+                        .iter()
+                        .map(|f| escape(f))
+                        .collect::<Vec<_>>()
+                        .join("\t")
+                )
             })
             .collect::<String>(),
         Err(e) => format!("{MARK}error\t{}\n", escape(&e.0)),

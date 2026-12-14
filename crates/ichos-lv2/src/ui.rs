@@ -59,7 +59,8 @@ impl Link {
         let params = self.shared.layout.params.clone();
         self.host.drain(|edit| {
             let (ParamEdit::Begin(hash) | ParamEdit::Set(hash, _) | ParamEdit::End(hash)) = edit;
-            let Some((index, param)) = table.index_of(hash).and_then(|i| Some((i, table.get(i)?))) else {
+            let Some((index, param)) = table.index_of(hash).and_then(|i| Some((i, table.get(i)?)))
+            else {
                 return;
             };
             let port = params.start + index as u32;
@@ -71,7 +72,9 @@ impl Link {
                     } else {
                         param.plain_of(normalized)
                     };
-                    unsafe { (self.write)(self.controller, port, 4, 0, (&value as *const f32).cast()) };
+                    unsafe {
+                        (self.write)(self.controller, port, 4, 0, (&value as *const f32).cast())
+                    };
                 }
                 ParamEdit::Begin(_) | ParamEdit::End(_) => {
                     if let Some(t) = self.touch {
@@ -97,13 +100,16 @@ unsafe extern "C" fn instantiate<P: Plugin>(
     widget: *mut *mut c_void,
     features: *const *const LV2_Feature,
 ) -> LV2UI_Handle {
-    let ours = !plugin.is_null() && unsafe { CStr::from_ptr(plugin) }.to_bytes() == plugin_uri::<P>().as_bytes();
+    let ours = !plugin.is_null()
+        && unsafe { CStr::from_ptr(plugin) }.to_bytes() == plugin_uri::<P>().as_bytes();
     let handle = unsafe { feature::<c_void>(features, INSTANCE_ACCESS) }.filter(|h| !h.is_null());
     let parent = unsafe { feature::<c_void>(features, UI_PARENT) }.filter(|p| !p.is_null());
     let (true, Some(handle), Some(parent)) = (ours, handle, parent) else {
         return std::ptr::null_mut(); // a UI for another plugin, or a host without what we need
     };
-    let touch = unsafe { feature::<LV2UI_Touch>(features, UI_TOUCH) }.filter(|t| !t.is_null()).map(|t| unsafe { *t });
+    let touch = unsafe { feature::<LV2UI_Touch>(features, UI_TOUCH) }
+        .filter(|t| !t.is_null())
+        .map(|t| unsafe { *t });
     let resize = unsafe { feature::<LV2UI_Resize>(features, UI_RESIZE) }.filter(|r| !r.is_null());
     let shared = unsafe { &*(handle as *const Handle<P>) }.ui.clone();
     let result = catch_unwind(AssertUnwindSafe(|| {
@@ -125,7 +131,13 @@ unsafe extern "C" fn instantiate<P: Plugin>(
             host = host
                 .with_presets(shared.table.preset_sync().clone())
                 .with_process_load(shared.table.process_load().clone());
-            Link { shared: shared.clone(), host: Arc::new(host), write, controller, touch }
+            Link {
+                shared: shared.clone(),
+                host: Arc::new(host),
+                write,
+                controller,
+                touch,
+            }
         });
         let mut editor = shared.editor.lock().unwrap_or_else(|e| e.into_inner());
         let editor = editor.as_mut()?;
@@ -135,13 +147,18 @@ unsafe extern "C" fn instantiate<P: Plugin>(
         let window = ParentWindow::Win32(parent as *mut c_void);
         #[cfg(not(any(target_os = "macos", target_os = "windows")))]
         let window = ParentWindow::X11(parent as usize as u64);
-        let opened = editor.attach(window, link.host.clone() as Arc<dyn GuiHost>, 1.0).ok()?;
+        let opened = editor
+            .attach(window, link.host.clone() as Arc<dyn GuiHost>, 1.0)
+            .ok()?;
         if let Some(resize) = resize {
             let (w, h) = opened.size();
             let resize = unsafe { &*resize };
             unsafe { (resize.ui_resize)(resize.handle, w as i32, h as i32) };
         }
-        Some(Box::new(Ui { link, window: Some(opened) }))
+        Some(Box::new(Ui {
+            link,
+            window: Some(opened),
+        }))
     }));
     match result {
         Ok(Some(ui)) => {

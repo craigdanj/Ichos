@@ -140,10 +140,15 @@ mod tests {
         assert_eq!(o.record.as_deref(), Some(std::path::Path::new("out.wav")));
         assert_eq!(o.record_format, ichos_io::SampleFormat::Int24);
         assert_eq!(parse(&[]).unwrap().unwrap(), Options::default());
-        let o = parse(&["--state", "a.ichosstate", "--fresh"]).unwrap().unwrap();
+        let o = parse(&["--state", "a.ichosstate", "--fresh"])
+            .unwrap()
+            .unwrap();
         assert_eq!(o.state, StateFile::At("a.ichosstate".into()));
         assert!(o.fresh);
-        assert_eq!(parse(&["--no-state"]).unwrap().unwrap().state, StateFile::Off);
+        assert_eq!(
+            parse(&["--no-state"]).unwrap().unwrap().state,
+            StateFile::Off
+        );
     }
 
     #[test]

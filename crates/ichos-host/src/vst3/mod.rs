@@ -395,7 +395,11 @@ impl Vst3Plugin {
 
     /// Asks the controller which parameters MIDI controllers drive.
     fn read_midi_map(&mut self) {
-        self.midi_map = self.controller.as_ref().and_then(|c| c.cast::<IMidiMapping>()).map(|m| read_assignments(&m));
+        self.midi_map = self
+            .controller
+            .as_ref()
+            .and_then(|c| c.cast::<IMidiMapping>())
+            .map(|m| read_assignments(&m));
     }
 
     /// Gives a separate controller the component's current state.
@@ -591,7 +595,11 @@ impl HostedPlugin for Vst3Plugin {
             for e in events {
                 // controllers, pressure and bend reach VST3 plugins as the
                 // parameters they map them to
-                if let Some((id, value)) = self.midi_map.as_deref().and_then(|m| midi_param(m, &e.kind)) {
+                if let Some((id, value)) = self
+                    .midi_map
+                    .as_deref()
+                    .and_then(|m| midi_param(m, &e.kind))
+                {
                     self.in_params.add(id, e.time as i32, value);
                     if self.midi_values.len() < self.midi_values.capacity() {
                         self.midi_values.push((id, value));
@@ -922,7 +930,14 @@ fn read_assignments(mapping: &ComPtr<IMidiMapping>) -> Box<MidiAssignments> {
     for (channel, row) in map.iter_mut().enumerate() {
         for (control, slot) in row.iter_mut().enumerate() {
             let mut id = NO_PARAM;
-            let found = unsafe { mapping.getMidiControllerAssignment(0, channel as i16, control as CtrlNumber, &mut id) };
+            let found = unsafe {
+                mapping.getMidiControllerAssignment(
+                    0,
+                    channel as i16,
+                    control as CtrlNumber,
+                    &mut id,
+                )
+            };
             if found == kResultTrue {
                 *slot = id;
             }
@@ -935,9 +950,19 @@ fn read_assignments(mapping: &ComPtr<IMidiMapping>) -> Box<MidiAssignments> {
 /// pitch bend event sets, if the plugin maps it.
 fn midi_param(map: &MidiAssignments, kind: &EventKind) -> Option<(ParamID, f64)> {
     let (channel, control, value) = match *kind {
-        EventKind::ControlChange { channel, cc, value } if cc < 128 => (channel, cc as usize, value as f64),
-        EventKind::ChannelPressure { channel, pressure } => (channel, ControllerNumbers_::kAfterTouch as usize, pressure as f64),
-        EventKind::PitchBend { channel, value } => (channel, ControllerNumbers_::kPitchBend as usize, (value as f64 + 1.0) / 2.0),
+        EventKind::ControlChange { channel, cc, value } if cc < 128 => {
+            (channel, cc as usize, value as f64)
+        }
+        EventKind::ChannelPressure { channel, pressure } => (
+            channel,
+            ControllerNumbers_::kAfterTouch as usize,
+            pressure as f64,
+        ),
+        EventKind::PitchBend { channel, value } => (
+            channel,
+            ControllerNumbers_::kPitchBend as usize,
+            (value as f64 + 1.0) / 2.0,
+        ),
         _ => return None,
     };
     let id = *map.get(channel as usize)?.get(control)?;
@@ -1041,7 +1066,13 @@ mod midi_tests {
     }
 
     impl IMidiMappingTrait for Mapping {
-        unsafe fn getMidiControllerAssignment(&self, bus: int32, channel: int16, control: CtrlNumber, id: *mut ParamID) -> tresult {
+        unsafe fn getMidiControllerAssignment(
+            &self,
+            bus: int32,
+            channel: int16,
+            control: CtrlNumber,
+            id: *mut ParamID,
+        ) -> tresult {
             let found = match (bus, channel, control) {
                 (0, 0, 74) => 7,
                 (0, 1, 128) => 8,
@@ -1055,22 +1086,65 @@ mod midi_tests {
 
     #[test]
     fn controllers_pressure_and_bend_become_parameters() {
-        let mapping = ComWrapper::new(Mapping).to_com_ptr::<IMidiMapping>().unwrap();
+        let mapping = ComWrapper::new(Mapping)
+            .to_com_ptr::<IMidiMapping>()
+            .unwrap();
         let map = read_assignments(&mapping);
-        let cc = |channel, cc, value| midi_param(&map, &EventKind::ControlChange { channel, cc, value });
+        let cc =
+            |channel, cc, value| midi_param(&map, &EventKind::ControlChange { channel, cc, value });
         assert_eq!(cc(0, 74, 0.25), Some((7, 0.25)));
         assert_eq!(cc(1, 74, 0.25), None);
         assert_eq!(cc(0, 1, 0.5), None);
-        assert_eq!(midi_param(&map, &EventKind::ChannelPressure { channel: 1, pressure: 0.75 }), Some((8, 0.75)));
-        assert_eq!(midi_param(&map, &EventKind::ChannelPressure { channel: 0, pressure: 0.75 }), None);
+        assert_eq!(
+            midi_param(
+                &map,
+                &EventKind::ChannelPressure {
+                    channel: 1,
+                    pressure: 0.75
+                }
+            ),
+            Some((8, 0.75))
+        );
+        assert_eq!(
+            midi_param(
+                &map,
+                &EventKind::ChannelPressure {
+                    channel: 0,
+                    pressure: 0.75
+                }
+            ),
+            None
+        );
         // bend −1..1 to 0..1, centre at ½
-        for (channel, value, want) in [(0u8, 0.0f32, 0.5f64), (3, -1.0, 0.0), (15, 1.0, 1.0), (2, 0.5, 0.75)] {
-            assert_eq!(midi_param(&map, &EventKind::PitchBend { channel, value }), Some((100 + channel as u32, want)));
+        for (channel, value, want) in [
+            (0u8, 0.0f32, 0.5f64),
+            (3, -1.0, 0.0),
+            (15, 1.0, 1.0),
+            (2, 0.5, 0.75),
+        ] {
+            assert_eq!(
+                midi_param(&map, &EventKind::PitchBend { channel, value }),
+                Some((100 + channel as u32, want))
+            );
         }
         // notes still travel as events
-        let on = EventKind::NoteOn { channel: 0, key: 60, velocity: 1.0, note_id: -1 };
+        let on = EventKind::NoteOn {
+            channel: 0,
+            key: 60,
+            velocity: 1.0,
+            note_id: -1,
+        };
         assert_eq!(midi_param(&map, &on), None);
         assert!(to_vst_event(&IchosEvent::new(0, on)).is_some());
-        assert!(to_vst_event(&IchosEvent::new(0, EventKind::PitchBend { channel: 0, value: 0.0 })).is_none());
+        assert!(
+            to_vst_event(&IchosEvent::new(
+                0,
+                EventKind::PitchBend {
+                    channel: 0,
+                    value: 0.0
+                }
+            ))
+            .is_none()
+        );
     }
 }

@@ -52,7 +52,11 @@ impl Default for DelayParams {
             ),
             ping_pong: BoolParam::new("ping_pong", "Ping-pong", false),
             sync: BoolParam::new("sync", "Sync", false),
-            note: EnumParam::new("note", "Note", NoteValue::new(1, 8, ichos::tempo::Feel::Dotted)),
+            note: EnumParam::new(
+                "note",
+                "Note",
+                NoteValue::new(1, 8, ichos::tempo::Feel::Dotted),
+            ),
         }
     }
 }

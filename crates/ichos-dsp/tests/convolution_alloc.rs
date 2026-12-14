@@ -27,7 +27,9 @@ unsafe impl GlobalAlloc for Counting {
 static GLOBAL: Counting = Counting;
 
 fn ir(n: usize, seed: f32) -> Vec<f32> {
-    (0..n).map(|i| ((i as f32 * seed).sin()) * (-(i as f32) / 20_000.0).exp()).collect()
+    (0..n)
+        .map(|i| ((i as f32 * seed).sin()) * (-(i as f32) / 20_000.0).exp())
+        .collect()
 }
 
 #[test]
@@ -58,5 +60,8 @@ fn processing_loading_and_retiring_do_not_allocate() {
     conv.reset();
     reverb.reset();
     assert_eq!(CALLS.load(Ordering::SeqCst), before);
-    assert!(retired.is_some(), "the crossfade finished and handed the old impulse back");
+    assert!(
+        retired.is_some(),
+        "the crossfade finished and handed the old impulse back"
+    );
 }

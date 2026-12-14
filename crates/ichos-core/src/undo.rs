@@ -128,7 +128,11 @@ impl UndoHistory {
         let mut s = self.lock();
         let hash = param.hash();
         if !s.gestures.iter().any(|g| g.hash == hash) {
-            s.gestures.push(Gesture { hash, before: param.normalized(), started: Instant::now() });
+            s.gestures.push(Gesture {
+                hash,
+                before: param.normalized(),
+                started: Instant::now(),
+            });
         }
     }
 
@@ -139,7 +143,11 @@ impl UndoHistory {
             return;
         };
         let gesture = s.gestures.swap_remove(i);
-        let change = Change { hash, before: gesture.before, after: param.normalized() };
+        let change = Change {
+            hash,
+            before: gesture.before,
+            after: param.normalized(),
+        };
         if change.before == change.after {
             return;
         }
@@ -192,9 +200,16 @@ impl UndoHistory {
         let Some((label, _, changes)) = s.group.take() else {
             return;
         };
-        let changes: Vec<Change> = changes.into_iter().filter(|c| c.before != c.after).collect();
+        let changes: Vec<Change> = changes
+            .into_iter()
+            .filter(|c| c.before != c.after)
+            .collect();
         if !changes.is_empty() {
-            s.push(Action { label, changes, merge_until: None });
+            s.push(Action {
+                label,
+                changes,
+                merge_until: None,
+            });
         }
     }
 
@@ -220,8 +235,15 @@ impl UndoHistory {
         }
         let label = action.label.clone();
         let mut s = self.lock();
-        let action = Action { merge_until: None, ..action };
-        if undo { s.redo.push(action) } else { s.undo.push(action) }
+        let action = Action {
+            merge_until: None,
+            ..action
+        };
+        if undo {
+            s.redo.push(action)
+        } else {
+            s.undo.push(action)
+        }
         Some(label)
     }
 }
@@ -235,7 +257,9 @@ pub struct UndoHost {
 
 impl std::fmt::Debug for UndoHost {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("UndoHost").field("history", &self.history).finish_non_exhaustive()
+        f.debug_struct("UndoHost")
+            .field("history", &self.history)
+            .finish_non_exhaustive()
     }
 }
 
@@ -308,7 +332,7 @@ impl GuiHost for UndoHost {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{DirectHost, QueuedHost, ParamEdit};
+    use crate::{DirectHost, ParamEdit, QueuedHost};
     use ichos_params::{FloatParam, FloatRange};
 
     struct P {
@@ -322,7 +346,10 @@ mod tests {
     }
     fn params() -> P {
         let r = || FloatRange::Linear { min: 0.0, max: 1.0 };
-        P { a: FloatParam::new("a", "A", 0.0, r()), b: FloatParam::new("b", "B", 0.0, r()) }
+        P {
+            a: FloatParam::new("a", "A", 0.0, r()),
+            b: FloatParam::new("b", "B", 0.0, r()),
+        }
     }
     fn host() -> UndoHost {
         UndoHost::new(Arc::new(DirectHost), Arc::new(UndoHistory::new()))
@@ -365,7 +392,10 @@ mod tests {
         h.undo(&p);
         assert!(h.history().can_redo());
         click(&h, &p.b, 0.0); // no change
-        assert!(h.history().can_redo(), "an edit that changed nothing isn't a step");
+        assert!(
+            h.history().can_redo(),
+            "an edit that changed nothing isn't a step"
+        );
         click(&h, &p.b, 0.4);
         assert!(!h.history().can_redo());
     }
@@ -414,14 +444,23 @@ mod tests {
         let mut edits = Vec::new();
         queued.drain(|e| edits.push(e));
         let id = p.a.hash();
-        assert_eq!(edits, vec![ParamEdit::Begin(id), ParamEdit::Set(id, 0.0), ParamEdit::End(id)]);
+        assert_eq!(
+            edits,
+            vec![
+                ParamEdit::Begin(id),
+                ParamEdit::Set(id, 0.0),
+                ParamEdit::End(id)
+            ]
+        );
         assert!(!h.history().can_undo() && h.history().can_redo());
     }
 
     #[test]
     fn a_preset_load_is_one_step() {
         let (p, h) = (params(), host());
-        let preset = crate::Preset::parse("ichos-preset 1\nname = Wide\nichos-state 1\na = 0.5\nb = 0.6\n").unwrap();
+        let preset =
+            crate::Preset::parse("ichos-preset 1\nname = Wide\nichos-state 1\na = 0.5\nb = 0.6\n")
+                .unwrap();
         preset.apply(&p, &h, None).unwrap();
         assert_eq!(h.history().undo_label().as_deref(), Some("Preset: Wide"));
         h.undo(&p);

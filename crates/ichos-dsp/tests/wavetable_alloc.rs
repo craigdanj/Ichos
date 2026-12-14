@@ -5,8 +5,8 @@
 #![allow(unsafe_code)]
 
 use ichos_dsp::{MinBlep, Warp, Wavetable, WavetableOscillator};
-use std::sync::Arc;
 use std::alloc::{GlobalAlloc, Layout, System};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 struct Counting;
@@ -36,7 +36,14 @@ fn warps_and_edges_do_not_allocate() {
     let before = CALLS.load(Ordering::SeqCst);
     for i in 0..300 {
         let n = [1, 64, 1000, 333][i % 4];
-        osc.set_warp([Warp::Sync(2.3), Warp::Mirror, Warp::Sync(11.7), Warp::Bend(0.5)][i % 4]);
+        osc.set_warp(
+            [
+                Warp::Sync(2.3),
+                Warp::Mirror,
+                Warp::Sync(11.7),
+                Warp::Bend(0.5),
+            ][i % 4],
+        );
         osc.set_frequency([55.0, 2000.0, 9000.0][i % 3], 48_000.0);
         osc.set_position((i % 7) as f32 / 6.0);
         osc.render(&mut buf[..n]);

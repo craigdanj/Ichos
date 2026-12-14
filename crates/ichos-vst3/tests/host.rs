@@ -315,7 +315,10 @@ fn behaves_like_a_vst3_plugin() {
         all_ids.push(midi.id);
         for id in all_ids {
             for v in [0.0, 1.0] {
-                assert_eq!(controller.getParamStringByValue(id, v, &mut text), kResultOk);
+                assert_eq!(
+                    controller.getParamStringByValue(id, v, &mut text),
+                    kResultOk
+                );
                 let mut back = -1.0;
                 assert_eq!(
                     controller.getParamValueByString(id, text.as_mut_ptr(), &mut back),
@@ -323,7 +326,11 @@ fn behaves_like_a_vst3_plugin() {
                     "id {id}: {:?} doesn't read back",
                     wide(&text)
                 );
-                assert!((back - v).abs() < 1e-6, "id {id}: {v} -> {:?} -> {back}", wide(&text));
+                assert!(
+                    (back - v).abs() < 1e-6,
+                    "id {id}: {v} -> {:?} -> {back}",
+                    wide(&text)
+                );
             }
         }
 

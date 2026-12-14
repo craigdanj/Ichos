@@ -258,7 +258,9 @@ impl EventKind {
                     3,
                 )
             }
-            Self::NoteExpression { .. } | Self::NoteEnd { .. } | Self::ParamMod { .. } => ([0; 3], 0),
+            Self::NoteExpression { .. } | Self::NoteEnd { .. } | Self::ParamMod { .. } => {
+                ([0; 3], 0)
+            }
         }
     }
 }

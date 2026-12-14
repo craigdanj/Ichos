@@ -83,7 +83,13 @@ impl Default for ProcessConfig {
     /// 48 kHz, blocks of up to 512 frames, stereo in and out, real time:
     /// for tests, as `ProcessConfig { sample_rate: 44_100.0, ..Default::default() }`.
     fn default() -> Self {
-        Self { sample_rate: 48_000.0, max_block_frames: 512, input_channels: 2, output_channels: 2, realtime: true }
+        Self {
+            sample_rate: 48_000.0,
+            max_block_frames: 512,
+            input_channels: 2,
+            output_channels: 2,
+            realtime: true,
+        }
     }
 }
 
@@ -109,7 +115,13 @@ impl<'a> ProcessContext<'a> {
     /// A block with `events` in and `output_events` out, at `sample_rate`,
     /// with no sidechain and a stopped transport.
     pub fn new(events: &'a [Event], output_events: &'a mut EventOutput, sample_rate: f64) -> Self {
-        Self { events, output_events, sidechain: &[], transport: Transport::default(), sample_rate }
+        Self {
+            events,
+            output_events,
+            sidechain: &[],
+            transport: Transport::default(),
+            sample_rate,
+        }
     }
 
     /// With the host's transport (tempo, position, playing).

@@ -30,7 +30,12 @@ pub(crate) fn check_tools() -> Result<()> {
 }
 
 #[cfg(not(target_os = "macos"))]
-pub(crate) fn build(_pkg: &Package, _clap: &Path, _out: &Path, _universal: bool) -> Result<PathBuf> {
+pub(crate) fn build(
+    _pkg: &Package,
+    _clap: &Path,
+    _out: &Path,
+    _universal: bool,
+) -> Result<PathBuf> {
     Err("AU plugins can only be built on macOS".into())
 }
 

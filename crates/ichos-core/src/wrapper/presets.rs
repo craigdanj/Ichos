@@ -11,7 +11,9 @@ const MAX_PRESET: u64 = 16 * 1024 * 1024;
 /// `P`'s factory presets followed by the user's saved ones, in the order
 /// [`PresetLibrary::entries`] gives them. Main thread.
 pub fn host_presets<P: Plugin>() -> Vec<PresetEntry> {
-    PresetLibrary::new(&P::INFO, P::factory_presets()).entries().to_vec()
+    PresetLibrary::new(&P::INFO, P::factory_presets())
+        .entries()
+        .to_vec()
 }
 
 /// Reads a `.ichospreset` file.
@@ -65,7 +67,10 @@ mod tests {
 
     #[test]
     fn applies_everything_but_bypass() {
-        let range = FloatRange::Linear { min: 0.0, max: 10.0 };
+        let range = FloatRange::Linear {
+            min: 0.0,
+            max: 10.0,
+        };
         let p = Arc::new(P2 {
             a: FloatParam::new("a", "A", 1.0, range),
             b: FloatParam::new("b", "B", 2.0, range),
@@ -78,9 +83,16 @@ mod tests {
         apply_preset(&table, None, &preset).unwrap();
         assert_eq!(p.a.plain(), 4.0);
         assert_eq!(p.b.plain(), 2.0, "unmentioned: default");
-        assert_eq!(bypass.normalized(), 1.0, "bypass is the host's, not the preset's");
+        assert_eq!(
+            bypass.normalized(),
+            1.0,
+            "bypass is the host's, not the preset's"
+        );
 
-        let bad = Preset { params: "nonsense".into(), ..Preset::default() };
+        let bad = Preset {
+            params: "nonsense".into(),
+            ..Preset::default()
+        };
         assert!(apply_preset(&table, None, &bad).is_err());
         assert_eq!(p.a.plain(), 4.0);
     }

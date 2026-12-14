@@ -4,9 +4,9 @@
 use crate::devices::{self, Render};
 use crate::engine::{Engine, Taps};
 use crate::{MAX_BLOCK_FRAMES, SavedState, StandaloneError, fail};
-use ichos_core::wrapper::ParamTable;
 use cpal::traits::{DeviceTrait, StreamTrait};
 use cpal::{FromSample, SizedSample, Stream};
+use ichos_core::wrapper::ParamTable;
 use ichos_core::{EventKind, EventSender, Plugin, event_queue};
 use midir::{MidiInput, MidiInputConnection};
 use std::sync::atomic::{AtomicBool, Ordering};

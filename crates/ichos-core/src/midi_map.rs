@@ -45,7 +45,13 @@ pub struct CcMapping {
 impl CcMapping {
     /// A link over the parameter's whole range.
     pub fn new(channel: u8, cc: u8, param: ParamHash) -> Self {
-        Self { channel, cc, param, min: 0.0, max: 1.0 }
+        Self {
+            channel,
+            cc,
+            param,
+            min: 0.0,
+            max: 1.0,
+        }
     }
 
     /// The normalized parameter value for a controller value in `0.0..=1.0`.
@@ -107,7 +113,9 @@ impl Default for MidiMap {
 impl MidiMap {
     pub fn new() -> Self {
         Self {
-            slots: (0..CHANNELS * CONTROLLERS).map(|_| AtomicU64::new(0)).collect(),
+            slots: (0..CHANNELS * CONTROLLERS)
+                .map(|_| AtomicU64::new(0))
+                .collect(),
             learning: AtomicU64::new(0),
             changes: AtomicU32::new(0),
         }
@@ -183,7 +191,9 @@ impl MidiMap {
         for slot in self.slots.iter() {
             let bits = slot.load(Ordering::Acquire);
             if bits & VALID != 0 && bits as u32 == param {
-                any |= slot.compare_exchange(bits, 0, Ordering::AcqRel, Ordering::Relaxed).is_ok();
+                any |= slot
+                    .compare_exchange(bits, 0, Ordering::AcqRel, Ordering::Relaxed)
+                    .is_ok();
             }
         }
         any
@@ -209,7 +219,10 @@ impl MidiMap {
 
     /// The links to `param`.
     pub fn mappings_for(&self, param: ParamHash) -> Vec<CcMapping> {
-        self.mappings().into_iter().filter(|m| m.param == param).collect()
+        self.mappings()
+            .into_iter()
+            .filter(|m| m.param == param)
+            .collect()
     }
 
     /// Applies a control change, learning it first if a parameter is waiting.
@@ -242,7 +255,13 @@ impl MidiMap {
         let mut out = format!("{TEXT_HEADER}\n");
         for m in self.mappings() {
             if let Some(id) = id_of(m.param) {
-                out.push_str(&format!("{} {} {} {} {id}\n", m.channel + 1, m.cc, m.min, m.max));
+                out.push_str(&format!(
+                    "{} {} {} {} {id}\n",
+                    m.channel + 1,
+                    m.cc,
+                    m.min,
+                    m.max
+                ));
             }
         }
         out
@@ -258,7 +277,10 @@ impl MidiMap {
             return false;
         }
         let mut parsed = Vec::new();
-        for line in lines.map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
+        for line in lines
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        {
             let mut parts = line.splitn(5, ' ');
             let mut next = || parts.next().map(str::trim);
             let (Some(channel), Some(cc), Some(min), Some(max), Some(id)) =
@@ -266,16 +288,29 @@ impl MidiMap {
             else {
                 return false;
             };
-            let (Ok(channel), Ok(cc), Ok(min), Ok(max)) =
-                (channel.parse::<u8>(), cc.parse::<u8>(), min.parse::<f32>(), max.parse::<f32>())
-            else {
+            let (Ok(channel), Ok(cc), Ok(min), Ok(max)) = (
+                channel.parse::<u8>(),
+                cc.parse::<u8>(),
+                min.parse::<f32>(),
+                max.parse::<f32>(),
+            ) else {
                 return false;
             };
-            if !(1..=16).contains(&channel) || !is_mappable(cc) || !min.is_finite() || !max.is_finite() {
+            if !(1..=16).contains(&channel)
+                || !is_mappable(cc)
+                || !min.is_finite()
+                || !max.is_finite()
+            {
                 return false;
             }
             if let Some(param) = hash_of(id) {
-                parsed.push(CcMapping { channel: channel - 1, cc, param, min, max });
+                parsed.push(CcMapping {
+                    channel: channel - 1,
+                    cc,
+                    param,
+                    min,
+                    max,
+                });
             }
         }
         for slot in self.slots.iter() {
@@ -302,7 +337,11 @@ mod tests {
         assert!(map.map(CcMapping::new(0, 74, 42)));
         assert_eq!(map.handle_cc(0, 74, 0.5), Some((42, 0.5)));
         assert_eq!(map.handle_cc(1, 74, 0.5), None, "other channel");
-        assert!(map.map(CcMapping { min: 0.8, max: 0.2, ..CcMapping::new(0, 74, 42) }));
+        assert!(map.map(CcMapping {
+            min: 0.8,
+            max: 0.2,
+            ..CcMapping::new(0, 74, 42)
+        }));
         let (_, v) = map.handle_cc(0, 74, 0.0).unwrap();
         assert!((v - 0.8).abs() < 1e-4);
         let (_, v) = map.handle_cc(0, 74, 1.0).unwrap();
@@ -326,7 +365,11 @@ mod tests {
         assert_eq!(map.learning(), Some(7));
         assert_eq!(map.handle_cc(2, 21, 0.25), Some((7, 0.25)));
         assert_eq!(map.learning(), None);
-        assert_eq!(map.mappings(), [CcMapping::new(2, 21, 7)], "the old link is replaced");
+        assert_eq!(
+            map.mappings(),
+            [CcMapping::new(2, 21, 7)],
+            "the old link is replaced"
+        );
         assert!(map.changes() > before);
 
         map.learn(9);
@@ -338,7 +381,11 @@ mod tests {
     fn text_round_trips_by_parameter_id() {
         let map = MidiMap::new();
         map.map(CcMapping::new(0, 74, 1));
-        map.map(CcMapping { min: 1.0, max: 0.0, ..CcMapping::new(15, 7, 2) });
+        map.map(CcMapping {
+            min: 1.0,
+            max: 0.0,
+            ..CcMapping::new(15, 7, 2)
+        });
         map.map(CcMapping::new(3, 3, 99)); // unknown parameter
         let names = |h: u32| match h {
             1 => Some("cutoff".to_string()),
@@ -356,7 +403,13 @@ mod tests {
             _ => None,
         };
         assert!(back.load_text(&text, hash));
-        assert_eq!(back.mappings(), map.mappings_for(1).into_iter().chain(map.mappings_for(2)).collect::<Vec<_>>());
+        assert_eq!(
+            back.mappings(),
+            map.mappings_for(1)
+                .into_iter()
+                .chain(map.mappings_for(2))
+                .collect::<Vec<_>>()
+        );
         assert!(!back.load_text("ichos-midi 1\n17 1 0 1 cutoff\n", hash));
         assert!(!back.load_text("nonsense", hash));
         assert_eq!(back.mappings().len(), 2, "unchanged after bad text");

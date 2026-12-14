@@ -33,7 +33,8 @@ unsafe extern "C" fn try_push(_: *const clap_output_events, _: *const clap_event
 fn plays_into_64_bit_buffers() {
     let entry = &clap_entry;
     assert!(unsafe { entry.init.unwrap()(c"".as_ptr()) });
-    let plugins = unsafe { entry.get_factory.unwrap()(CLAP_PLUGIN_FACTORY_ID.as_ptr()) }.cast::<clap_plugin_factory>();
+    let plugins = unsafe { entry.get_factory.unwrap()(CLAP_PLUGIN_FACTORY_ID.as_ptr()) }
+        .cast::<clap_plugin_factory>();
     let host = clap_host {
         clap_version: CLAP_VERSION,
         host_data: std::ptr::null_mut(),
@@ -46,12 +47,15 @@ fn plays_into_64_bit_buffers() {
         request_process: Some(host_request),
         request_callback: Some(host_request),
     };
-    let plugin = unsafe { (*plugins).create_plugin.unwrap()(plugins, &host, c"dev.ichos.poly-synth".as_ptr()) };
+    let plugin = unsafe {
+        (*plugins).create_plugin.unwrap()(plugins, &host, c"dev.ichos.poly-synth".as_ptr())
+    };
     let pl = unsafe { &*plugin };
     assert!(unsafe { pl.init.unwrap()(plugin) });
 
     // the output port says 64-bit audio is welcome
-    let ports = unsafe { pl.get_extension.unwrap()(plugin, CLAP_EXT_AUDIO_PORTS.as_ptr()) }.cast::<clap_plugin_audio_ports>();
+    let ports = unsafe { pl.get_extension.unwrap()(plugin, CLAP_EXT_AUDIO_PORTS.as_ptr()) }
+        .cast::<clap_plugin_audio_ports>();
     let mut info: clap_audio_port_info = unsafe { std::mem::zeroed() };
     assert!(unsafe { (*ports).get.unwrap()(plugin, 0, false, &mut info) });
     assert_ne!(info.flags & CLAP_AUDIO_PORT_SUPPORTS_64BITS, 0);
@@ -72,8 +76,15 @@ fn plays_into_64_bit_buffers() {
         key: 60,
         velocity: 1.0,
     };
-    let in_events = clap_input_events { ctx: (&note as *const clap_event_note).cast_mut().cast(), size: Some(size), get: Some(get) };
-    let out_events = clap_output_events { ctx: std::ptr::null_mut(), try_push: Some(try_push) };
+    let in_events = clap_input_events {
+        ctx: (&note as *const clap_event_note).cast_mut().cast(),
+        size: Some(size),
+        get: Some(get),
+    };
+    let out_events = clap_output_events {
+        ctx: std::ptr::null_mut(),
+        try_push: Some(try_push),
+    };
     let (mut left, mut right) = (vec![f64::NAN; 512], vec![f64::NAN; 512]);
     let mut channels = [left.as_mut_ptr(), right.as_mut_ptr()];
     let mut out = clap_audio_buffer {
@@ -94,8 +105,14 @@ fn plays_into_64_bit_buffers() {
         in_events: &in_events,
         out_events: &out_events,
     };
-    assert_ne!(unsafe { pl.process.unwrap()(plugin, &process) }, ichos::clap::sys::process::CLAP_PROCESS_ERROR);
-    assert!(left.iter().chain(&right).all(|s| s.is_finite()), "every sample written");
+    assert_ne!(
+        unsafe { pl.process.unwrap()(plugin, &process) },
+        ichos::clap::sys::process::CLAP_PROCESS_ERROR
+    );
+    assert!(
+        left.iter().chain(&right).all(|s| s.is_finite()),
+        "every sample written"
+    );
     assert!(left.iter().any(|s| s.abs() > 1e-3), "the note sounds");
     assert_eq!(left, right, "mono synth copied to both sides");
 

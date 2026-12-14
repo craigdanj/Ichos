@@ -42,7 +42,11 @@ pub const MAX_MONITOR_CHANNELS: usize = 8;
 
 /// Linear level to dB, with silence at `-inf`.
 fn db(x: f32) -> f32 {
-    if x > 0.0 { 20.0 * x.log10() } else { f32::NEG_INFINITY }
+    if x > 0.0 {
+        20.0 * x.log10()
+    } else {
+        f32::NEG_INFINITY
+    }
 }
 
 #[derive(Debug, Default)]
@@ -74,7 +78,9 @@ impl LevelMeter {
     /// A meter for `channels` channels (at most 8). Allocates.
     pub fn new(channels: usize) -> Self {
         Self {
-            channels: (0..channels.clamp(1, MAX_MONITOR_CHANNELS)).map(|_| ChannelLevel::default()).collect(),
+            channels: (0..channels.clamp(1, MAX_MONITOR_CHANNELS))
+                .map(|_| ChannelLevel::default())
+                .collect(),
         }
     }
 
@@ -108,7 +114,9 @@ impl LevelMeter {
             ) {
                 bits = now;
             }
-            level.count.fetch_add(samples.len() as u32, Ordering::Relaxed);
+            level
+                .count
+                .fetch_add(samples.len() as u32, Ordering::Relaxed);
         }
     }
 
@@ -121,7 +129,11 @@ impl LevelMeter {
                 let peak = f32::from_bits(c.peak.swap(0, Ordering::Relaxed));
                 let sum = f64::from_bits(c.sum_sq.swap(0, Ordering::Relaxed));
                 let samples = c.count.swap(0, Ordering::Relaxed);
-                let rms = if samples > 0 { (sum / samples as f64).sqrt() as f32 } else { 0.0 };
+                let rms = if samples > 0 {
+                    (sum / samples as f64).sqrt() as f32
+                } else {
+                    0.0
+                };
                 Level { peak, rms, samples }
             })
             .collect()
@@ -236,13 +248,17 @@ pub struct TapReader {
 
 impl fmt::Debug for TapWriter {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("TapWriter").field("channels", &self.channels).finish_non_exhaustive()
+        f.debug_struct("TapWriter")
+            .field("channels", &self.channels)
+            .finish_non_exhaustive()
     }
 }
 
 impl fmt::Debug for TapReader {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("TapReader").field("channels", &self.channels).finish_non_exhaustive()
+        f.debug_struct("TapReader")
+            .field("channels", &self.channels)
+            .finish_non_exhaustive()
     }
 }
 
@@ -254,8 +270,16 @@ pub fn audio_tap(channels: usize, capacity_frames: usize) -> (TapWriter, TapRead
     let (tx, rx) = rtrb::RingBuffer::new(channels * capacity_frames.max(1));
     let dropped = Arc::new(AtomicU64::new(0));
     (
-        TapWriter { samples: tx, channels, dropped: dropped.clone() },
-        TapReader { samples: rx, channels, dropped },
+        TapWriter {
+            samples: tx,
+            channels,
+            dropped: dropped.clone(),
+        },
+        TapReader {
+            samples: rx,
+            channels,
+            dropped,
+        },
     )
 }
 
@@ -271,9 +295,8 @@ impl TapWriter {
         let ch = self.channels;
         match self.samples.write_chunk_uninit(frames * ch) {
             Ok(chunk) => {
-                let samples = (0..frames * ch).map(|i| {
-                    channels.get(i % ch).map_or(0.0, |c| c.as_ref()[i / ch])
-                });
+                let samples = (0..frames * ch)
+                    .map(|i| channels.get(i % ch).map_or(0.0, |c| c.as_ref()[i / ch]));
                 chunk.fill_from_iter(samples);
             }
             Err(_) => {
@@ -326,7 +349,10 @@ impl Scope {
     /// Shows `len` frames of `channels` channels.
     pub fn new(channels: usize, len: usize) -> Self {
         let len = len.max(2);
-        Self { history: vec![VecDeque::with_capacity(2 * len); channels.max(1)], len }
+        Self {
+            history: vec![VecDeque::with_capacity(2 * len); channels.max(1)],
+            len,
+        }
     }
 
     pub fn len(&self) -> usize {
@@ -355,8 +381,14 @@ impl Scope {
         let total = h.len();
         let len = self.len.min(total);
         let latest = total - len;
-        let start = (1..=latest).rev().find(|&p| h[p - 1] < 0.0 && h[p] >= 0.0).unwrap_or(latest);
-        self.history.iter().map(|h| h.range(start..start + len).copied().collect()).collect()
+        let start = (1..=latest)
+            .rev()
+            .find(|&p| h[p - 1] < 0.0 && h[p] >= 0.0)
+            .unwrap_or(latest);
+        self.history
+            .iter()
+            .map(|h| h.range(start..start + len).copied().collect())
+            .collect()
     }
 }
 
@@ -385,7 +417,10 @@ pub struct Spectrum {
 
 impl fmt::Debug for Spectrum {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Spectrum").field("size", &self.size).field("sample_rate", &self.sample_rate).finish_non_exhaustive()
+        f.debug_struct("Spectrum")
+            .field("size", &self.size)
+            .field("sample_rate", &self.sample_rate)
+            .finish_non_exhaustive()
     }
 }
 
@@ -445,7 +480,9 @@ impl Spectrum {
         for i in 0..self.size {
             self.time[i] = self.input[(self.write + i) % self.size] * self.window[i];
         }
-        let _ = self.fft.process_with_scratch(&mut self.time, &mut self.spec, &mut self.scratch);
+        let _ = self
+            .fft
+            .process_with_scratch(&mut self.time, &mut self.spec, &mut self.scratch);
         // a full-scale sine's bin has magnitude sum(window) / 2
         let scale = 2.0 / (self.size as f32 * 0.5);
         let hop_s = (self.size / 4) as f32 / self.sample_rate.max(1.0);
@@ -470,7 +507,10 @@ impl Spectrum {
     /// between bins where bands are narrower than bins.
     pub fn bands(&self, count: usize, min_hz: f32, max_hz: f32) -> Vec<(f32, f32)> {
         let nyquist = self.sample_rate * 0.5;
-        let (lo, hi) = (min_hz.max(1.0), max_hz.min(nyquist).max(min_hz.max(1.0) * 1.001));
+        let (lo, hi) = (
+            min_hz.max(1.0),
+            max_hz.min(nyquist).max(min_hz.max(1.0) * 1.001),
+        );
         let ratio = (hi / lo).powf(1.0 / count.max(1) as f32);
         let per_hz = self.size as f32 / self.sample_rate;
         let last = self.db.len() - 1;
@@ -478,9 +518,15 @@ impl Spectrum {
             .map(|b| {
                 let (f0, f1) = (lo * ratio.powi(b as i32), lo * ratio.powi(b as i32 + 1));
                 let centre = (f0 * f1).sqrt();
-                let (b0, b1) = ((f0 * per_hz).ceil() as usize, (f1 * per_hz).floor() as usize);
+                let (b0, b1) = (
+                    (f0 * per_hz).ceil() as usize,
+                    (f1 * per_hz).floor() as usize,
+                );
                 let level = if b1 >= b0 && b0 <= last {
-                    self.db[b0..=b1.min(last)].iter().copied().fold(f32::NEG_INFINITY, f32::max)
+                    self.db[b0..=b1.min(last)]
+                        .iter()
+                        .copied()
+                        .fold(f32::NEG_INFINITY, f32::max)
                 } else {
                     let x = (centre * per_hz).min(last as f32);
                     let (i, t) = (x.floor() as usize, x.fract());
@@ -514,7 +560,14 @@ mod tests {
     #[test]
     fn ballistics_fall_hold_and_latch_clips() {
         let mut b = MeterBallistics::new(1);
-        b.update(&[Level { peak: 1.0, rms: 0.5, samples: 100 }], 0.01);
+        b.update(
+            &[Level {
+                peak: 1.0,
+                rms: 0.5,
+                samples: 100,
+            }],
+            0.01,
+        );
         let r = b.readings()[0];
         assert_eq!((r.peak_db, r.hold_db, r.clipped), (0.0, 0.0, true));
         // a second of silence: the bar falls 20 dB, the hold stays
@@ -555,7 +608,11 @@ mod tests {
         }
         let w = &scope.window()[0];
         assert_eq!(w.len(), 100);
-        assert!(w[0] >= 0.0 && w[0] < 0.3, "starts at the crossing: {}", w[0]);
+        assert!(
+            w[0] >= 0.0 && w[0] < 0.3,
+            "starts at the crossing: {}",
+            w[0]
+        );
         assert!(w[1] > w[0], "rising");
     }
 
@@ -568,18 +625,26 @@ mod tests {
         for i in 0..144_000 {
             s.push(0.5 * (std::f32::consts::TAU * hz * i as f32 / sr).sin());
         }
-        let (peak_bin, peak_db) = s
-            .bins_db()
-            .iter()
-            .enumerate()
-            .fold((0, f32::NEG_INFINITY), |(bi, bv), (i, &v)| if v > bv { (i, v) } else { (bi, bv) });
+        let (peak_bin, peak_db) =
+            s.bins_db()
+                .iter()
+                .enumerate()
+                .fold((0, f32::NEG_INFINITY), |(bi, bv), (i, &v)| {
+                    if v > bv { (i, v) } else { (bi, bv) }
+                });
         assert!((s.bin_hz(peak_bin) - hz).abs() < sr / 4096.0);
-        assert!((peak_db + 6.02).abs() < 1.5, "half scale is -6 dB: {peak_db}");
+        assert!(
+            (peak_db + 6.02).abs() < 1.5,
+            "half scale is -6 dB: {peak_db}"
+        );
         // far from the sine: down at the floor (Hann sidelobes)
         assert!(s.bins_db()[peak_bin * 4] < -80.0);
         let bands = s.bands(60, 20.0, 20_000.0);
         assert_eq!(bands.len(), 60);
-        let loudest = bands.iter().fold((0.0, f32::NEG_INFINITY), |a, &b| if b.1 > a.1 { b } else { a });
+        let loudest = bands.iter().fold(
+            (0.0, f32::NEG_INFINITY),
+            |a, &b| if b.1 > a.1 { b } else { a },
+        );
         assert!(loudest.0 > 850.0 && loudest.0 < 1200.0, "{loudest:?}");
     }
 }

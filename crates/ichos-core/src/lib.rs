@@ -13,9 +13,9 @@
 
 pub mod audio_thread;
 mod buffer;
+pub mod cpu;
 mod editor;
 mod event;
-pub mod cpu;
 pub mod loader;
 pub mod midi_map;
 pub mod modulation;
@@ -24,8 +24,8 @@ pub mod mts;
 mod offline;
 mod plugin;
 pub mod preset;
-mod transport;
 pub mod tempo;
+mod transport;
 pub mod tuning;
 pub mod undo;
 pub mod voices;
@@ -33,6 +33,7 @@ pub mod voices;
 pub mod wrapper;
 
 pub use buffer::{Buffer, MAX_CHANNELS, OwnedBuffer, Sample, convert};
+pub use cpu::{LoadStats, ProcessLoad, Profile};
 pub use editor::{
     DirectHost, Editor, EditorError, EditorWindow, GuiHost, ParamEdit, ParentWindow, QueuedHost,
     clamp_editor_size,
@@ -40,7 +41,6 @@ pub use editor::{
 pub use event::{
     Event, EventKind, EventOutput, EventReceiver, EventSender, NoteExpression, event_queue,
 };
-pub use cpu::{LoadStats, ProcessLoad, Profile};
 pub use loader::{LoadReceiver, LoadStatus, Loader, loader};
 pub use midi_map::{CcMapping, MidiMap};
 pub use modulation::{ModMatrix, ModRoute, ModSource, ModSources};

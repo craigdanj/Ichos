@@ -122,7 +122,11 @@ impl Lfo {
         let samples = |s: f32| (f64::from(s.max(0.0)) * self.sample_rate).round() as u64;
         self.delay_samples = samples(settings.delay);
         self.fade_samples = samples(settings.fade);
-        self.smooth_coef = if settings.smoothing > 0.0 { (-1.0 / (f64::from(settings.smoothing) * self.sample_rate)).exp() as f32 } else { 0.0 };
+        self.smooth_coef = if settings.smoothing > 0.0 {
+            (-1.0 / (f64::from(settings.smoothing) * self.sample_rate)).exp() as f32
+        } else {
+            0.0
+        };
     }
 
     pub fn set_sample_rate(&mut self, sample_rate: f64) {
@@ -172,7 +176,12 @@ impl Lfo {
             self.position
         };
         let cycle = position.floor();
-        lfo_value(self.settings.shape, cycle as i64, (position - cycle) as f32, self.settings.seed)
+        lfo_value(
+            self.settings.shape,
+            cycle as i64,
+            (position - cycle) as f32,
+            self.settings.seed,
+        )
     }
 
     fn depth(&self) -> f32 {
@@ -188,7 +197,11 @@ impl Lfo {
     /// The current value, in `-1..=1`.
     #[inline]
     pub fn value(&self) -> f32 {
-        if self.smooth_coef > 0.0 { self.smoothed } else { self.raw() * self.depth() }
+        if self.smooth_coef > 0.0 {
+            self.smoothed
+        } else {
+            self.raw() * self.depth()
+        }
     }
 
     /// The value for this sample, then advances one.
@@ -207,13 +220,24 @@ impl Lfo {
             self.smoothed = target;
             self.started = true;
         }
-        let out = if self.smooth_coef > 0.0 { self.smoothed } else { target };
+        let out = if self.smooth_coef > 0.0 {
+            self.smoothed
+        } else {
+            target
+        };
         if self.smooth_coef > 0.0 {
             // the target held over the chunk: exact per sample
-            self.smoothed = target + (self.smoothed - target) * self.smooth_coef.powi(frames as i32);
+            self.smoothed =
+                target + (self.smoothed - target) * self.smooth_coef.powi(frames as i32);
         }
         // the delay holds the cycle at its start too, for a retriggered LFO
-        let held = if self.settings.trigger == LfoTrigger::Free { 0 } else { self.delay_samples.saturating_sub(self.since_trigger).min(frames as u64) };
+        let held = if self.settings.trigger == LfoTrigger::Free {
+            0
+        } else {
+            self.delay_samples
+                .saturating_sub(self.since_trigger)
+                .min(frames as u64)
+        };
         self.position += self.step * (frames as u64 - held) as f64;
         self.since_trigger = self.since_trigger.saturating_add(frames as u64);
         out
@@ -285,7 +309,13 @@ impl Segment {
         let samples = samples.max(1);
         let k = 6.0 * curve.clamp(-1.0, 1.0);
         if k.abs() < 1e-3 {
-            return Self { left: samples, end: to, base: from, slope: (to - from) / samples as f32, ..Self::default() };
+            return Self {
+                left: samples,
+                end: to,
+                base: from,
+                slope: (to - from) / samples as f32,
+                ..Self::default()
+            };
         }
         // f(x) = (1 − e^(−kx)) / (1 − e^(−k)), value = from + (to − from)·f
         let big = (-k as f64).exp();
@@ -303,7 +333,11 @@ impl Segment {
     }
 
     fn value(&self) -> f32 {
-        if self.curved { self.base + self.scale * self.g } else { self.base }
+        if self.curved {
+            self.base + self.scale * self.g
+        } else {
+            self.base
+        }
     }
 
     /// Moves `n` samples on (at most to the end).
@@ -339,7 +373,13 @@ pub struct ModEnvelope {
 impl ModEnvelope {
     pub fn new(sample_rate: f64) -> Self {
         let sample_rate = sample_rate as f32;
-        Self { settings: EnvelopeSettings::default(), sample_rate: sample_rate.max(1.0), stage: Stage::Idle, segment: Segment::default(), level: 0.0 }
+        Self {
+            settings: EnvelopeSettings::default(),
+            sample_rate: sample_rate.max(1.0),
+            stage: Stage::Idle,
+            segment: Segment::default(),
+            level: 0.0,
+        }
     }
 
     pub fn settings(&self) -> &EnvelopeSettings {
@@ -348,7 +388,10 @@ impl ModEnvelope {
 
     /// New settings take effect from the next segment (sustain at once).
     pub fn set(&mut self, settings: EnvelopeSettings) {
-        self.settings = EnvelopeSettings { sustain: settings.sustain.clamp(0.0, 1.0), ..settings };
+        self.settings = EnvelopeSettings {
+            sustain: settings.sustain.clamp(0.0, 1.0),
+            ..settings
+        };
     }
 
     pub fn set_sample_rate(&mut self, sample_rate: f64) {
@@ -475,7 +518,11 @@ mod tests {
     fn lfo_keeps_exact_time() {
         // 1.7 Hz for ten minutes: the 1020th cycle still starts on the
         // sample it should (f64 phase, no drift)
-        let mut l = lfo(LfoSettings { rate: LfoRate::Hz(1.7), shape: LfoShape::SawUp, ..LfoSettings::default() });
+        let mut l = lfo(LfoSettings {
+            rate: LfoRate::Hz(1.7),
+            shape: LfoShape::SawUp,
+            ..LfoSettings::default()
+        });
         let samples = (1020.0 / 1.7 * SR as f64).round() as usize;
         for _ in 0..samples / 4800 {
             l.next_block(4800);
@@ -484,11 +531,31 @@ mod tests {
         let v = l.value();
         assert!((v + 1.0).abs() < 1e-3, "{v}");
         // a sine through one cycle against the exact one
-        let mut l = lfo(LfoSettings { rate: LfoRate::Hz(3.0), ..LfoSettings::default() });
-        let worst = (0..16_000).map(|i| (l.next_sample() - (std::f64::consts::TAU * 3.0 * i as f64 / SR as f64).sin() as f32).abs()).fold(0.0, f32::max);
+        let mut l = lfo(LfoSettings {
+            rate: LfoRate::Hz(3.0),
+            ..LfoSettings::default()
+        });
+        let worst = (0..16_000)
+            .map(|i| {
+                (l.next_sample()
+                    - (std::f64::consts::TAU * 3.0 * i as f64 / SR as f64).sin() as f32)
+                    .abs()
+            })
+            .fold(0.0, f32::max);
         assert!(worst < 1e-5, "{worst}");
         // chunks and single samples agree
-        let (mut a, mut b) = (lfo(LfoSettings { rate: LfoRate::Hz(4.3), shape: LfoShape::Triangle, ..LfoSettings::default() }), lfo(LfoSettings { rate: LfoRate::Hz(4.3), shape: LfoShape::Triangle, ..LfoSettings::default() }));
+        let (mut a, mut b) = (
+            lfo(LfoSettings {
+                rate: LfoRate::Hz(4.3),
+                shape: LfoShape::Triangle,
+                ..LfoSettings::default()
+            }),
+            lfo(LfoSettings {
+                rate: LfoRate::Hz(4.3),
+                shape: LfoShape::Triangle,
+                ..LfoSettings::default()
+            }),
+        );
         for _ in 0..100 {
             let chunk = a.next_block(32);
             let first = b.next_sample();
@@ -501,7 +568,15 @@ mod tests {
 
     #[test]
     fn retrigger_delay_and_fade() {
-        let mut l = lfo(LfoSettings { rate: LfoRate::Hz(10.0), shape: LfoShape::SawUp, trigger: LfoTrigger::Retrigger, phase: 0.5, delay: 0.1, fade: 0.2, ..LfoSettings::default() });
+        let mut l = lfo(LfoSettings {
+            rate: LfoRate::Hz(10.0),
+            shape: LfoShape::SawUp,
+            trigger: LfoTrigger::Retrigger,
+            phase: 0.5,
+            delay: 0.1,
+            fade: 0.2,
+            ..LfoSettings::default()
+        });
         l.next_block(12_345);
         l.trigger();
         // silent through the delay, the cycle held at its start phase
@@ -522,12 +597,21 @@ mod tests {
         // plus whole cycles (0.3 s = 3 cycles), rising
         assert!(l.next_sample().abs() < 1e-3);
         // a one-shot runs once and holds its end
-        let mut once = lfo(LfoSettings { rate: LfoRate::Hz(10.0), shape: LfoShape::SawUp, trigger: LfoTrigger::OneShot, ..LfoSettings::default() });
+        let mut once = lfo(LfoSettings {
+            rate: LfoRate::Hz(10.0),
+            shape: LfoShape::SawUp,
+            trigger: LfoTrigger::OneShot,
+            ..LfoSettings::default()
+        });
         once.trigger();
         once.next_block(4800 + 100);
         assert!((once.value() - 1.0).abs() < 1e-3);
         // a free LFO isn't restarted by notes
-        let mut free = lfo(LfoSettings { rate: LfoRate::Hz(1.0), shape: LfoShape::SawUp, ..LfoSettings::default() });
+        let mut free = lfo(LfoSettings {
+            rate: LfoRate::Hz(1.0),
+            shape: LfoShape::SawUp,
+            ..LfoSettings::default()
+        });
         free.next_block(12_000);
         free.trigger();
         // a quarter-cycle in, as before the note
@@ -538,18 +622,36 @@ mod tests {
     fn synced_lfo_follows_the_song() {
         let quarter = NoteValue::new(1, 4, Feel::Straight);
         let mut clock = BeatClock::new(SR as f64);
-        let transport = Transport { playing: true, tempo: Some(140.0), position_beats: Some(10.3), ..Transport::default() };
+        let transport = Transport {
+            playing: true,
+            tempo: Some(140.0),
+            position_beats: Some(10.3),
+            ..Transport::default()
+        };
         clock.sync(&transport);
-        let mut l = lfo(LfoSettings { rate: LfoRate::Sync(quarter), shape: LfoShape::Triangle, phase: 0.1, ..LfoSettings::default() });
+        let mut l = lfo(LfoSettings {
+            rate: LfoRate::Sync(quarter),
+            shape: LfoShape::Triangle,
+            phase: 0.1,
+            ..LfoSettings::default()
+        });
         l.sync(&clock);
-        let reference = TempoLfo { phase: 0.1, ..TempoLfo::new(quarter, LfoShape::Triangle) };
+        let reference = TempoLfo {
+            phase: 0.1,
+            ..TempoLfo::new(quarter, LfoShape::Triangle)
+        };
         // in phase with the beat, and still after a block at 140 BPM
         assert!((l.value() - reference.value_at(10.3)).abs() < 1e-5);
         l.next_block(1000);
         let beats = 10.3 + 1000.0 * 140.0 / 60.0 / SR as f64;
         assert!((l.value() - reference.value_at(beats)).abs() < 1e-4);
         // retriggered and synced: a quarter note per cycle from the trigger
-        let mut r = lfo(LfoSettings { rate: LfoRate::Sync(quarter), shape: LfoShape::SawUp, trigger: LfoTrigger::Retrigger, ..LfoSettings::default() });
+        let mut r = lfo(LfoSettings {
+            rate: LfoRate::Sync(quarter),
+            shape: LfoShape::SawUp,
+            trigger: LfoTrigger::Retrigger,
+            ..LfoSettings::default()
+        });
         r.sync(&clock);
         r.trigger();
         let quarter_samples = (60.0 / 140.0 * SR as f64) as usize;
@@ -559,9 +661,16 @@ mod tests {
 
     #[test]
     fn smoothing_rounds_jumps_without_overshoot() {
-        let square = LfoSettings { rate: LfoRate::Hz(2.0), shape: LfoShape::Square, ..LfoSettings::default() };
+        let square = LfoSettings {
+            rate: LfoRate::Hz(2.0),
+            shape: LfoShape::Square,
+            ..LfoSettings::default()
+        };
         let mut sharp = lfo(square);
-        let mut soft = lfo(LfoSettings { smoothing: 0.002, ..square });
+        let mut soft = lfo(LfoSettings {
+            smoothing: 0.002,
+            ..square
+        });
         let (mut sharp_step, mut soft_step) = (0.0f32, 0.0f32);
         let (mut last_sharp, mut last_soft) = (sharp.next_sample(), soft.next_sample());
         for _ in 0..48_000 {
@@ -573,14 +682,26 @@ mod tests {
         }
         assert_eq!(sharp_step, 2.0);
         // a 2 ms time constant: the biggest step is 2·(1 − e^(−1/96))
-        assert!((soft_step - 2.0 * (1.0 - (-1.0f32 / 96.0).exp())).abs() < 1e-4, "{soft_step}");
+        assert!(
+            (soft_step - 2.0 * (1.0 - (-1.0f32 / 96.0).exp())).abs() < 1e-4,
+            "{soft_step}"
+        );
         // random shapes stay in range and repeat with the seed
         for shape in [LfoShape::SampleAndHold, LfoShape::SmoothRandom] {
-            let s = LfoSettings { rate: LfoRate::Hz(50.0), shape, seed: 7, ..LfoSettings::default() };
+            let s = LfoSettings {
+                rate: LfoRate::Hz(50.0),
+                shape,
+                seed: 7,
+                ..LfoSettings::default()
+            };
             let (mut a, mut b) = (lfo(s), lfo(s));
             let va: Vec<f32> = (0..20_000).map(|_| a.next_sample()).collect();
             assert!(va.iter().all(|v| v.abs() <= 1.0));
-            assert!(va.iter().zip((0..20_000).map(|_| b.next_sample())).all(|(x, y)| *x == y));
+            assert!(
+                va.iter()
+                    .zip((0..20_000).map(|_| b.next_sample()))
+                    .all(|(x, y)| *x == y)
+            );
             assert!(va.iter().cloned().fold(0.0f32, f32::max) > 0.5);
         }
     }
@@ -594,7 +715,17 @@ mod tests {
     #[test]
     fn envelope_segments_take_exactly_their_time() {
         for curve in [0.0, 0.8, -0.8] {
-            let s = EnvelopeSettings { delay: 0.01, attack: 0.02, hold: 0.005, decay: 0.1, sustain: 0.3, release: 0.05, attack_curve: curve, decay_curve: curve, release_curve: curve };
+            let s = EnvelopeSettings {
+                delay: 0.01,
+                attack: 0.02,
+                hold: 0.005,
+                decay: 0.1,
+                sustain: 0.3,
+                release: 0.05,
+                attack_curve: curve,
+                decay_curve: curve,
+                release_curve: curve,
+            };
             let mut e = envelope(s);
             e.note_on();
             let v: Vec<f32> = (0..10_000).map(|_| e.next_sample()).collect();
@@ -625,7 +756,13 @@ mod tests {
 
     #[test]
     fn envelope_never_jumps_and_chunks_agree() {
-        let s = EnvelopeSettings { attack: 0.05, decay: 0.05, sustain: 0.6, release: 0.05, ..EnvelopeSettings::default() };
+        let s = EnvelopeSettings {
+            attack: 0.05,
+            decay: 0.05,
+            sustain: 0.6,
+            release: 0.05,
+            ..EnvelopeSettings::default()
+        };
         // released mid-attack, retriggered mid-release: no jumps bigger than
         // the steepest segment moves in a sample
         let mut e = envelope(s);
@@ -659,10 +796,19 @@ mod tests {
             (1..32).for_each(|_| {
                 b.next_sample();
             });
-            assert!((chunk - first).abs() < 1e-4, "chunk {i}: {chunk} vs {first}");
+            assert!(
+                (chunk - first).abs() < 1e-4,
+                "chunk {i}: {chunk} vs {first}"
+            );
         }
         // zero times skip straight through
-        let mut instant = envelope(EnvelopeSettings { attack: 0.0, decay: 0.0, sustain: 0.4, release: 0.0, ..EnvelopeSettings::default() });
+        let mut instant = envelope(EnvelopeSettings {
+            attack: 0.0,
+            decay: 0.0,
+            sustain: 0.4,
+            release: 0.0,
+            ..EnvelopeSettings::default()
+        });
         instant.note_on();
         assert_eq!(instant.next_sample(), 0.4);
         instant.note_off();

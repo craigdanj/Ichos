@@ -108,14 +108,18 @@ pub fn render_offline<P: Plugin>(plugin: &mut P, job: &OfflineRender<'_>) -> Ren
                 output_events: &mut output_events,
                 sidechain: &side_slices,
                 transport: Transport {
-                    position_samples: Some(job.transport.position_samples.unwrap_or(0) + start as i64),
+                    position_samples: Some(
+                        job.transport.position_samples.unwrap_or(0) + start as i64,
+                    ),
                     ..job.transport.advanced(start, job.sample_rate)
                 },
                 sample_rate: job.sample_rate,
             };
             {
                 let _audio_thread = crate::audio_thread::enter();
-                load.measure(frames, job.sample_rate, || plugin.process(buffer, &mut context));
+                load.measure(frames, job.sample_rate, || {
+                    plugin.process(buffer, &mut context)
+                });
             }
             for (dst, src) in rendered.audio.iter_mut().zip(buffer.channels()) {
                 dst.extend_from_slice(src);
@@ -229,6 +233,10 @@ mod tests {
         assert_eq!(out.events, vec![Event::new(6, note)]);
         // three blocks (4, 4 and 2 frames) timed against 10 frames of audio
         assert_eq!(out.load.blocks, 3);
-        assert_eq!(out.load.audio.as_nanos(), 208_332, "10 frames at 48 kHz, in whole ns per block");
+        assert_eq!(
+            out.load.audio.as_nanos(),
+            208_332,
+            "10 frames at 48 kHz, in whole ns per block"
+        );
     }
 }

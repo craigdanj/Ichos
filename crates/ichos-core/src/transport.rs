@@ -27,7 +27,9 @@ impl Transport {
         let beats = self.tempo.map_or(0.0, |bpm| seconds * bpm / 60.0);
         Self {
             position_samples: self.position_samples.map(|p| p + frames as i64),
-            position_beats: self.position_beats.map(|b| b + if self.playing { beats } else { 0.0 }),
+            position_beats: self
+                .position_beats
+                .map(|b| b + if self.playing { beats } else { 0.0 }),
             ..*self
         }
     }
@@ -51,7 +53,15 @@ mod tests {
         assert_eq!(later.position_samples, Some(24_100));
         assert_eq!(later.position_beats, Some(5.0));
         assert_eq!(later.bar_start_beats, Some(4.0));
-        let stopped = Transport { playing: false, ..t }.advanced(24_000, 48_000.0);
-        assert_eq!(stopped.position_beats, Some(4.0), "a stopped song stays put");
+        let stopped = Transport {
+            playing: false,
+            ..t
+        }
+        .advanced(24_000, 48_000.0);
+        assert_eq!(
+            stopped.position_beats,
+            Some(4.0),
+            "a stopped song stays put"
+        );
     }
 }

@@ -36,7 +36,10 @@ impl GrainSource {
         channels.truncate(2);
         let len = channels.iter().map(Vec::len).min().unwrap_or(0);
         channels.iter_mut().for_each(|c| c.truncate(len));
-        Self { channels, sample_rate }
+        Self {
+            channels,
+            sample_rate,
+        }
     }
 
     pub fn mono(samples: Vec<f32>, sample_rate: f64) -> Self {
@@ -64,7 +67,10 @@ impl GrainSource {
         let t = (pos - i as f64) as f32;
         let at = |k: i64| data[(i + k).rem_euclid(len) as usize];
         let (y0, y1, y2, y3) = (at(-1), at(0), at(1), at(2));
-        y1 + 0.5 * t * (y2 - y0 + t * (2.0 * y0 - 5.0 * y1 + 4.0 * y2 - y3 + t * (3.0 * (y1 - y2) + y3 - y0)))
+        y1 + 0.5
+            * t
+            * (y2 - y0
+                + t * (2.0 * y0 - 5.0 * y1 + 4.0 * y2 - y3 + t * (3.0 * (y1 - y2) + y3 - y0)))
     }
 }
 
@@ -221,13 +227,18 @@ impl Granular {
 
     /// The playhead, `0..1` through the source (for a display).
     pub fn playhead(&self) -> f32 {
-        self.source.as_ref().filter(|s| !s.is_empty()).map_or(0.0, |s| (self.playhead / s.len() as f64) as f32)
+        self.source
+            .as_ref()
+            .filter(|s| !s.is_empty())
+            .map_or(0.0, |s| (self.playhead / s.len() as f64) as f32)
     }
 
     /// Adds the grains' output to `left` and `right` (equal lengths), which
     /// lets several engines (one per voice, say) share a buffer.
     pub fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
-        let Some(source) = self.source.clone() else { return };
+        let Some(source) = self.source.clone() else {
+            return;
+        };
         if source.is_empty() || self.sample_rate <= 0.0 {
             return;
         }
@@ -247,7 +258,8 @@ impl Granular {
             while self.until_next <= 0.0 {
                 self.spawn(&source, rate);
                 let jitter = f64::from(s.chaos.clamp(0.0, 1.0));
-                let wait = interval * ((1.0 - jitter) + jitter * -f64::from(self.unit().max(1e-6)).ln());
+                let wait =
+                    interval * ((1.0 - jitter) + jitter * -f64::from(self.unit().max(1e-6)).ln());
                 self.until_next += wait.max(1.0);
             }
             let (mut out_l, mut out_r) = (0.0f32, 0.0f32);
@@ -291,10 +303,18 @@ impl Granular {
         let start = self.playhead + f64::from(s.position.clamp(0.0, 1.0)) * len + spray;
         let backwards = self.unit() < s.reverse;
         // a reversed grain covers the same stretch of source, read from its end
-        let (pos, step) = if backwards { (start + step * size, -step) } else { (start, step) };
-        let pan = (s.pan_spread.clamp(0.0, 1.0) * self.bipolar() + 1.0) * std::f32::consts::FRAC_PI_4;
+        let (pos, step) = if backwards {
+            (start + step * size, -step)
+        } else {
+            (start, step)
+        };
+        let pan =
+            (s.pan_spread.clamp(0.0, 1.0) * self.bipolar() + 1.0) * std::f32::consts::FRAC_PI_4;
         // equal power, scaled so a centred grain is at unity on both sides
-        let gains = [pan.cos() * std::f32::consts::SQRT_2, pan.sin() * std::f32::consts::SQRT_2];
+        let gains = [
+            pan.cos() * std::f32::consts::SQRT_2,
+            pan.sin() * std::f32::consts::SQRT_2,
+        ];
         self.grains[slot] = Grain {
             pos: pos.rem_euclid(len),
             step,
@@ -357,7 +377,12 @@ mod tests {
 
     fn sine(hz: f32, seconds: f32) -> Arc<GrainSource> {
         let n = (48_000.0 * seconds) as usize;
-        Arc::new(GrainSource::mono((0..n).map(|i| (i as f32 * hz / 48_000.0 * std::f32::consts::TAU).sin()).collect(), 48_000.0))
+        Arc::new(GrainSource::mono(
+            (0..n)
+                .map(|i| (i as f32 * hz / 48_000.0 * std::f32::consts::TAU).sin())
+                .collect(),
+            48_000.0,
+        ))
     }
 
     fn render(g: &mut Granular, frames: usize) -> (Vec<f32>, Vec<f32>) {
@@ -378,7 +403,15 @@ mod tests {
     fn grains_follow_the_density_and_pitch() {
         let mut g = Granular::new(64, 48_000.0);
         g.set_source(sine(200.0, 1.0));
-        g.settings = GrainSettings { density: 50.0, chaos: 0.0, size: 0.1, spray: 0.0, pan_spread: 0.0, window: GrainWindow::Tukey(0.2), ..GrainSettings::default() };
+        g.settings = GrainSettings {
+            density: 50.0,
+            chaos: 0.0,
+            size: 0.1,
+            spray: 0.0,
+            pan_spread: 0.0,
+            window: GrainWindow::Tukey(0.2),
+            ..GrainSettings::default()
+        };
         let (l, r) = render(&mut g, 48_000);
         assert_eq!(l, r, "no pan spread: centred");
         assert!(l.iter().all(|s| s.is_finite() && s.abs() < 4.0));
@@ -387,7 +420,11 @@ mod tests {
         assert_eq!(g.dropped_grains(), 0);
         // grains are read in phase with one another here (the playhead moves at
         // speed 1), so the pitch survives
-        assert!((frequency(&l[4_800..]) - 200.0).abs() < 4.0, "{}", frequency(&l[4_800..]));
+        assert!(
+            (frequency(&l[4_800..]) - 200.0).abs() < 4.0,
+            "{}",
+            frequency(&l[4_800..])
+        );
 
         g.reset();
         g.settings.pitch = 12.0;
@@ -395,7 +432,11 @@ mod tests {
         g.settings.size = 0.1; // grains one after another
         g.settings.chaos = 0.0;
         let (l, _) = render(&mut g, 48_000);
-        assert!((frequency(&l) - 400.0).abs() < 8.0, "an octave up: {}", frequency(&l));
+        assert!(
+            (frequency(&l) - 400.0).abs() < 8.0,
+            "an octave up: {}",
+            frequency(&l)
+        );
     }
 
     #[test]
@@ -403,13 +444,22 @@ mod tests {
         let rms = |density: f32| {
             let mut g = Granular::new(256, 48_000.0);
             g.set_source(sine(150.0, 2.0));
-            g.settings = GrainSettings { density, size: 0.1, spray: 0.5, pan_spread: 0.0, ..GrainSettings::default() };
+            g.settings = GrainSettings {
+                density,
+                size: 0.1,
+                spray: 0.5,
+                pan_spread: 0.0,
+                ..GrainSettings::default()
+            };
             let (l, _) = render(&mut g, 96_000);
             (l[24_000..].iter().map(|s| s * s).sum::<f32>() / 72_000.0).sqrt()
         };
         let (sparse, dense) = (rms(20.0), rms(200.0));
         // random phases add as power, so the loudness stays within a few dB
-        assert!((dense / sparse).log10().abs() * 20.0 < 3.0, "{sparse} vs {dense}");
+        assert!(
+            (dense / sparse).log10().abs() * 20.0 < 3.0,
+            "{sparse} vs {dense}"
+        );
     }
 
     #[test]
@@ -436,7 +486,12 @@ mod tests {
         // frozen: the next grain starts at the same place
         render(&mut g, 4_800 - 2_400); // to the next grain, 0.1 s on
         let (l3, _) = render(&mut g, 2_400);
-        assert!((l3[600] - l[600]).abs() < 1e-4, "same grain again: {} vs {}", l3[600], l[600]);
+        assert!(
+            (l3[600] - l[600]).abs() < 1e-4,
+            "same grain again: {} vs {}",
+            l3[600],
+            l[600]
+        );
         assert_eq!(g.playhead(), 0.0);
     }
 
@@ -445,7 +500,12 @@ mod tests {
         let mut g = Granular::new(2, 48_000.0);
         g.set_source(sine(300.0, 0.5));
         g.seed(9);
-        g.settings = GrainSettings { density: 200.0, size: 0.2, pan_spread: 1.0, ..GrainSettings::default() };
+        g.settings = GrainSettings {
+            density: 200.0,
+            size: 0.2,
+            pan_spread: 1.0,
+            ..GrainSettings::default()
+        };
         let (l, r) = render(&mut g, 24_000);
         assert_ne!(l, r, "spread grains differ between sides");
         assert!(g.dropped_grains() > 0, "40 grains wanted at once, 2 slots");

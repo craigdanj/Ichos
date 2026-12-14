@@ -97,7 +97,12 @@ impl Frame {
         for k in 0..n {
             let m = self.mag[k];
             let above = |j: usize| self.mag[j] < m || (self.mag[j] == m && j > k);
-            if m > floor && (k < 1 || above(k - 1)) && (k < 2 || above(k - 2)) && (k + 1 >= n || above(k + 1)) && (k + 2 >= n || above(k + 2)) {
+            if m > floor
+                && (k < 1 || above(k - 1))
+                && (k < 2 || above(k - 2))
+                && (k + 1 >= n || above(k + 1))
+                && (k + 2 >= n || above(k + 2))
+            {
                 self.peaks.push(k);
             }
         }
@@ -106,8 +111,16 @@ impl Frame {
     /// The bins belonging to peak `i`: halfway to its neighbours.
     fn region(&self, i: usize) -> (usize, usize) {
         let p = self.peaks[i];
-        let lo = if i == 0 { 0 } else { (self.peaks[i - 1] + p) / 2 + 1 };
-        let hi = if i + 1 == self.peaks.len() { self.mag.len() } else { (p + self.peaks[i + 1]) / 2 + 1 };
+        let lo = if i == 0 {
+            0
+        } else {
+            (self.peaks[i - 1] + p) / 2 + 1
+        };
+        let hi = if i + 1 == self.peaks.len() {
+            self.mag.len()
+        } else {
+            (p + self.peaks[i + 1]) / 2 + 1
+        };
         (lo, hi)
     }
 }
@@ -158,7 +171,10 @@ pub struct PitchShifter {
 
 impl fmt::Debug for PitchShifter {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("PitchShifter").field("size", &self.stretch.size).field("ratio", &self.ratio).finish()
+        f.debug_struct("PitchShifter")
+            .field("size", &self.stretch.size)
+            .field("ratio", &self.ratio)
+            .finish()
     }
 }
 
@@ -173,7 +189,11 @@ impl PitchShifter {
         let kernel = (0..=ZEROS * STEPS)
             .map(|i| {
                 let t = i as f64 / STEPS as f64;
-                let sinc = if i == 0 { 1.0 } else { (PI * t).sin() / (PI * t) };
+                let sinc = if i == 0 {
+                    1.0
+                } else {
+                    (PI * t).sin() / (PI * t)
+                };
                 let r = t / ZEROS as f64;
                 (sinc * bessel_i0(BETA * (1.0 - r * r).max(0.0).sqrt()) / bessel_i0(BETA)) as f32
             })
@@ -243,7 +263,14 @@ impl PitchShifter {
             let scale = (1.0 / self.ratio).min(1.0) * CUTOFF;
             let reach = ZEROS as f64 / scale;
             while (self.written as f64) < self.read + reach + 2.0 {
-                let Self { stretch, chunk, fifo, fifo_read, fifo_len, .. } = self;
+                let Self {
+                    stretch,
+                    chunk,
+                    fifo,
+                    fifo_read,
+                    fifo_len,
+                    ..
+                } = self;
                 stretch.render(chunk, || {
                     if *fifo_len == 0 {
                         return 0.0;
@@ -323,7 +350,10 @@ pub struct TimeStretch {
 
 impl fmt::Debug for TimeStretch {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("TimeStretch").field("size", &self.size).field("stretch", &self.stretch).finish()
+        f.debug_struct("TimeStretch")
+            .field("size", &self.size)
+            .field("stretch", &self.stretch)
+            .finish()
     }
 }
 
@@ -339,10 +369,14 @@ impl TimeStretch {
             return Err(FftError::InvalidSize(size));
         }
         let hop = size / OVERLAP;
-        let analysis: Vec<f32> = (0..size).map(|i| (0.5 - 0.5 * (TAU * i as f64 / size as f64).cos()) as f32).collect();
+        let analysis: Vec<f32> = (0..size)
+            .map(|i| (0.5 - 0.5 * (TAU * i as f64 / size as f64).cos()) as f32)
+            .collect();
         let synthesis: Vec<f32> = (0..size)
             .map(|i| {
-                let sum: f64 = (0..OVERLAP).map(|k| f64::from(analysis[(i + k * hop) % size]).powi(2)).sum();
+                let sum: f64 = (0..OVERLAP)
+                    .map(|k| f64::from(analysis[(i + k * hop) % size]).powi(2))
+                    .sum();
                 (f64::from(analysis[i]) / sum / size as f64) as f32
             })
             .collect();
@@ -429,10 +463,17 @@ impl TimeStretch {
     /// into `self.spectrum`.
     fn analyse(&mut self, start: u64) {
         let offset = (start - self.base) as usize;
-        for ((t, x), w) in self.time.iter_mut().zip(&self.input[offset..offset + self.size]).zip(&self.analysis) {
+        for ((t, x), w) in self
+            .time
+            .iter_mut()
+            .zip(&self.input[offset..offset + self.size])
+            .zip(&self.analysis)
+        {
             *t = x * w;
         }
-        let _ = self.fwd.process_with_scratch(&mut self.time, &mut self.spectrum, &mut self.scratch);
+        let _ =
+            self.fwd
+                .process_with_scratch(&mut self.time, &mut self.spectrum, &mut self.scratch);
     }
 
     fn frame(&mut self, source: &mut impl FnMut() -> f32) {
@@ -459,7 +500,18 @@ impl TimeStretch {
         let analysis_hop = self.hop as f64 / self.stretch;
         // how far this frame's output lies from its input
         let offset = self.out_time - start as f64;
-        let Self { frame, spectrum, earlier, diff, hop, energy, onset, anchor, started, .. } = self;
+        let Self {
+            frame,
+            spectrum,
+            earlier,
+            diff,
+            hop,
+            energy,
+            onset,
+            anchor,
+            started,
+            ..
+        } = self;
         frame.analyse(spectrum, earlier, *diff as f64, size);
         // Onsets: energy doubling within a hop. Advancing phases frame by
         // frame would place an attack at a different output time in every
@@ -501,7 +553,9 @@ impl TimeStretch {
         let last = spectrum.len() - 1;
         spectrum[0].im = 0.0;
         spectrum[last].im = 0.0;
-        let _ = self.inv.process_with_scratch(&mut self.spectrum, &mut self.time, &mut self.scratch);
+        let _ =
+            self.inv
+                .process_with_scratch(&mut self.spectrum, &mut self.time, &mut self.scratch);
         if anchored {
             // Rotating phases by the offset gained shifts the attack
             // circularly: once it would move out of the frame it wraps round
@@ -543,10 +597,16 @@ mod tests {
             let t = TAU * i as f64 / n as f64;
             0.35875 - 0.48829 * t.cos() + 0.14128 * (2.0 * t).cos() - 0.01168 * (3.0 * t).cos()
         };
-        let mut d: Vec<Complex32> = x.iter().enumerate().map(|(i, s)| Complex32::new((f64::from(*s) * w(i)) as f32, 0.0)).collect();
+        let mut d: Vec<Complex32> = x
+            .iter()
+            .enumerate()
+            .map(|(i, s)| Complex32::new((f64::from(*s) * w(i)) as f32, 0.0))
+            .collect();
         Fft::new(n).unwrap().forward(&mut d).unwrap();
         let p: Vec<f64> = d[..n / 2].iter().map(|c| f64::from(c.norm_sqr())).collect();
-        let k = (2..n / 2 - 2).max_by(|&a, &b| p[a].total_cmp(&p[b])).unwrap();
+        let k = (2..n / 2 - 2)
+            .max_by(|&a, &b| p[a].total_cmp(&p[b]))
+            .unwrap();
         let (a, b, c) = (p[k - 1].ln(), p[k].ln(), p[k + 1].ln());
         let frac = 0.5 * (a - c) / (a - 2.0 * b + c);
         let freq = (k as f64 + frac) * SR / n as f64;
@@ -558,7 +618,9 @@ mod tests {
     }
 
     fn sine(hz: f64, n: usize) -> Vec<f32> {
-        (0..n).map(|i| (0.5 * (TAU * hz * i as f64 / SR).sin()) as f32).collect()
+        (0..n)
+            .map(|i| (0.5 * (TAU * hz * i as f64 / SR).sin()) as f32)
+            .collect()
     }
 
     fn noise(n: usize) -> Vec<f32> {
@@ -598,12 +660,27 @@ mod tests {
                 ps.process_block(&mut buf);
                 let (f, level, rest) = analyse(&buf);
                 let err = (f / (hz * f64::from(ratio)) - 1.0).abs();
-                assert!(err < 1e-4, "×{ratio} {hz} Hz: frequency off by {:.4}%", err * 100.0);
-                assert!((level - reference).abs() < 0.05, "×{ratio} {hz} Hz: level {:.2} dB", level - reference);
+                assert!(
+                    err < 1e-4,
+                    "×{ratio} {hz} Hz: frequency off by {:.4}%",
+                    err * 100.0
+                );
+                assert!(
+                    (level - reference).abs() < 0.05,
+                    "×{ratio} {hz} Hz: level {:.2} dB",
+                    level - reference
+                );
                 // within an octave everything else stays below −60 dB; two
                 // octaves out, sidebands reach −54 dB in the treble
-                let limit = if (0.5..=2.0).contains(&ratio) { -60.0 } else { -50.0 };
-                assert!(rest < limit, "×{ratio} {hz} Hz: everything else at {rest:.1} dB");
+                let limit = if (0.5..=2.0).contains(&ratio) {
+                    -60.0
+                } else {
+                    -50.0
+                };
+                assert!(
+                    rest < limit,
+                    "×{ratio} {hz} Hz: everything else at {rest:.1} dB"
+                );
             }
         }
         // a major third shifted up a fifth: both notes move, little else
@@ -621,11 +698,18 @@ mod tests {
             let t = TAU * i as f64 / n as f64;
             0.35875 - 0.48829 * t.cos() + 0.14128 * (2.0 * t).cos() - 0.01168 * (3.0 * t).cos()
         };
-        let mut d: Vec<Complex32> = buf[buf.len() - n..].iter().enumerate().map(|(i, s)| Complex32::new((f64::from(*s) * w(i)) as f32, 0.0)).collect();
+        let mut d: Vec<Complex32> = buf[buf.len() - n..]
+            .iter()
+            .enumerate()
+            .map(|(i, s)| Complex32::new((f64::from(*s) * w(i)) as f32, 0.0))
+            .collect();
         Fft::new(n).unwrap().forward(&mut d).unwrap();
         let p: Vec<f64> = d[..n / 2].iter().map(|c| f64::from(c.norm_sqr())).collect();
         let bin = |hz: f64| (hz * n as f64 / SR).round() as usize;
-        let notes: f64 = [660.0, 831.555].iter().map(|&h| p[bin(h) - 5..=bin(h) + 5].iter().sum::<f64>()).sum();
+        let notes: f64 = [660.0, 831.555]
+            .iter()
+            .map(|&h| p[bin(h) - 5..=bin(h) + 5].iter().sum::<f64>())
+            .sum();
         let rest = 10.0 * ((p.iter().sum::<f64>() - notes) / notes).log10();
         assert!(rest < -45.0, "chord: everything else at {rest:.1} dB");
     }
@@ -637,8 +721,16 @@ mod tests {
             let x = noise(48_000);
             let mut y = x.clone();
             ps.process_block(&mut y);
-            let corr = |l: usize| x[..30_000].iter().zip(&y[l..l + 30_000]).map(|(p, q)| f64::from(*p) * f64::from(*q)).sum::<f64>();
-            let best = (0..12_000).max_by(|&a, &b| corr(a).total_cmp(&corr(b))).unwrap();
+            let corr = |l: usize| {
+                x[..30_000]
+                    .iter()
+                    .zip(&y[l..l + 30_000])
+                    .map(|(p, q)| f64::from(*p) * f64::from(*q))
+                    .sum::<f64>()
+            };
+            let best = (0..12_000)
+                .max_by(|&a, &b| corr(a).total_cmp(&corr(b)))
+                .unwrap();
             assert_eq!(best, ps.latency(), "size {size}");
         }
     }
@@ -654,7 +746,10 @@ mod tests {
         let peak = buf.iter().fold(0.0f32, |m, s| m.max(s.abs()));
         assert!(peak < 0.52, "peak {peak}");
         // no clicks: sample-to-sample steps stay within a 1.2 kHz sine's
-        let step = buf.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0f32, f32::max);
+        let step = buf
+            .windows(2)
+            .map(|w| (w[1] - w[0]).abs())
+            .fold(0.0f32, f32::max);
         assert!(step < 0.5 * TAU as f32 * 1200.0 / 48_000.0, "step {step}");
     }
 
@@ -667,9 +762,19 @@ mod tests {
                 let (out, used) = stretched(stretch, 96_000, |i| src[i]);
                 let (f, level, rest) = analyse(&out);
                 assert!((f / hz - 1.0).abs() < 1e-4, "×{stretch} {hz} Hz: {f:.3} Hz");
-                assert!((level - reference).abs() < 0.05, "×{stretch} {hz} Hz: level {:.2} dB", level - reference);
-                assert!(rest < -60.0, "×{stretch} {hz} Hz: everything else at {rest:.1} dB");
-                assert!((used - 96_000.0 / f64::from(stretch)).abs() < 1.0, "×{stretch}: read {used}");
+                assert!(
+                    (level - reference).abs() < 0.05,
+                    "×{stretch} {hz} Hz: level {:.2} dB",
+                    level - reference
+                );
+                assert!(
+                    rest < -60.0,
+                    "×{stretch} {hz} Hz: everything else at {rest:.1} dB"
+                );
+                assert!(
+                    (used - 96_000.0 / f64::from(stretch)).abs() < 1.0,
+                    "×{stretch}: read {used}"
+                );
             }
         }
     }
@@ -683,15 +788,27 @@ mod tests {
             let period = (4800.0 * stretch) as usize;
             for k in 2..96_000 / period {
                 let seg = &out[k * period - period / 2..k * period + period / 2];
-                let peak = (0..seg.len()).max_by(|&a, &b| seg[a].abs().total_cmp(&seg[b].abs())).unwrap();
+                let peak = (0..seg.len())
+                    .max_by(|&a, &b| seg[a].abs().total_cmp(&seg[b].abs()))
+                    .unwrap();
                 let all: f32 = seg.iter().map(|s| s * s).sum();
-                let near: f32 = seg[peak.saturating_sub(128)..(peak + 128).min(seg.len())].iter().map(|s| s * s).sum();
-                assert!(near / all > 0.99, "×{stretch} click {k}: {:.3} near the peak", near / all);
+                let near: f32 = seg[peak.saturating_sub(128)..(peak + 128).min(seg.len())]
+                    .iter()
+                    .map(|s| s * s)
+                    .sum();
+                assert!(
+                    near / all > 0.99,
+                    "×{stretch} click {k}: {:.3} near the peak",
+                    near / all
+                );
             }
         }
         // a steady tone under the clicks barely moves
         for stretch in [0.5f32, 2.0] {
-            let (out, _) = stretched(stretch, 96_000, |i| (0.3 * (TAU * 440.0 * i as f64 / SR).sin()) as f32 + if i % 9600 == 4800 { 1.0 } else { 0.0 });
+            let (out, _) = stretched(stretch, 96_000, |i| {
+                (0.3 * (TAU * 440.0 * i as f64 / SR).sin()) as f32
+                    + if i % 9600 == 4800 { 1.0 } else { 0.0 }
+            });
             let amps: Vec<f64> = out[12_000..90_000]
                 .chunks(1024)
                 .map(|c| {
@@ -704,8 +821,14 @@ mod tests {
                     2.0 * (re * re + im * im).sqrt() / c.len() as f64
                 })
                 .collect();
-            let (lo, hi) = amps.iter().fold((f64::MAX, f64::MIN), |(a, b), &x| (a.min(x), b.max(x)));
-            assert!(20.0 * (hi / lo).log10() < 0.7, "×{stretch}: tone moves {:.2} dB", 20.0 * (hi / lo).log10());
+            let (lo, hi) = amps
+                .iter()
+                .fold((f64::MAX, f64::MIN), |(a, b), &x| (a.min(x), b.max(x)));
+            assert!(
+                20.0 * (hi / lo).log10() < 0.7,
+                "×{stretch}: tone moves {:.2} dB",
+                20.0 * (hi / lo).log10()
+            );
         }
     }
 }

@@ -6,7 +6,6 @@ use ichos::{EventOutput, LoadStatus, OwnedBuffer};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-
 const BLOCK: usize = 256;
 
 /// A convolver at `sample_rate` with the mix all the way wet.
@@ -52,7 +51,10 @@ fn click_ir(name: &str, delay: usize) -> PathBuf {
     let path = dir.join(name);
     let mut ir = vec![0.0f32; delay + 50];
     ir[delay] = 0.5;
-    let audio = AudioData { sample_rate: 48_000, channels: vec![ir.clone(), ir] };
+    let audio = AudioData {
+        sample_rate: 48_000,
+        channels: vec![ir.clone(), ir],
+    };
     write_file(&path, &audio, FileFormat::Wav(SampleFormat::Float32)).unwrap();
     path
 }
@@ -60,13 +62,22 @@ fn click_ir(name: &str, delay: usize) -> PathBuf {
 fn wait_for(c: &mut Convolver, done: impl Fn(&LoadStatus) -> bool) {
     let start = Instant::now();
     while !done(&c.shared().status()) {
-        assert!(start.elapsed() < Duration::from_secs(10), "status stuck at {:?}", c.shared().status());
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "status stuck at {:?}",
+            c.shared().status()
+        );
         std::thread::sleep(Duration::from_millis(2));
     }
 }
 
 fn peak_at(out: &[f32]) -> usize {
-    out.iter().enumerate().fold((0, 0.0f32), |(bi, bv), (i, v)| if v.abs() > bv { (i, v.abs()) } else { (bi, bv) }).0
+    out.iter()
+        .enumerate()
+        .fold((0, 0.0f32), |(bi, bv), (i, v)| {
+            if v.abs() > bv { (i, v.abs()) } else { (bi, bv) }
+        })
+        .0
 }
 
 #[test]
@@ -82,7 +93,10 @@ fn plays_the_built_in_room_before_any_file_loads() {
     let out = run(&mut c, &input);
     let energy: f32 = out.iter().map(|v| v * v).sum();
     assert!(energy > 0.1, "a reverb tail: {energy}");
-    assert!(out[..500].iter().all(|v| v.abs() < 1e-6), "the room's predelay");
+    assert!(
+        out[..500].iter().all(|v| v.abs() < 1e-6),
+        "the room's predelay"
+    );
 }
 
 #[test]
@@ -99,7 +113,11 @@ fn a_saved_ir_loads_off_the_audio_thread_and_follows_the_sample_rate() {
     input[0] = 1.0;
     let out = run(&mut c, &input);
     assert_eq!(peak_at(&out), 100);
-    assert!((out[100] - 1.0).abs() < 1e-3, "energy-normalized click: {}", out[100]);
+    assert!(
+        (out[100] - 1.0).abs() < 1e-3,
+        "energy-normalized click: {}",
+        out[100]
+    );
     assert_eq!(c.saved_path().save(), path.to_string_lossy().as_bytes());
 
     // a new sample rate reloads (and resamples) the same file
@@ -126,14 +144,24 @@ fn a_bad_file_reports_an_error_and_keeps_playing() {
     wait_for(&mut c, |s| matches!(s, LoadStatus::Failed { .. }));
     let mut input = vec![0.0; 4096];
     input[0] = 1.0;
-    assert!(run(&mut c, &input).iter().any(|v| v.abs() > 1e-4), "still the built-in room");
+    assert!(
+        run(&mut c, &input).iter().any(|v| v.abs() > 1e-4),
+        "still the built-in room"
+    );
 }
 
 /// `process` made no allocation or free: the audio-thread guard (installed
 /// by `ichos` in debug builds) counted none on this test's thread.
 fn assert_no_violations() {
     if cfg!(debug_assertions) {
-        assert!(ichos::audio_thread::is_installed(), "the guard isn't installed");
+        assert!(
+            ichos::audio_thread::is_installed(),
+            "the guard isn't installed"
+        );
     }
-    assert_eq!(ichos::audio_thread::violations(), 0, "process() allocated or freed memory");
+    assert_eq!(
+        ichos::audio_thread::violations(),
+        0,
+        "process() allocated or freed memory"
+    );
 }

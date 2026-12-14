@@ -75,7 +75,10 @@ impl ProcessLoad {
     /// Starts timing a block; [`LoadTimer::finish`] records it.
     #[inline]
     pub fn start(&self) -> LoadTimer<'_> {
-        LoadTimer { load: self, start: Instant::now() }
+        LoadTimer {
+            load: self,
+            start: Instant::now(),
+        }
     }
 
     /// Times `f` as a block of `frames` at `sample_rate`.
@@ -97,7 +100,8 @@ impl ProcessLoad {
         let busy_ns = busy.as_nanos().min(u128::from(u64::MAX)) as u64;
         self.blocks.fetch_add(1, Ordering::Relaxed);
         self.busy_ns.fetch_add(busy_ns, Ordering::Relaxed);
-        self.audio_ns.fetch_add((block * 1e9) as u64, Ordering::Relaxed);
+        self.audio_ns
+            .fetch_add((block * 1e9) as u64, Ordering::Relaxed);
         if load > 1.0 {
             self.overruns.fetch_add(1, Ordering::Relaxed);
         }
@@ -119,7 +123,11 @@ impl ProcessLoad {
         let audio = self.audio_ns.load(Ordering::Relaxed);
         LoadStats {
             blocks: self.blocks.load(Ordering::Relaxed),
-            average: if audio == 0 { 0.0 } else { (busy as f64 / audio as f64) as f32 },
+            average: if audio == 0 {
+                0.0
+            } else {
+                (busy as f64 / audio as f64) as f32
+            },
             recent: self.recent.get(),
             peak: self.peak.get(),
             max: self.max.get(),
@@ -131,7 +139,13 @@ impl ProcessLoad {
 
     /// Starts counting again (blocks being recorded meanwhile may survive).
     pub fn reset(&self) {
-        for a in [&self.blocks, &self.busy_ns, &self.audio_ns, &self.overruns, &self.longest_ns] {
+        for a in [
+            &self.blocks,
+            &self.busy_ns,
+            &self.audio_ns,
+            &self.overruns,
+            &self.longest_ns,
+        ] {
             a.store(0, Ordering::Relaxed);
         }
         for f in [&self.recent, &self.peak, &self.max] {
@@ -217,7 +231,11 @@ impl Profile {
     /// past the end is ignored.
     #[inline]
     pub fn section(&self, index: usize) -> SectionTimer<'_> {
-        SectionTimer { profile: self, index, start: Instant::now() }
+        SectionTimer {
+            profile: self,
+            index,
+            start: Instant::now(),
+        }
     }
 
     /// Times `f` as section `index`.
@@ -230,7 +248,10 @@ impl Profile {
     /// Adds `took` to section `index` by hand.
     pub fn record(&self, index: usize, took: Duration) {
         if let (Some(ns), Some(calls)) = (self.ns.get(index), self.calls.get(index)) {
-            ns.fetch_add(took.as_nanos().min(u128::from(u64::MAX)) as u64, Ordering::Relaxed);
+            ns.fetch_add(
+                took.as_nanos().min(u128::from(u64::MAX)) as u64,
+                Ordering::Relaxed,
+            );
             calls.fetch_add(1, Ordering::Relaxed);
         }
     }
@@ -248,7 +269,11 @@ impl Profile {
                     total: Duration::from_nanos(ns),
                     calls,
                     mean: Duration::from_nanos(ns.checked_div(calls).unwrap_or(0)),
-                    share: if total == 0 { 0.0 } else { (ns as f64 / total as f64) as f32 },
+                    share: if total == 0 {
+                        0.0
+                    } else {
+                        (ns as f64 / total as f64) as f32
+                    },
                 }
             })
             .collect()
@@ -325,9 +350,16 @@ mod tests {
             load.record(block / 4, 512, SR);
         }
         let s = load.stats();
-        assert!((s.peak - 2.0 / std::f32::consts::E).abs() < 0.01, "{}", s.peak);
+        assert!(
+            (s.peak - 2.0 / std::f32::consts::E).abs() < 0.01,
+            "{}",
+            s.peak
+        );
         assert!((s.max - 2.0).abs() < 1e-4);
-        assert_eq!(s.to_string(), "CPU 25.1 % on average, 200.0 % at most (21.33 ms), 1 overrun in 1189 blocks");
+        assert_eq!(
+            s.to_string(),
+            "CPU 25.1 % on average, 200.0 % at most (21.33 ms), 1 overrun in 1189 blocks"
+        );
         load.reset();
         assert_eq!(load.stats(), LoadStats::default());
     }
@@ -344,7 +376,10 @@ mod tests {
                 load.record(block / 2, frames, SR);
             }
             let r = load.stats().recent;
-            assert!((r - 0.5 * (1.0 - (-1.0f32).exp())).abs() < 0.02, "{frames}: {r}");
+            assert!(
+                (r - 0.5 * (1.0 - (-1.0f32).exp())).abs() < 0.02,
+                "{frames}: {r}"
+            );
         }
         // empty blocks change nothing
         let load = ProcessLoad::new();
@@ -360,7 +395,10 @@ mod tests {
         p.record(1, Duration::from_micros(60));
         p.record(7, Duration::from_micros(60));
         let s = p.stats();
-        assert_eq!((s[0].name, s[0].calls, s[0].mean), ("a", 2, Duration::from_micros(20)));
+        assert_eq!(
+            (s[0].name, s[0].calls, s[0].mean),
+            ("a", 2, Duration::from_micros(20))
+        );
         assert!((s[0].share - 0.4).abs() < 1e-6 && (s[1].share - 0.6).abs() < 1e-6);
         // real timing: a section that sleeps is timed at least that long
         p.reset();

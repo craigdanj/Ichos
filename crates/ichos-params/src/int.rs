@@ -28,9 +28,17 @@ impl IntParam {
     ///
     /// # Panics
     /// If the range holds fewer than two values.
-    pub fn new(id: &'static str, name: &'static str, default: i32, range: std::ops::RangeInclusive<i32>) -> Self {
+    pub fn new(
+        id: &'static str,
+        name: &'static str,
+        default: i32,
+        range: std::ops::RangeInclusive<i32>,
+    ) -> Self {
         let (min, max) = (*range.start(), *range.end());
-        assert!(min < max, "IntParam {id:?}: the range needs at least two values");
+        assert!(
+            min < max,
+            "IntParam {id:?}: the range needs at least two values"
+        );
         let default = default.clamp(min, max);
         Self {
             id,

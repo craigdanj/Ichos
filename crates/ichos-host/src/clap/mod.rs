@@ -784,7 +784,10 @@ impl HostedPlugin for ClapPlugin {
         let gui = unsafe { &*self.gui_ext };
         let (mut w, mut h) = (width, height);
         unsafe {
-            if !gui.adjust_size.is_some_and(|a| a(self.plugin, &mut w, &mut h)) {
+            if !gui
+                .adjust_size
+                .is_some_and(|a| a(self.plugin, &mut w, &mut h))
+            {
                 return None;
             }
             gui.set_size

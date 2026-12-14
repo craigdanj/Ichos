@@ -220,7 +220,13 @@ mod tests {
     use super::*;
     use crate::fft::{Complex32, Fft};
 
-    const CURVES: [Curve; 5] = [Curve::Soft, Curve::Cubic, Curve::Hard, Curve::Tube, Curve::Fold];
+    const CURVES: [Curve; 5] = [
+        Curve::Soft,
+        Curve::Cubic,
+        Curve::Hard,
+        Curve::Tube,
+        Curve::Fold,
+    ];
 
     /// Aliases of a bin-centred sine at bin `k` of 4096 driven by `drive`,
     /// the curve run at `factor`× through the Oversampler: (worst alias in
@@ -238,14 +244,19 @@ mod tests {
         for i in 0..n * 12 {
             os.process(x(i % n), |v| sat.process(v));
         }
-        let mut d: Vec<Complex32> = (0..n).map(|i| Complex32::new(os.process(x(i), |v| sat.process(v)), 0.0)).collect();
+        let mut d: Vec<Complex32> = (0..n)
+            .map(|i| Complex32::new(os.process(x(i), |v| sat.process(v)), 0.0))
+            .collect();
         Fft::new(n).unwrap().forward(&mut d).unwrap();
         let p: Vec<f32> = d[..n / 2].iter().map(|c| c.norm_sqr()).collect();
         let fundamental = p[k];
         let alias: Vec<f32> = (1..n / 2).filter(|b| b % k != 0).map(|b| p[b]).collect();
         let worst = alias.iter().cloned().fold(0.0, f32::max);
         let total: f32 = alias.iter().sum();
-        (10.0 * (worst / fundamental).log10(), 10.0 * (total / fundamental).log10())
+        (
+            10.0 * (worst / fundamental).log10(),
+            10.0 * (total / fundamental).log10(),
+        )
     }
 
     #[test]
@@ -253,16 +264,28 @@ mod tests {
         // every curve, driven hard at 2.5 and 5 kHz, at the plain rate
         for curve in CURVES {
             for k in [213, 427] {
-                let (plain, adaa) = (aliases(curve, k, 4.0, false, 1).1, aliases(curve, k, 4.0, true, 1).1);
-                assert!(adaa < plain - 4.0, "{curve:?} bin {k}: {plain:.1} → {adaa:.1} dB");
+                let (plain, adaa) = (
+                    aliases(curve, k, 4.0, false, 1).1,
+                    aliases(curve, k, 4.0, true, 1).1,
+                );
+                assert!(
+                    adaa < plain - 4.0,
+                    "{curve:?} bin {k}: {plain:.1} → {adaa:.1} dB"
+                );
             }
         }
         // the curves with corners make endless harmonics: there it is worth
         // a doubling of the oversampling and more
         for curve in [Curve::Hard, Curve::Cubic] {
             let at = |antialias, factor| aliases(curve, 213, 4.0, antialias, factor).1;
-            assert!(at(true, 2) < at(false, 4) + 1.0, "{curve:?}: ADAA at 2× ≈ plain at 4×");
-            assert!(at(true, 4) < at(false, 8), "{curve:?}: ADAA at 4× beats plain at 8×");
+            assert!(
+                at(true, 2) < at(false, 4) + 1.0,
+                "{curve:?}: ADAA at 2× ≈ plain at 4×"
+            );
+            assert!(
+                at(true, 4) < at(false, 8),
+                "{curve:?}: ADAA at 4× beats plain at 8×"
+            );
             assert!(at(true, 4) < at(false, 4) - 14.0, "{curve:?} at 4×");
         }
     }
@@ -274,7 +297,11 @@ mod tests {
                 let u = f64::from(i) * 0.0123;
                 let h = 1e-5;
                 let slope = (curve.integral(u + h) - curve.integral(u - h)) / (2.0 * h);
-                assert!((slope - curve.shape(u)).abs() < 1e-6, "{curve:?} at {u}: {slope} vs {}", curve.shape(u));
+                assert!(
+                    (slope - curve.shape(u)).abs() < 1e-6,
+                    "{curve:?} at {u}: {slope} vs {}",
+                    curve.shape(u)
+                );
             }
             // continuous where the pieces meet, and far out
             for u in [-1.0f64, 1.0, -40.0, 40.0, 400.0] {
@@ -309,7 +336,11 @@ mod tests {
                     seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
                     let x = (seed >> 8) as f32 / (1u32 << 24) as f32 * 4.0 - 2.0;
                     let y = sat.process(x);
-                    let bound = if curve == Curve::Tube { 2.7 } else { 1.0 + 1e-6 };
+                    let bound = if curve == Curve::Tube {
+                        2.7
+                    } else {
+                        1.0 + 1e-6
+                    };
                     assert!(y.abs() <= bound, "{curve:?} drive {drive}: {y}");
                 }
             }
@@ -324,8 +355,11 @@ mod tests {
             let mut sat = Saturator::new(Curve::Soft);
             sat.set_drive(0.001);
             let w = std::f32::consts::TAU * hz / 48_000.0;
-            let out: Vec<f32> = (0..20_000).map(|i| sat.process((w * i as f32).sin())).collect();
-            let rms = (out[1000..].iter().map(|s| s * s).sum::<f32>() / (out.len() - 1000) as f32).sqrt();
+            let out: Vec<f32> = (0..20_000)
+                .map(|i| sat.process((w * i as f32).sin()))
+                .collect();
+            let rms =
+                (out[1000..].iter().map(|s| s * s).sum::<f32>() / (out.len() - 1000) as f32).sqrt();
             let db = 20.0 * (rms * std::f32::consts::SQRT_2 / 0.001).log10();
             assert!((db - expect_db).abs() < 0.05, "{hz} Hz: {db:.2} dB");
         }
@@ -341,11 +375,17 @@ mod tests {
             for i in 0..n * 12 {
                 sat.process(x(i % n));
             }
-            let mut d: Vec<Complex32> = (0..n).map(|i| Complex32::new(sat.process(x(i)), 0.0)).collect();
+            let mut d: Vec<Complex32> = (0..n)
+                .map(|i| Complex32::new(sat.process(x(i)), 0.0))
+                .collect();
             Fft::new(n).unwrap().forward(&mut d).unwrap();
             20.0 * (d[86].norm() / d[43].norm()).log10()
         };
-        assert!(second(Curve::Tube) > -30.0, "the tube's second harmonic: {}", second(Curve::Tube));
+        assert!(
+            second(Curve::Tube) > -30.0,
+            "the tube's second harmonic: {}",
+            second(Curve::Tube)
+        );
         for curve in [Curve::Soft, Curve::Cubic, Curve::Hard, Curve::Fold] {
             assert!(second(curve) < -90.0, "{curve:?}: {}", second(curve));
         }

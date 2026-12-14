@@ -2,9 +2,7 @@ use crate::ids::IdMap;
 use crate::util::{SendPtr, copy_wstr, read_wstr};
 use crate::view::View;
 use ichos_core::preset::PresetEntry;
-use ichos_core::wrapper::{
-    ParamTable, Shell, WrapperParams, host_presets, load_state, save_state,
-};
+use ichos_core::wrapper::{ParamTable, Shell, WrapperParams, host_presets, load_state, save_state};
 use ichos_core::{
     Editor, Event, EventKind, ParamEdit, Plugin, PluginState, QueuedHost, Tail, Transport,
 };
@@ -52,7 +50,12 @@ impl<P: Plugin> Shared<P> {
     /// changes in the program list. Main thread only.
     pub fn flush_gui_edits(&self) {
         // not held while calling the host, which may call straight back
-        let handler = self.handler.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|h| h.0.clone());
+        let handler = self
+            .handler
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .map(|h| h.0.clone());
         self.sync_programs(handler.as_ref());
         let Some(handler) = handler.as_ref() else {
             self.gui_host.drain(|_| {});
@@ -420,7 +423,9 @@ impl<P: Plugin> IAudioProcessorTrait for Component<P> {
 
     unsafe fn canProcessSampleSize(&self, size: int32) -> tresult {
         // 64-bit: as is for plugins with `DOUBLE_PRECISION`, others through f32
-        if size == SymbolicSampleSizes_::kSample32 as int32 || size == SymbolicSampleSizes_::kSample64 as int32 {
+        if size == SymbolicSampleSizes_::kSample32 as int32
+            || size == SymbolicSampleSizes_::kSample64 as int32
+        {
             kResultOk
         } else {
             kResultFalse
@@ -484,7 +489,11 @@ impl<P: Plugin> Component<P> {
             return kResultFalse;
         }
         let host_frames = data.numSamples.max(0) as usize;
-        let frames = if double { shell.begin_f64(host_frames) } else { shell.begin(host_frames) };
+        let frames = if double {
+            shell.begin_f64(host_frames)
+        } else {
+            shell.begin(host_frames)
+        };
         let ids = &self.shared.ids;
 
         // Parameter changes, including the hidden MIDI controller ones.
@@ -634,7 +643,11 @@ impl<P: Plugin> Component<P> {
                 let c_out = if index == 0 { c } else { usize::MAX };
                 let silent = if double {
                     let table = unsafe { b.__field0.channelBuffers64 };
-                    let ptr = if table.is_null() { std::ptr::null_mut() } else { unsafe { *table.add(c) } };
+                    let ptr = if table.is_null() {
+                        std::ptr::null_mut()
+                    } else {
+                        unsafe { *table.add(c) }
+                    };
                     (!ptr.is_null()).then(|| {
                         let dst = unsafe { std::slice::from_raw_parts_mut(ptr, host_frames) };
                         shell.read_output(c_out, dst);
@@ -642,7 +655,11 @@ impl<P: Plugin> Component<P> {
                     })
                 } else {
                     let table = unsafe { b.__field0.channelBuffers32 };
-                    let ptr = if table.is_null() { std::ptr::null_mut() } else { unsafe { *table.add(c) } };
+                    let ptr = if table.is_null() {
+                        std::ptr::null_mut()
+                    } else {
+                        unsafe { *table.add(c) }
+                    };
                     (!ptr.is_null()).then(|| {
                         let dst = unsafe { std::slice::from_raw_parts_mut(ptr, host_frames) };
                         shell.read_output(c_out, dst);
@@ -795,17 +812,30 @@ enum Channel<'a> {
 }
 
 /// A read-only view of one host channel, dropped before outputs are written.
-unsafe fn channel(bus: &AudioBusBuffers, index: usize, frames: usize, double: bool) -> Option<Channel<'_>> {
+unsafe fn channel(
+    bus: &AudioBusBuffers,
+    index: usize,
+    frames: usize,
+    double: bool,
+) -> Option<Channel<'_>> {
     if index >= bus.numChannels.max(0) as usize {
         return None;
     }
     if double {
         let table = unsafe { bus.__field0.channelBuffers64 };
-        let ptr = if table.is_null() { std::ptr::null_mut() } else { unsafe { *table.add(index) } };
+        let ptr = if table.is_null() {
+            std::ptr::null_mut()
+        } else {
+            unsafe { *table.add(index) }
+        };
         (!ptr.is_null()).then(|| Channel::F64(unsafe { std::slice::from_raw_parts(ptr, frames) }))
     } else {
         let table = unsafe { bus.__field0.channelBuffers32 };
-        let ptr = if table.is_null() { std::ptr::null_mut() } else { unsafe { *table.add(index) } };
+        let ptr = if table.is_null() {
+            std::ptr::null_mut()
+        } else {
+            unsafe { *table.add(index) }
+        };
         (!ptr.is_null()).then(|| Channel::F32(unsafe { std::slice::from_raw_parts(ptr, frames) }))
     }
 }
@@ -853,7 +883,11 @@ unsafe fn transport(ctx: *mut ProcessContext) -> Transport {
 impl<P: Plugin> IProcessContextRequirementsTrait for Component<P> {
     unsafe fn getProcessContextRequirements(&self) -> uint32 {
         use IProcessContextRequirements_::Flags_::*;
-        kNeedTempo | kNeedTimeSignature | kNeedTransportState | kNeedProjectTimeMusic | kNeedBarPositionMusic
+        kNeedTempo
+            | kNeedTimeSignature
+            | kNeedTransportState
+            | kNeedProjectTimeMusic
+            | kNeedBarPositionMusic
     }
 }
 
@@ -975,7 +1009,11 @@ impl<P: Plugin> IEditControllerTrait for Component<P> {
         {
             Some(p) => p.parse(&text).map(f64::from),
             None if self.shared.ids.program_id() == Some(id) => {
-                let index = self.shared.presets().iter().position(|e| e.preset.name == text.trim());
+                let index = self
+                    .shared
+                    .presets()
+                    .iter()
+                    .position(|e| e.preset.name == text.trim());
                 index.map(|i| self.program_value(i))
             }
             // the hidden MIDI controllers read as 0..127, like `getParamStringByValue` writes them
@@ -1032,7 +1070,11 @@ impl<P: Plugin> IEditControllerTrait for Component<P> {
 
     unsafe fn getParamNormalized(&self, id: ParamID) -> ParamValue {
         if self.shared.ids.program_id() == Some(id) {
-            let current = *self.shared.program.lock().unwrap_or_else(|e| e.into_inner());
+            let current = *self
+                .shared
+                .program
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
             return self.program_value(current);
         }
         self.param_value(id).unwrap_or(0.0)

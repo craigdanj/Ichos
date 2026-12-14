@@ -6,7 +6,6 @@ use sampler::Sampler;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-
 const BLOCK: usize = 256;
 const SR: f64 = 48_000.0;
 
@@ -28,9 +27,19 @@ fn note(time: u32, key: u8, on: bool) -> Event {
     Event::new(
         time,
         if on {
-            EventKind::NoteOn { channel, key, velocity, note_id }
+            EventKind::NoteOn {
+                channel,
+                key,
+                velocity,
+                note_id,
+            }
         } else {
-            EventKind::NoteOff { channel, key, velocity, note_id }
+            EventKind::NoteOff {
+                channel,
+                key,
+                velocity,
+                note_id,
+            }
         },
     )
 }
@@ -52,7 +61,11 @@ fn run(s: &mut Sampler, frames: usize, events: &[Event]) -> (Vec<f32>, usize) {
             let _ = s.process(b, &mut context);
             drop(audio_thread);
         });
-        ends += output.events().iter().filter(|e| matches!(e.kind, EventKind::NoteEnd { .. })).count();
+        ends += output
+            .events()
+            .iter()
+            .filter(|e| matches!(e.kind, EventKind::NoteEnd { .. }))
+            .count();
         output.clear();
         out.extend_from_slice(&buffer.channel(0)[..n]);
         done += n;
@@ -77,8 +90,13 @@ fn sine_file(name: &str, rate: u32) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("ichos-sampler-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join(name);
-    let sine = (0..rate).map(|i| 0.5 * (std::f32::consts::TAU * 440.0 * i as f32 / rate as f32).sin()).collect();
-    let audio = AudioData { sample_rate: rate, channels: vec![sine] };
+    let sine = (0..rate)
+        .map(|i| 0.5 * (std::f32::consts::TAU * 440.0 * i as f32 / rate as f32).sin())
+        .collect();
+    let audio = AudioData {
+        sample_rate: rate,
+        channels: vec![sine],
+    };
     write_file(&path, &audio, FileFormat::Wav(SampleFormat::Float32)).unwrap();
     path
 }
@@ -86,7 +104,11 @@ fn sine_file(name: &str, rate: u32) -> PathBuf {
 fn wait_for(s: &Sampler, done: impl Fn(&LoadStatus) -> bool) {
     let start = Instant::now();
     while !done(&s.shared().status()) {
-        assert!(start.elapsed() < Duration::from_secs(10), "status stuck at {:?}", s.shared().status());
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "status stuck at {:?}",
+            s.shared().status()
+        );
         std::thread::sleep(Duration::from_millis(2));
     }
 }
@@ -103,7 +125,10 @@ fn the_built_in_bell_plays_and_is_silent_without_notes() {
     assert!(out.iter().all(|v| *v == 0.0));
     let (out, _) = run(&mut s, 4096, &[note(0, 60, true)]);
     assert!(out.iter().any(|v| v.abs() > 0.05), "the bell sounds");
-    assert!(!s.shared().overview().is_empty(), "the editor has a waveform");
+    assert!(
+        !s.shared().overview().is_empty(),
+        "the editor has a waveform"
+    );
 }
 
 #[test]
@@ -156,7 +181,11 @@ fn a_new_sample_fades_out_playing_notes_then_replaces_them() {
     s.shared().request(Some(path));
     wait_for(&s, |st| matches!(st, LoadStatus::Ready(_)));
     let (out, ends) = run(&mut s, BLOCK, &[]);
-    assert!(out[BLOCK - 1].abs() < 0.01, "faded out over one block: {}", out[BLOCK - 1]);
+    assert!(
+        out[BLOCK - 1].abs() < 0.01,
+        "faded out over one block: {}",
+        out[BLOCK - 1]
+    );
     assert_eq!(ends, 1, "the cut note is reported as ended");
     assert_eq!(s.shared().status(), LoadStatus::Loaded("swap.wav".into()));
 }
@@ -164,7 +193,9 @@ fn a_new_sample_fades_out_playing_notes_then_replaces_them() {
 #[test]
 fn a_bad_file_reports_an_error_and_keeps_the_bell() {
     let mut s = prepared(SR);
-    s.shared().request(Some(std::env::temp_dir().join("ichos-sampler-no-such-file.wav")));
+    s.shared().request(Some(
+        std::env::temp_dir().join("ichos-sampler-no-such-file.wav"),
+    ));
     wait_for(&s, |st| matches!(st, LoadStatus::Failed { .. }));
     let (out, _) = run(&mut s, 4096, &[note(0, 60, true)]);
     assert!(out.iter().any(|v| v.abs() > 0.05));
@@ -174,7 +205,14 @@ fn a_bad_file_reports_an_error_and_keeps_the_bell() {
 /// by `ichos` in debug builds) counted none on this test's thread.
 fn assert_no_violations() {
     if cfg!(debug_assertions) {
-        assert!(ichos::audio_thread::is_installed(), "the guard isn't installed");
+        assert!(
+            ichos::audio_thread::is_installed(),
+            "the guard isn't installed"
+        );
     }
-    assert_eq!(ichos::audio_thread::violations(), 0, "process() allocated or freed memory");
+    assert_eq!(
+        ichos::audio_thread::violations(),
+        0,
+        "process() allocated or freed memory"
+    );
 }

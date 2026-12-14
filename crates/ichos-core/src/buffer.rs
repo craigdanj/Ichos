@@ -220,7 +220,11 @@ impl<T: Sample> OwnedBuffer<T> {
     ///
     /// # Panics
     /// If `frames` exceeds [`OwnedBuffer::max_frames`].
-    pub fn with_buffer<R>(&mut self, frames: usize, f: impl FnOnce(&mut Buffer<'_, '_, T>) -> R) -> R {
+    pub fn with_buffer<R>(
+        &mut self,
+        frames: usize,
+        f: impl FnOnce(&mut Buffer<'_, '_, T>) -> R,
+    ) -> R {
         self.with_range(0..frames, f)
     }
 
@@ -237,8 +241,7 @@ impl<T: Sample> OwnedBuffer<T> {
             range.end <= self.max_frames(),
             "block larger than the buffer"
         );
-        let mut table: [&mut [T]; MAX_CHANNELS] =
-            std::array::from_fn(|_| <&mut [T]>::default());
+        let mut table: [&mut [T]; MAX_CHANNELS] = std::array::from_fn(|_| <&mut [T]>::default());
         let count = self.data.len();
         for (slot, channel) in table.iter_mut().zip(self.data.iter_mut()) {
             *slot = &mut channel[range.clone()];

@@ -60,7 +60,11 @@ pub enum LadderMode {
 /// `tanh(v)/v`, 1 at 0.
 #[inline]
 fn tanh_ratio(v: f64) -> f64 {
-    if v.abs() < 1e-4 { 1.0 - v * v / 3.0 } else { v.tanh() / v }
+    if v.abs() < 1e-4 {
+        1.0 - v * v / 3.0
+    } else {
+        v.tanh() / v
+    }
 }
 
 /// The nonlinear zero-delay-feedback ladder.
@@ -90,7 +94,16 @@ impl Default for Ladder {
 impl Ladder {
     /// A ladder at 1 kHz, no resonance, drive 1, at 48 kHz.
     pub fn new(mode: LadderMode) -> Self {
-        let mut l = Self { mode, g: 0.0, k: 0.0, drive: 1.0, bass: 0.0, s: [0.0; 4], v_in: [0.0; 4], v_out: [0.0; 4] };
+        let mut l = Self {
+            mode,
+            g: 0.0,
+            k: 0.0,
+            drive: 1.0,
+            bass: 0.0,
+            s: [0.0; 4],
+            v_in: [0.0; 4],
+            v_out: [0.0; 4],
+        };
         l.set(1000.0, 0.0, 48_000.0);
         l
     }
@@ -208,9 +221,12 @@ mod tests {
         let amp = 1e-4;
         let w = std::f64::consts::TAU * f64::from(hz) / f64::from(SR);
         let n = 48_000;
-        let out: Vec<f32> = (0..n).map(|i| ladder.process(amp * (w * i as f64).sin() as f32)).collect();
+        let out: Vec<f32> = (0..n)
+            .map(|i| ladder.process(amp * (w * i as f64).sin() as f32))
+            .collect();
         let tail = &out[n / 2..];
-        let rms = (tail.iter().map(|s| f64::from(*s).powi(2)).sum::<f64>() / tail.len() as f64).sqrt();
+        let rms =
+            (tail.iter().map(|s| f64::from(*s).powi(2)).sum::<f64>() / tail.len() as f64).sqrt();
         20.0 * (rms * std::f64::consts::SQRT_2 / f64::from(amp)).log10() as f32
     }
 
@@ -234,7 +250,14 @@ mod tests {
 
     #[test]
     fn small_signals_follow_the_analog_ladder() {
-        let modes = [LadderMode::LowPass4, LadderMode::LowPass2, LadderMode::BandPass2, LadderMode::BandPass4, LadderMode::HighPass2, LadderMode::HighPass4];
+        let modes = [
+            LadderMode::LowPass4,
+            LadderMode::LowPass2,
+            LadderMode::BandPass2,
+            LadderMode::BandPass4,
+            LadderMode::HighPass2,
+            LadderMode::HighPass4,
+        ];
         for mode in modes {
             for res in [0.0f32, 0.5, 0.9] {
                 let mut ladder = Ladder::new(mode);
@@ -249,7 +272,10 @@ mod tests {
                     // rule's frequency warping shows (0.36 dB at 3× the
                     // cutoff, 40 dB down)
                     let limit = if f <= 1000.0 { 0.08 } else { 0.4 };
-                    assert!((got - want).abs() < limit, "{mode:?} res {res} at {f} Hz: {got:.2} vs analog {want:.2}");
+                    assert!(
+                        (got - want).abs() < limit,
+                        "{mode:?} res {res} at {f} Hz: {got:.2} vs analog {want:.2}"
+                    );
                 }
             }
         }
@@ -284,7 +310,10 @@ mod tests {
             let tail = &out[48_000..];
             let peak = tail.iter().fold(0.0f32, |m, s| m.max(s.abs()));
             assert!(peak > 0.12 && peak < 0.2, "{fc} Hz: level {peak}");
-            let crossings = tail.windows(2).filter(|w| w[0] <= 0.0 && w[1] > 0.0).count() as f32;
+            let crossings = tail
+                .windows(2)
+                .filter(|w| w[0] <= 0.0 && w[1] > 0.0)
+                .count() as f32;
             let hz = crossings * SR / tail.len() as f32;
             assert!((hz / fc - 1.0).abs() < 0.03, "{fc} Hz: sings at {hz:.0} Hz");
         }
@@ -297,7 +326,11 @@ mod tests {
             seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
             (seed >> 8) as f32 / (1u32 << 24) as f32
         };
-        for mode in [LadderMode::LowPass4, LadderMode::BandPass4, LadderMode::HighPass4] {
+        for mode in [
+            LadderMode::LowPass4,
+            LadderMode::BandPass4,
+            LadderMode::HighPass4,
+        ] {
             for drive in [1.0, 10.0, 100.0] {
                 let mut ladder = Ladder::new(mode);
                 ladder.set_drive(drive);
@@ -306,7 +339,10 @@ mod tests {
                     // cutoff jumps anywhere every sample, resonance up to 1.2
                     ladder.set(20.0 * 1000f32.powf(rand()), 1.2 * rand(), f64::from(SR));
                     let y = ladder.process(4.0 * rand() - 2.0);
-                    assert!(y.is_finite() && y.abs() < 40.0, "{mode:?} drive {drive}: {y}");
+                    assert!(
+                        y.is_finite() && y.abs() < 40.0,
+                        "{mode:?} drive {drive}: {y}"
+                    );
                 }
             }
         }
@@ -321,7 +357,9 @@ mod tests {
             ladder.set(18_000.0, 0.0, f64::from(SR));
             ladder.set_drive(drive);
             let w = std::f32::consts::TAU * 100.0 / SR;
-            let out: Vec<f32> = (0..48_000).map(|i| ladder.process(0.5 * (w * i as f32).sin())).collect();
+            let out: Vec<f32> = (0..48_000)
+                .map(|i| ladder.process(0.5 * (w * i as f32).sin()))
+                .collect();
             let tail = &out[24_000..];
             let bin = |h: f32| {
                 let (mut re, mut im) = (0.0f64, 0.0f64);
@@ -336,7 +374,10 @@ mod tests {
         };
         let (soft, level) = third(1.0);
         let (hard, _) = third(8.0);
-        assert!(soft < -30.0 && hard > soft + 15.0, "third harmonic {soft:.1} → {hard:.1} dB");
+        assert!(
+            soft < -30.0 && hard > soft + 15.0,
+            "third harmonic {soft:.1} → {hard:.1} dB"
+        );
         assert!((level - 0.5).abs() < 0.05, "level {level}");
     }
 }

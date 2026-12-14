@@ -130,7 +130,10 @@ impl App {
         match self.plugin.resize_editor(wanted.0, wanted.1) {
             Some(got) => {
                 self.size = got;
-                println!("resized to {}x{} (asked for {}x{})", got.0, got.1, wanted.0, wanted.1);
+                println!(
+                    "resized to {}x{} (asked for {}x{})",
+                    got.0, got.1, wanted.0, wanted.1
+                );
                 if got != wanted {
                     self.request_size(got.0, got.1);
                 }
@@ -233,7 +236,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err(format!("{} has no editor", desc.name).into());
     }
     println!("{} by {} ({:?})", desc.name, desc.vendor, desc.format);
-    let names = plugin.params().into_iter().map(|p| (p.id, p.name)).collect();
+    let names = plugin
+        .params()
+        .into_iter()
+        .map(|p| (p.id, p.name))
+        .collect();
     let mut app = App {
         plugin,
         names,

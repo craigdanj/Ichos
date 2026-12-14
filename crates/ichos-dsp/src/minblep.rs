@@ -74,7 +74,9 @@ impl fmt::Debug for Tables {
 
 fn tables() -> &'static Tables {
     static TABLES: OnceLock<Tables> = OnceLock::new();
-    TABLES.get_or_init(|| Tables { data: build(CUTOFF, BETA, PROTOTYPE) })
+    TABLES.get_or_init(|| Tables {
+        data: build(CUTOFF, BETA, PROTOTYPE),
+    })
 }
 
 fn bessel_i0(x: f64) -> f64 {
@@ -106,7 +108,11 @@ fn build(cutoff: f64, beta: f64, prototype: usize) -> Vec<f32> {
             }
             let t = (i as f64 - mid) / p as f64;
             let x = 2.0 * cutoff * t;
-            let sinc = if x == 0.0 { 1.0 } else { (std::f64::consts::PI * x).sin() / (std::f64::consts::PI * x) };
+            let sinc = if x == 0.0 {
+                1.0
+            } else {
+                (std::f64::consts::PI * x).sin() / (std::f64::consts::PI * x)
+            };
             let w = (i as f64 - mid) / mid;
             let window = bessel_i0(beta * (1.0 - w * w).max(0.0).sqrt()) / norm;
             Complex64::new(2.0 * cutoff * sinc * window, 0.0)
@@ -144,7 +150,11 @@ fn build(cutoff: f64, beta: f64, prototype: usize) -> Vec<f32> {
     let fade = end / 4;
     let mut h: Vec<f64> = (0..=end)
         .map(|i| {
-            let fade_by = if i + fade >= end { 0.5 + 0.5 * (std::f64::consts::PI * (i + fade - end) as f64 / fade as f64).cos() } else { 1.0 };
+            let fade_by = if i + fade >= end {
+                0.5 + 0.5 * (std::f64::consts::PI * (i + fade - end) as f64 / fade as f64).cos()
+            } else {
+                1.0
+            };
             spec[i].re / size as f64 * fade_by
         })
         .collect();
@@ -203,7 +213,8 @@ fn build(cutoff: f64, beta: f64, prototype: usize) -> Vec<f32> {
         for j in 0..LEN {
             let i = row + j * p;
             for m in 0..ORDERS {
-                data[(row * LEN + j) * ORDERS + m] = if i <= end { residual[m][i] as f32 } else { 0.0 };
+                data[(row * LEN + j) * ORDERS + m] =
+                    if i <= end { residual[m][i] as f32 } else { 0.0 };
             }
         }
     }
@@ -222,7 +233,9 @@ pub struct MinBlep {
 
 impl fmt::Debug for MinBlep {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("MinBlep").field("pos", &self.pos).finish_non_exhaustive()
+        f.debug_struct("MinBlep")
+            .field("pos", &self.pos)
+            .finish_non_exhaustive()
     }
 }
 
@@ -237,7 +250,11 @@ impl MinBlep {
     /// (15 ms in a release build), and shared: make the first one off the
     /// audio thread.
     pub fn new() -> Self {
-        Self { buf: [0.0; LEN], pos: 0, tables: tables() }
+        Self {
+            buf: [0.0; LEN],
+            pos: 0,
+            tables: tables(),
+        }
     }
 
     /// Adds an edge that happened `since` samples (`0.0..1.0`) before the
@@ -254,7 +271,10 @@ impl MinBlep {
         let t = &self.tables.data;
         let (a, b) = (row * LEN * ORDERS, (row + 1) * LEN * ORDERS);
         for j in 0..LEN {
-            let (ra, rb) = (&t[a + j * ORDERS..a + (j + 1) * ORDERS], &t[b + j * ORDERS..b + (j + 1) * ORDERS]);
+            let (ra, rb) = (
+                &t[a + j * ORDERS..a + (j + 1) * ORDERS],
+                &t[b + j * ORDERS..b + (j + 1) * ORDERS],
+            );
             let mut v = 0.0;
             for m in 0..ORDERS {
                 v += jumps[m] * (ra[m] + (rb[m] - ra[m]) * frac);
@@ -289,12 +309,18 @@ mod tests {
         let dt = k as f32 / n as f32;
         let mut blep = MinBlep::new();
         // settle, then measure
-        let out: Vec<f32> = (0..2 * n).map(|i| f((i as f64 * dt as f64).fract() as f32, dt, &mut blep)).skip(n).collect();
+        let out: Vec<f32> = (0..2 * n)
+            .map(|i| f((i as f64 * dt as f64).fract() as f32, dt, &mut blep))
+            .skip(n)
+            .collect();
         let mut d: Vec<Complex32> = out.iter().map(|&x| Complex32::new(x, 0.0)).collect();
         Fft::new(n).unwrap().forward(&mut d).unwrap();
         let mag: Vec<f32> = d[..n / 2].iter().map(|c| c.norm()).collect();
         let peak = mag.iter().cloned().fold(0.0f32, f32::max);
-        (0..n / 2).filter(|b| b % k != 0).map(|b| 20.0 * (mag[b] / peak).log10()).fold(f32::MIN, f32::max)
+        (0..n / 2)
+            .filter(|b| b % k != 0)
+            .map(|b| 20.0 * (mag[b] / peak).log10())
+            .fold(f32::MIN, f32::max)
     }
 
     #[test]
@@ -302,7 +328,11 @@ mod tests {
         // (bin, worst saw alias, triangle) allowed; two-sample polyBLEP gets
         // −42, −29, −22 dB on the saw and −76, −54, −36 on the triangle, and
         // these are 50 dB better at least
-        for (k, saw_limit, tri_limit) in [(43usize, -125.0, -140.0), (171, -100.0, -125.0), (427, -110.0, -105.0)] {
+        for (k, saw_limit, tri_limit) in [
+            (43usize, -125.0, -140.0),
+            (171, -100.0, -125.0),
+            (427, -110.0, -105.0),
+        ] {
             let saw = |blep: bool| {
                 aliases(k, |p, dt, b| {
                     if !blep {
@@ -317,9 +347,20 @@ mod tests {
             };
             let tri = |blep: bool| {
                 aliases(k, |p, dt, b| {
-                    let y = if p < 0.5 { 4.0 * p - 1.0 } else { 3.0 - 4.0 * p };
+                    let y = if p < 0.5 {
+                        4.0 * p - 1.0
+                    } else {
+                        3.0 - 4.0 * p
+                    };
                     if !blep {
-                        return y + crate::edge_correction(p, dt, 0.0, 8.0 * dt) + crate::edge_correction((p - 0.5).rem_euclid(1.0), dt, 0.0, -8.0 * dt);
+                        return y
+                            + crate::edge_correction(p, dt, 0.0, 8.0 * dt)
+                            + crate::edge_correction(
+                                (p - 0.5).rem_euclid(1.0),
+                                dt,
+                                0.0,
+                                -8.0 * dt,
+                            );
                     }
                     let y = y + b.next_sample();
                     if p < 0.5 && p + dt >= 0.5 {
@@ -332,7 +373,10 @@ mod tests {
                 })
             };
             let (s, s2, t, t2) = (saw(true), saw(false), tri(true), tri(false));
-            assert!(s < s2 - 50.0 && t < t2 - 50.0, "bin {k}: polyBLEP {s2:.1} / {t2:.1} dB");
+            assert!(
+                s < s2 - 50.0 && t < t2 - 50.0,
+                "bin {k}: polyBLEP {s2:.1} / {t2:.1} dB"
+            );
             assert!(s < saw_limit, "saw bin {k}: {s:.1} dB");
             assert!(t < tri_limit, "triangle bin {k}: {t:.1} dB");
         }
@@ -370,7 +414,12 @@ mod tests {
         // its slope and third derivative reversed and nothing else changed:
         // correcting each of those takes 20 dB or more off
         for m in [1, 3] {
-            assert!(db[m + 1] < db[m] - 20.0, "order {m}: {:.1} → {:.1} dB", db[m], db[m + 1]);
+            assert!(
+                db[m + 1] < db[m] - 20.0,
+                "order {m}: {:.1} → {:.1} dB",
+                db[m],
+                db[m + 1]
+            );
         }
         // every residual ends at zero: no offset or drift left behind
         let t = &tables().data;

@@ -54,7 +54,11 @@ impl PresetBar {
         let mut result = None;
         let mut list_changed = false;
         ui.horizontal(|ui| {
-            if ui.small_button("◀").on_hover_text("Previous preset").clicked() {
+            if ui
+                .small_button("◀")
+                .on_hover_text("Previous preset")
+                .clicked()
+            {
                 result = Some(self.library.step(-1, params, &*host, state));
             }
             if ui.small_button("▶").on_hover_text("Next preset").clicked() {
@@ -102,7 +106,10 @@ impl PresetBar {
                 result = Some(self.library.load(i, params, &*host, state));
             }
             if ui.button("Save…").clicked() {
-                let current = self.library.current().map(|i| &self.library.entries()[i].preset);
+                let current = self
+                    .library
+                    .current()
+                    .map(|i| &self.library.entries()[i].preset);
                 self.saving = Some((
                     current.map_or_else(String::new, |p| p.name.clone()),
                     current.map_or_else(String::new, |p| p.category.clone()),
@@ -113,7 +120,11 @@ impl PresetBar {
                 .current()
                 .filter(|&i| self.library.entries()[i].source == PresetSource::User);
             if let Some(i) = user {
-                if ui.button("Delete").on_hover_text("Delete this user preset").clicked() {
+                if ui
+                    .button("Delete")
+                    .on_hover_text("Delete this user preset")
+                    .clicked()
+                {
                     result = Some(self.library.delete(i));
                     list_changed = true;
                 }
@@ -145,7 +156,10 @@ impl PresetBar {
         }
         if let Some(result) = result {
             if let (Ok(()), Some(sync)) = (&result, host.presets()) {
-                let key = self.library.current().map(|i| self.library.entries()[i].key());
+                let key = self
+                    .library
+                    .current()
+                    .map(|i| self.library.entries()[i].key());
                 self.seen = sync.set_current(key);
                 if list_changed {
                     sync.mark_list_changed();
@@ -181,7 +195,9 @@ mod tests {
     fn find(output: &egui::FullOutput, text: &str) -> Option<egui::Rect> {
         fn walk(shape: &egui::Shape, text: &str) -> Option<egui::Rect> {
             match shape {
-                egui::Shape::Text(t) if t.galley.text() == text => Some(t.galley.rect.translate(t.pos.to_vec2())),
+                egui::Shape::Text(t) if t.galley.text() == text => {
+                    Some(t.galley.rect.translate(t.pos.to_vec2()))
+                }
                 egui::Shape::Vec(v) => v.iter().find_map(|s| walk(s, text)),
                 _ => None,
             }
@@ -191,11 +207,27 @@ mod tests {
 
     #[test]
     fn the_bar_follows_the_daw_and_tells_it_what_it_loaded() {
-        let p = P { level: FloatParam::new("level", "Level", 5.0, FloatRange::Linear { min: 0.0, max: 10.0 }) };
-        let preset = |name: &str, v: u32| {
-            Preset::parse(&format!("ichos-preset 1\nname = {name}\nichos-state 1\nlevel = {v}\n")).unwrap()
+        let p = P {
+            level: FloatParam::new(
+                "level",
+                "Level",
+                5.0,
+                FloatRange::Linear {
+                    min: 0.0,
+                    max: 10.0,
+                },
+            ),
         };
-        let mut bar = PresetBar::new(PresetLibrary::with_dir(None, vec![preset("A", 1), preset("B", 9)]));
+        let preset = |name: &str, v: u32| {
+            Preset::parse(&format!(
+                "ichos-preset 1\nname = {name}\nichos-state 1\nlevel = {v}\n"
+            ))
+            .unwrap()
+        };
+        let mut bar = PresetBar::new(PresetLibrary::with_dir(
+            None,
+            vec![preset("A", 1), preset("B", 9)],
+        ));
         let sync = Arc::new(PresetSync::new());
         let notified = Arc::new(AtomicUsize::new(0));
         let n = notified.clone();
@@ -205,10 +237,16 @@ mod tests {
             })
             .with_presets(sync.clone()),
         );
-        let host = Arc::new(ichos_core::UndoHost::new(queued, Arc::new(ichos_core::UndoHistory::new())));
+        let host = Arc::new(ichos_core::UndoHost::new(
+            queued,
+            Arc::new(ichos_core::UndoHistory::new()),
+        ));
         let ctx = egui::Context::default();
         let mut frame = |events: Vec<egui::Event>| {
-            let input = egui::RawInput { events, ..Default::default() };
+            let input = egui::RawInput {
+                events,
+                ..Default::default()
+            };
             let mut out = ctx.run_ui(input, |ui| {
                 crate::set_host(ui.ctx(), host.clone());
                 bar.show(ui, &p, None);
@@ -245,7 +283,10 @@ mod tests {
         assert_eq!(shown.as_deref(), Some("A"));
         assert_eq!(p.level.plain(), 1.0);
         assert_eq!(sync.current().map(|k| k.name).as_deref(), Some("A"));
-        assert!(notified.load(Ordering::Relaxed) > before, "the wrapper was told");
+        assert!(
+            notified.load(Ordering::Relaxed) > before,
+            "the wrapper was told"
+        );
         assert!(!sync.take_list_changed(), "no user presets changed");
     }
 }

@@ -36,9 +36,18 @@ fn follows_a_master() {
     let dir = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("mts-stub");
     std::fs::create_dir_all(&dir).unwrap();
     let src = dir.join("stub.c");
-    let lib = dir.join(if cfg!(target_os = "macos") { "libMTS.dylib" } else { "libMTS.so" });
+    let lib = dir.join(if cfg!(target_os = "macos") {
+        "libMTS.dylib"
+    } else {
+        "libMTS.so"
+    });
     std::fs::write(&src, STUB).unwrap();
-    let built = Command::new("cc").args(["-shared", "-fPIC", "-o"]).arg(&lib).arg(&src).arg("-lm").status();
+    let built = Command::new("cc")
+        .args(["-shared", "-fPIC", "-o"])
+        .arg(&lib)
+        .arg(&src)
+        .arg("-lm")
+        .status();
     if !built.is_ok_and(|s| s.success()) || cfg!(target_os = "windows") {
         eprintln!("no C compiler: skipping");
         return;
@@ -69,8 +78,12 @@ fn follows_a_master() {
     #[allow(unsafe_code)]
     unsafe {
         let stub = libloading::Library::new(&lib).unwrap();
-        let clients = *stub.get::<unsafe extern "C" fn() -> i32>(b"stub_clients\0").unwrap();
-        let set_master = *stub.get::<unsafe extern "C" fn(bool)>(b"stub_set_master\0").unwrap();
+        let clients = *stub
+            .get::<unsafe extern "C" fn() -> i32>(b"stub_clients\0")
+            .unwrap();
+        let set_master = *stub
+            .get::<unsafe extern "C" fn(bool)>(b"stub_set_master\0")
+            .unwrap();
         assert_eq!(clients(), 1);
         set_master(false);
         let before = tuning;

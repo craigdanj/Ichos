@@ -36,7 +36,10 @@ unsafe extern "C" fn declare_filetype(
     filetype: *const clap_preset_discovery_filetype,
 ) -> bool {
     let data = unsafe { &*((*indexer).indexer_data as *const Mutex<Indexed>) };
-    data.lock().unwrap().extensions.push(text(unsafe { (*filetype).file_extension }).unwrap());
+    data.lock()
+        .unwrap()
+        .extensions
+        .push(text(unsafe { (*filetype).file_extension }).unwrap());
     true
 }
 
@@ -46,7 +49,10 @@ unsafe extern "C" fn declare_location(
 ) -> bool {
     let data = unsafe { &*((*indexer).indexer_data as *const Mutex<Indexed>) };
     let l = unsafe { &*location };
-    data.lock().unwrap().locations.push((l.flags, l.kind, text(l.location)));
+    data.lock()
+        .unwrap()
+        .locations
+        .push((l.flags, l.kind, text(l.location)));
     true
 }
 
@@ -72,7 +78,11 @@ fn found(r: *const clap_preset_discovery_metadata_receiver) -> &'static Mutex<Ve
     unsafe { &*((*r).receiver_data as *const Mutex<Vec<Found>>) }
 }
 
-unsafe extern "C" fn on_error(_: *const clap_preset_discovery_metadata_receiver, _: i32, msg: *const c_char) {
+unsafe extern "C" fn on_error(
+    _: *const clap_preset_discovery_metadata_receiver,
+    _: i32,
+    msg: *const c_char,
+) {
     panic!("metadata error: {:?}", text(msg));
 }
 
@@ -89,21 +99,43 @@ unsafe extern "C" fn begin_preset(
     true
 }
 
-unsafe extern "C" fn add_plugin_id(r: *const clap_preset_discovery_metadata_receiver, id: *const clap_universal_plugin_id) {
+unsafe extern "C" fn add_plugin_id(
+    r: *const clap_preset_discovery_metadata_receiver,
+    id: *const clap_universal_plugin_id,
+) {
     let id = unsafe { &*id };
     let pair = (text(id.abi).unwrap(), text(id.id).unwrap());
-    found(r).lock().unwrap().last_mut().unwrap().plugin_ids.push(pair);
+    found(r)
+        .lock()
+        .unwrap()
+        .last_mut()
+        .unwrap()
+        .plugin_ids
+        .push(pair);
 }
 
 unsafe extern "C" fn set_flags(r: *const clap_preset_discovery_metadata_receiver, flags: u32) {
     found(r).lock().unwrap().last_mut().unwrap().flags = flags;
 }
 
-unsafe extern "C" fn add_feature(r: *const clap_preset_discovery_metadata_receiver, f: *const c_char) {
-    found(r).lock().unwrap().last_mut().unwrap().features.push(text(f).unwrap());
+unsafe extern "C" fn add_feature(
+    r: *const clap_preset_discovery_metadata_receiver,
+    f: *const c_char,
+) {
+    found(r)
+        .lock()
+        .unwrap()
+        .last_mut()
+        .unwrap()
+        .features
+        .push(text(f).unwrap());
 }
 
-unsafe extern "C" fn ignore_text(_: *const clap_preset_discovery_metadata_receiver, _: *const c_char) {}
+unsafe extern "C" fn ignore_text(
+    _: *const clap_preset_discovery_metadata_receiver,
+    _: *const c_char,
+) {
+}
 
 fn receiver(data: &Mutex<Vec<Found>>) -> clap_preset_discovery_metadata_receiver {
     clap_preset_discovery_metadata_receiver {
@@ -128,7 +160,11 @@ unsafe extern "C" fn host_extension(_: *const clap_host, _: *const c_char) -> *c
 }
 unsafe extern "C" fn host_request(_: *const clap_host) {}
 
-unsafe extern "C" fn write_stream(stream: *const clap_ostream, buffer: *const c_void, size: u64) -> i64 {
+unsafe extern "C" fn write_stream(
+    stream: *const clap_ostream,
+    buffer: *const c_void,
+    size: u64,
+) -> i64 {
     let out = unsafe { &*((*stream).ctx as *const Mutex<Vec<u8>>) };
     let bytes = unsafe { std::slice::from_raw_parts(buffer.cast::<u8>(), size as usize) };
     out.lock().unwrap().extend_from_slice(bytes);
@@ -145,10 +181,15 @@ fn presets_are_discoverable_and_loadable_by_the_host() {
         std::env::set_var("APPDATA", &home);
         std::env::set_var("XDG_DATA_HOME", &home);
     }
-    let user_dir = ichos::preset::user_preset_dir(&<poly_synth::PolySynth as ichos::Plugin>::INFO).unwrap();
+    let user_dir =
+        ichos::preset::user_preset_dir(&<poly_synth::PolySynth as ichos::Plugin>::INFO).unwrap();
     std::fs::create_dir_all(&user_dir).unwrap();
     let user_file = user_dir.join("Mine.ichospreset");
-    std::fs::write(&user_file, "ichos-preset 1\nname = Mine\nichos-state 1\ncutoff = 500\n").unwrap();
+    std::fs::write(
+        &user_file,
+        "ichos-preset 1\nname = Mine\nichos-state 1\ncutoff = 500\n",
+    )
+    .unwrap();
 
     let entry = &clap_entry;
     assert!(unsafe { entry.init.unwrap()(c"".as_ptr()) });
@@ -186,7 +227,11 @@ fn presets_are_discoverable_and_loadable_by_the_host() {
         assert_eq!(
             indexed.locations,
             [
-                (CLAP_PRESET_DISCOVERY_IS_FACTORY_CONTENT, CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN, None),
+                (
+                    CLAP_PRESET_DISCOVERY_IS_FACTORY_CONTENT,
+                    CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN,
+                    None
+                ),
                 (
                     CLAP_PRESET_DISCOVERY_IS_USER_CONTENT,
                     CLAP_PRESET_DISCOVERY_LOCATION_FILE,
@@ -198,28 +243,55 @@ fn presets_are_discoverable_and_loadable_by_the_host() {
 
     let presets = Mutex::new(Vec::new());
     let r = receiver(&presets);
-    assert!(unsafe { p.get_metadata.unwrap()(provider, CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN, std::ptr::null(), &r) });
+    assert!(unsafe {
+        p.get_metadata.unwrap()(
+            provider,
+            CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN,
+            std::ptr::null(),
+            &r,
+        )
+    });
     let factory_found = presets.lock().unwrap().clone();
     let names: Vec<_> = factory_presets().into_iter().map(|p| p.name).collect();
-    assert_eq!(factory_found.iter().map(|f| f.name.clone()).collect::<Vec<_>>(), names);
+    assert_eq!(
+        factory_found
+            .iter()
+            .map(|f| f.name.clone())
+            .collect::<Vec<_>>(),
+        names
+    );
     for f in &factory_found {
         assert_eq!(f.load_key.as_ref(), Some(&f.name));
-        assert_eq!(f.plugin_ids, [("clap".to_string(), "dev.ichos.poly-synth".to_string())]);
+        assert_eq!(
+            f.plugin_ids,
+            [("clap".to_string(), "dev.ichos.poly-synth".to_string())]
+        );
         assert_eq!(f.flags, CLAP_PRESET_DISCOVERY_IS_FACTORY_CONTENT);
         assert_eq!(f.features.len(), 1, "the category");
     }
 
     presets.lock().unwrap().clear();
     let path = CString::new(user_file.to_string_lossy().as_bytes()).unwrap();
-    assert!(unsafe { p.get_metadata.unwrap()(provider, CLAP_PRESET_DISCOVERY_LOCATION_FILE, path.as_ptr(), &r) });
+    assert!(unsafe {
+        p.get_metadata.unwrap()(
+            provider,
+            CLAP_PRESET_DISCOVERY_LOCATION_FILE,
+            path.as_ptr(),
+            &r,
+        )
+    });
     let user_found = presets.lock().unwrap().clone();
     assert_eq!(user_found.len(), 1);
-    assert_eq!((user_found[0].name.as_str(), user_found[0].load_key.as_ref()), ("Mine", None));
+    assert_eq!(
+        (user_found[0].name.as_str(), user_found[0].load_key.as_ref()),
+        ("Mine", None)
+    );
     assert_eq!(user_found[0].flags, CLAP_PRESET_DISCOVERY_IS_USER_CONTENT);
     unsafe { p.destroy.unwrap()(provider) };
 
     // ---- loading ----
-    let plugins = unsafe { get_factory(CLAP_PLUGIN_FACTORY_ID.as_ptr()) }.cast::<clap_plugin_factory>();
+    let plugins =
+        unsafe { get_factory(CLAP_PLUGIN_FACTORY_ID.as_ptr()) }.cast::<clap_plugin_factory>();
     let host = clap_host {
         clap_version: CLAP_VERSION,
         host_data: std::ptr::null_mut(),
@@ -232,46 +304,92 @@ fn presets_are_discoverable_and_loadable_by_the_host() {
         request_process: Some(host_request),
         request_callback: Some(host_request),
     };
-    let plugin = unsafe { (*plugins).create_plugin.unwrap()(plugins, &host, c"dev.ichos.poly-synth".as_ptr()) };
+    let plugin = unsafe {
+        (*plugins).create_plugin.unwrap()(plugins, &host, c"dev.ichos.poly-synth".as_ptr())
+    };
     assert!(!plugin.is_null());
     let pl = unsafe { &*plugin };
     assert!(unsafe { pl.init.unwrap()(plugin) });
-    let load = unsafe { pl.get_extension.unwrap()(plugin, CLAP_EXT_PRESET_LOAD.as_ptr()) }.cast::<clap_plugin_preset_load>();
-    let state = unsafe { pl.get_extension.unwrap()(plugin, CLAP_EXT_STATE.as_ptr()) }.cast::<clap_plugin_state>();
+    let load = unsafe { pl.get_extension.unwrap()(plugin, CLAP_EXT_PRESET_LOAD.as_ptr()) }
+        .cast::<clap_plugin_preset_load>();
+    let state = unsafe { pl.get_extension.unwrap()(plugin, CLAP_EXT_STATE.as_ptr()) }
+        .cast::<clap_plugin_state>();
     assert!(!load.is_null() && !state.is_null());
     let from_location = unsafe { (*load).from_location.unwrap() };
     let saved = || {
         let out = Mutex::new(Vec::new());
-        let stream = clap_ostream { ctx: &out as *const _ as *mut c_void, write: Some(write_stream) };
+        let stream = clap_ostream {
+            ctx: &out as *const _ as *mut c_void,
+            write: Some(write_stream),
+        };
         assert!(unsafe { (*state).save.unwrap()(plugin, &stream) });
         params_text(out.into_inner().unwrap())
     };
     let value = |text: &str, id: &str| {
-        parse_state(text).unwrap().into_iter().find(|(k, _)| *k == id).map(|(_, v)| v)
+        parse_state(text)
+            .unwrap()
+            .into_iter()
+            .find(|(k, _)| *k == id)
+            .map(|(_, v)| v)
     };
 
     for preset in factory_presets() {
         let key = CString::new(preset.name.clone()).unwrap();
-        assert!(unsafe { from_location(plugin, CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN, std::ptr::null(), key.as_ptr()) });
+        assert!(unsafe {
+            from_location(
+                plugin,
+                CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN,
+                std::ptr::null(),
+                key.as_ptr(),
+            )
+        });
         let now = saved();
         for (id, v) in parse_state(&preset.params).unwrap() {
             let got = value(&now, id).unwrap();
-            assert!((got - v).abs() <= v.abs() * 1e-4 + 1e-4, "{}: {id} = {got}, want {v}", preset.name);
+            assert!(
+                (got - v).abs() <= v.abs() * 1e-4 + 1e-4,
+                "{}: {id} = {got}, want {v}",
+                preset.name
+            );
         }
     }
-    assert!(unsafe { from_location(plugin, CLAP_PRESET_DISCOVERY_LOCATION_FILE, path.as_ptr(), std::ptr::null()) });
+    assert!(unsafe {
+        from_location(
+            plugin,
+            CLAP_PRESET_DISCOVERY_LOCATION_FILE,
+            path.as_ptr(),
+            std::ptr::null(),
+        )
+    });
     assert!((value(&saved(), "cutoff").unwrap() - 500.0).abs() < 0.1);
-    assert!(!unsafe { from_location(plugin, CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN, std::ptr::null(), c"No Such Preset".as_ptr()) });
-    assert!(!unsafe { from_location(plugin, CLAP_PRESET_DISCOVERY_LOCATION_FILE, c"/nope.ichospreset".as_ptr(), std::ptr::null()) });
+    assert!(!unsafe {
+        from_location(
+            plugin,
+            CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN,
+            std::ptr::null(),
+            c"No Such Preset".as_ptr(),
+        )
+    });
+    assert!(!unsafe {
+        from_location(
+            plugin,
+            CLAP_PRESET_DISCOVERY_LOCATION_FILE,
+            c"/nope.ichospreset".as_ptr(),
+            std::ptr::null(),
+        )
+    });
 
     // modulatable parameters advertise per-note modulation; others don't
-    let params = unsafe { pl.get_extension.unwrap()(plugin, CLAP_EXT_PARAMS.as_ptr()) }.cast::<clap_plugin_params>();
+    let params = unsafe { pl.get_extension.unwrap()(plugin, CLAP_EXT_PARAMS.as_ptr()) }
+        .cast::<clap_plugin_params>();
     let count = unsafe { (*params).count.unwrap()(plugin) };
     let mut flags = std::collections::HashMap::new();
     for i in 0..count {
         let mut info: clap_param_info = unsafe { std::mem::zeroed() };
         assert!(unsafe { (*params).get_info.unwrap()(plugin, i, &mut info) });
-        let name = unsafe { CStr::from_ptr(info.name.as_ptr()) }.to_string_lossy().into_owned();
+        let name = unsafe { CStr::from_ptr(info.name.as_ptr()) }
+            .to_string_lossy()
+            .into_owned();
         flags.insert(name, info.flags);
     }
     let per_note = CLAP_PARAM_IS_MODULATABLE | CLAP_PARAM_IS_MODULATABLE_PER_NOTE_ID;

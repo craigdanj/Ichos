@@ -233,7 +233,12 @@ mod tests {
         assert!(!o.universal);
         assert_eq!(o.formats, Format::defaults());
         if cfg!(target_os = "macos") {
-            assert!(options(vec!["synth".into(), "--universal".into()]).unwrap().0.universal);
+            assert!(
+                options(vec!["synth".into(), "--universal".into()])
+                    .unwrap()
+                    .0
+                    .universal
+            );
         } else {
             assert!(options(vec!["synth".into(), "--universal".into()]).is_err());
         }

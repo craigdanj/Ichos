@@ -4,19 +4,20 @@
 //! sample-accurate events, voice management (`ichos::voices`), factory and
 //! user presets, undo and redo, and an egui editor with an on-screen keyboard.
 
-use ichos::dsp::{
-    Adsr, AdsrSettings, FilterMode, Oscillator, Smoother, Svf, Waveform, db_to_gain,
-};
-use ichos::dsp::monitor::{Scope, TapReader, TapWriter, audio_tap};
-use ichos::gui::{Keyboard, PresetBar, cpu_meter, create_editor, mod_matrix, param_choice, param_slider, profile_view, scope, undo_buttons};
 use ichos::cpu::Profile;
-use ichos::modulation::{ModMatrix, ModRoute, ModSource, ModSources};
+use ichos::dsp::monitor::{Scope, TapReader, TapWriter, audio_tap};
+use ichos::dsp::{Adsr, AdsrSettings, FilterMode, Oscillator, Smoother, Svf, Waveform, db_to_gain};
+use ichos::gui::{
+    Keyboard, PresetBar, cpu_meter, create_editor, mod_matrix, param_choice, param_slider,
+    profile_view, scope, undo_buttons,
+};
 use ichos::modulation::{EnvelopeSettings, Lfo, LfoRate, LfoSettings, LfoTrigger, ModEnvelope};
-use ichos::tempo::LfoShape;
-use ichos::{PluginState, Preset, PresetLibrary};
+use ichos::modulation::{ModMatrix, ModRoute, ModSource, ModSources};
 use ichos::prelude::*;
+use ichos::tempo::LfoShape;
 use ichos::voices::{NoteState, Voice, VoiceConfig, Voices};
 use ichos::{EventReceiver, EventSender, event_queue};
+use ichos::{PluginState, Preset, PresetLibrary};
 use std::sync::Mutex;
 
 const VOICES: usize = 16;
@@ -126,13 +127,23 @@ impl Default for SynthParams {
                 },
             )
             .with_unit(" dB"),
-            lfo_rate: FloatParam::new("lfo_rate", "LFO Rate", 4.0, FloatRange::skewed_around(0.05, 30.0, 3.0))
-                .with_unit(" Hz")
-                .with_decimals(2),
+            lfo_rate: FloatParam::new(
+                "lfo_rate",
+                "LFO Rate",
+                4.0,
+                FloatRange::skewed_around(0.05, 30.0, 3.0),
+            )
+            .with_unit(" Hz")
+            .with_decimals(2),
             lfo_shape: EnumParam::new("lfo_shape", "LFO Shape", LfoShape::Sine),
             mod_attack: time("mod_attack", "Mod Attack", 0.005),
             mod_decay: time("mod_decay", "Mod Decay", 0.4),
-            mod_sustain: FloatParam::new("mod_sustain", "Mod Sustain", 0.0, FloatRange::Linear { min: 0.0, max: 1.0 }),
+            mod_sustain: FloatParam::new(
+                "mod_sustain",
+                "Mod Sustain",
+                0.0,
+                FloatRange::Linear { min: 0.0, max: 1.0 },
+            ),
             mod_release: time("mod_release", "Mod Release", 0.4),
         }
     }
@@ -262,7 +273,11 @@ impl Default for PolySynth {
             matrix: {
                 // aftertouch opens the filter (silent until pressure arrives)
                 let m = ModMatrix::new();
-                m.add(ModRoute::new(ModSource::PRESSURE, SynthParams::default().cutoff.hash(), 0.3));
+                m.add(ModRoute::new(
+                    ModSource::PRESSURE,
+                    SynthParams::default().cutoff.hash(),
+                    0.3,
+                ));
                 Arc::new(m)
             },
             mod_wheel: 0.0,
@@ -385,36 +400,38 @@ impl Plugin for PolySynth {
         let voices_timer = self.profile.section(VOICES_SECTION);
         // Voices plays the notes and splits the block at each event and
         // every CONTROL_RATE frames; filters and pitches update per chunk.
-        self.voices.process(context.events, frames, |voices, range| {
-            let cutoff_now = cutoff.current();
-            for _ in range.clone() {
-                cutoff.next_sample();
-            }
-            for (v, note) in voices.active_mut() {
-                v.osc.set_frequency(note.frequency(), sample_rate);
-                // each note's own cutoff and resonance: the matrix plus
-                // CLAP polyphonic modulation
-                let mut sources = ModSources::from_note(note);
-                sources.set(ModSource::MOD_WHEEL, mod_wheel);
-                sources.set(LFO, v.lfo.next_block(range.len()));
-                sources.set(MOD_ENV, v.mod_env.next_block(range.len()));
-                let mods = routes.apply(&sources);
-                let note_cutoff = mods.modulate_note(note, &params.cutoff, cutoff_now);
-                let note_resonance = mods.modulate_note(note, &params.resonance, resonance);
-                v.filter.set(note_cutoff, note_resonance, sample_rate);
-                for sample in &mut out[range.clone()] {
-                    let level = v.env.next_sample() * v.velocity;
-                    *sample += v.filter.process(v.osc.next_sample()) * level;
+        self.voices
+            .process(context.events, frames, |voices, range| {
+                let cutoff_now = cutoff.current();
+                for _ in range.clone() {
+                    cutoff.next_sample();
                 }
-            }
-        });
+                for (v, note) in voices.active_mut() {
+                    v.osc.set_frequency(note.frequency(), sample_rate);
+                    // each note's own cutoff and resonance: the matrix plus
+                    // CLAP polyphonic modulation
+                    let mut sources = ModSources::from_note(note);
+                    sources.set(ModSource::MOD_WHEEL, mod_wheel);
+                    sources.set(LFO, v.lfo.next_block(range.len()));
+                    sources.set(MOD_ENV, v.mod_env.next_block(range.len()));
+                    let mods = routes.apply(&sources);
+                    let note_cutoff = mods.modulate_note(note, &params.cutoff, cutoff_now);
+                    let note_resonance = mods.modulate_note(note, &params.resonance, resonance);
+                    v.filter.set(note_cutoff, note_resonance, sample_rate);
+                    for sample in &mut out[range.clone()] {
+                        let level = v.env.next_sample() * v.velocity;
+                        *sample += v.filter.process(v.osc.next_sample()) * level;
+                    }
+                }
+            });
         drop(voices_timer);
         let _output_timer = self.profile.section(OUTPUT_SECTION);
         for sample in out.iter_mut() {
             *sample *= self.gain.next_sample();
         }
         // so hosts that track notes (CLAP) know which have finished
-        self.voices.take_note_ends(context.output_events, frames.saturating_sub(1) as u32);
+        self.voices
+            .take_note_ends(context.output_events, frames.saturating_sub(1) as u32);
         buffer.copy_to_all(0);
         self.tap.write(&[buffer.channel(0)]);
 
@@ -443,9 +460,12 @@ impl Plugin for PolySynth {
                 ui.horizontal(|ui| {
                     ui.heading(Self::INFO.name);
                     undo_buttons(ui, &**params);
-                    ui.with_layout(ichos::gui::egui::Layout::right_to_left(ichos::gui::egui::Align::Center), |ui| {
-                        cpu_meter(ui);
-                    });
+                    ui.with_layout(
+                        ichos::gui::egui::Layout::right_to_left(ichos::gui::egui::Align::Center),
+                        |ui| {
+                            cpu_meter(ui);
+                        },
+                    );
                 });
                 presets.show(ui, &**params, None);
                 ui.add_space(8.0);
@@ -482,7 +502,10 @@ impl Plugin for PolySynth {
                             param_slider(ui, &params.mod_release);
                         });
                     });
-                    let sources: Vec<(ModSource, &str)> = ModSource::BUILT_IN.into_iter().chain([(LFO, "LFO"), (MOD_ENV, "Mod env")]).collect();
+                    let sources: Vec<(ModSource, &str)> = ModSource::BUILT_IN
+                        .into_iter()
+                        .chain([(LFO, "LFO"), (MOD_ENV, "Mod env")])
+                        .collect();
                     mod_matrix(ui, matrix, &sources, &[&params.cutoff, &params.resonance]);
                 });
                 ui.collapsing("Performance", |ui| profile_view(ui, profile));
@@ -490,7 +513,11 @@ impl Plugin for PolySynth {
                     tap.drain(|frame| wave.push(frame));
                 }
                 ui.add_space(6.0);
-                scope(ui, &wave.window(), ichos::gui::egui::vec2(ui.available_width(), 70.0));
+                scope(
+                    ui,
+                    &wave.window(),
+                    ichos::gui::egui::vec2(ui.available_width(), 70.0),
+                );
                 ui.add_space(6.0);
                 ui.label("Play with the mouse, a MIDI keyboard, or A–L on your keyboard (Z / X change octave).");
                 if let Ok(mut tx) = keyboard_tx.lock() {

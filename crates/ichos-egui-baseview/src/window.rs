@@ -630,10 +630,7 @@ impl<A: App> WindowHandler for EguiWindow<A> {
                 // link pausing, so it isn't lost like an immediate one.
                 Some(interval) => {
                     let wait = interval.saturating_sub(frame_start.elapsed());
-                    let pending = self
-                        .next_wake
-                        .get()
-                        .is_some_and(|due| due > Instant::now());
+                    let pending = self.next_wake.get().is_some_and(|due| due > Instant::now());
                     if wait.is_zero() {
                         self.window.request_redraw();
                     } else if !pending {

@@ -31,7 +31,10 @@ unsafe fn path_of<'a>(location: *const c_char) -> Option<&'a Path> {
     if location.is_null() {
         return None;
     }
-    unsafe { CStr::from_ptr(location) }.to_str().ok().map(Path::new)
+    unsafe { CStr::from_ptr(location) }
+        .to_str()
+        .ok()
+        .map(Path::new)
 }
 
 // ---- discovery factory ----
@@ -233,7 +236,8 @@ impl<P: Plugin> Provider<P> {
             if kind == CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN {
                 for preset in &this.presets {
                     let flags = CLAP_PRESET_DISCOVERY_IS_FACTORY_CONTENT;
-                    if !unsafe { describe(receiver, plugin_id, preset, Some(&preset.name), flags) } {
+                    if !unsafe { describe(receiver, plugin_id, preset, Some(&preset.name), flags) }
+                    {
                         break;
                     }
                 }
@@ -280,12 +284,19 @@ unsafe fn describe(
     let name = cstring(&preset.name);
     let key = load_key.map(cstring);
     let begin = r.begin_preset.is_some_and(|begin| unsafe {
-        begin(receiver, name.as_ptr(), key.as_ref().map_or(std::ptr::null(), |k| k.as_ptr()))
+        begin(
+            receiver,
+            name.as_ptr(),
+            key.as_ref().map_or(std::ptr::null(), |k| k.as_ptr()),
+        )
     });
     if !begin {
         return false;
     }
-    let id = clap_universal_plugin_id { abi: c"clap".as_ptr(), id: plugin_id };
+    let id = clap_universal_plugin_id {
+        abi: c"clap".as_ptr(),
+        id: plugin_id,
+    };
     unsafe {
         if let Some(f) = r.add_plugin_id {
             f(receiver, &id);
@@ -293,7 +304,10 @@ unsafe fn describe(
         if let Some(f) = r.set_flags {
             f(receiver, flags);
         }
-        let text = |f: Option<unsafe extern "C" fn(*const clap_preset_discovery_metadata_receiver, *const c_char)>, s: &str| {
+        let text = |f: Option<
+            unsafe extern "C" fn(*const clap_preset_discovery_metadata_receiver, *const c_char),
+        >,
+                    s: &str| {
             if let (Some(f), false) = (f, s.is_empty()) {
                 let s = cstring(s);
                 f(receiver, s.as_ptr());
@@ -310,7 +324,8 @@ unsafe fn describe(
 
 /// The host's `preset-load` extension, if it has one.
 unsafe fn host_preset_load<P: Plugin>(this: &Instance<P>) -> *const clap_host_preset_load {
-    let ext: *const clap_host_preset_load = unsafe { this.host_extension(CLAP_EXT_PRESET_LOAD) }.get();
+    let ext: *const clap_host_preset_load =
+        unsafe { this.host_extension(CLAP_EXT_PRESET_LOAD) }.get();
     if ext.is_null() {
         unsafe { this.host_extension(CLAP_EXT_PRESET_LOAD_COMPAT) }.get()
     } else {
@@ -330,8 +345,11 @@ pub(crate) unsafe extern "C" fn from_location<P: Plugin>(
         };
         let mut path = None;
         let preset = if kind == CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN {
-            let key = (!load_key.is_null())
-                .then(|| unsafe { CStr::from_ptr(load_key) }.to_string_lossy().into_owned());
+            let key = (!load_key.is_null()).then(|| {
+                unsafe { CStr::from_ptr(load_key) }
+                    .to_string_lossy()
+                    .into_owned()
+            });
             P::factory_presets()
                 .into_iter()
                 .find(|p| Some(&p.name) == key.as_ref())
@@ -346,8 +364,16 @@ pub(crate) unsafe extern "C" fn from_location<P: Plugin>(
         let result = preset.and_then(|p| {
             apply_preset(table, this.custom_state(), &p).map_err(|e| e.to_string())?;
             // so the editor's preset bar shows it
-            let source = if path.is_some() { PresetSource::User } else { PresetSource::Factory };
-            table.preset_sync().set_current(Some(PresetKey { source, name: p.name, path }));
+            let source = if path.is_some() {
+                PresetSource::User
+            } else {
+                PresetSource::Factory
+            };
+            table.preset_sync().set_current(Some(PresetKey {
+                source,
+                name: p.name,
+                path,
+            }));
             Ok(())
         });
         this.rescan_param_values();

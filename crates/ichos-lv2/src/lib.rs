@@ -32,9 +32,9 @@ mod ui;
 
 #[doc(hidden)]
 pub use instance::descriptor;
+pub use ttl::{plugin_uri, ttl};
 #[doc(hidden)]
 pub use ui::ui_descriptor;
-pub use ttl::{plugin_uri, ttl};
 
 /// Exports `$plugin` as this library's LV2 entry points.
 #[macro_export]

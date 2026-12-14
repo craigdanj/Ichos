@@ -26,7 +26,11 @@ impl<P: Plugin> Component<P> {
     /// The normalized program-change value of program `index`.
     pub(crate) fn program_value(&self, index: usize) -> f64 {
         let n = self.shared.presets().len();
-        if n < 2 { 0.0 } else { index as f64 / (n - 1) as f64 }
+        if n < 2 {
+            0.0
+        } else {
+            index as f64 / (n - 1) as f64
+        }
     }
 
     /// Loads program `index` if it isn't already the current one, then asks
@@ -37,19 +41,41 @@ impl<P: Plugin> Component<P> {
             return kInvalidArgument;
         };
         {
-            let mut current = self.shared.program.lock().unwrap_or_else(|e| e.into_inner());
+            let mut current = self
+                .shared
+                .program
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
             if *current == index {
                 return kResultOk;
             }
             *current = index;
         }
-        if apply_preset(&self.shared.table, self.shared.state.as_deref(), &entry.preset).is_err() {
+        if apply_preset(
+            &self.shared.table,
+            self.shared.state.as_deref(),
+            &entry.preset,
+        )
+        .is_err()
+        {
             return kResultFalse;
         }
         // so the editor's preset bar shows it
-        let seen = self.shared.table.preset_sync().set_current(Some(entry.key()));
-        *self.shared.program_seen.lock().unwrap_or_else(|e| e.into_inner()) = seen;
-        let handler = self.shared.handler.lock().unwrap_or_else(|e| e.into_inner());
+        let seen = self
+            .shared
+            .table
+            .preset_sync()
+            .set_current(Some(entry.key()));
+        *self
+            .shared
+            .program_seen
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = seen;
+        let handler = self
+            .shared
+            .handler
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         if let Some(handler) = handler.as_ref() {
             unsafe {
                 handler
@@ -152,7 +178,9 @@ impl<P: Plugin> IUnitInfoTrait for Component<P> {
         name: *mut String128,
     ) -> tresult {
         let presets = self.shared.presets();
-        let entry = usize::try_from(program_index).ok().and_then(|i| presets.get(i));
+        let entry = usize::try_from(program_index)
+            .ok()
+            .and_then(|i| presets.get(i));
         match (list_id == PROGRAM_LIST_ID, entry, name.is_null()) {
             (true, Some(entry), false) => {
                 copy_wstr(&entry.preset.name, unsafe { &mut *name });
@@ -172,7 +200,11 @@ impl<P: Plugin> IUnitInfoTrait for Component<P> {
         kResultFalse
     }
 
-    unsafe fn hasProgramPitchNames(&self, _list_id: ProgramListID, _program_index: int32) -> tresult {
+    unsafe fn hasProgramPitchNames(
+        &self,
+        _list_id: ProgramListID,
+        _program_index: int32,
+    ) -> tresult {
         kResultFalse
     }
 
@@ -235,8 +267,13 @@ mod tests {
     struct WithPresets(Arc<TestParams>);
     impl Default for WithPresets {
         fn default() -> Self {
-            let range = FloatRange::Linear { min: 0.0, max: 10.0 };
-            Self(Arc::new(TestParams { level: FloatParam::new("level", "Level", 5.0, range) }))
+            let range = FloatRange::Linear {
+                min: 0.0,
+                max: 10.0,
+            };
+            Self(Arc::new(TestParams {
+                level: FloatParam::new("level", "Level", 5.0, range),
+            }))
         }
     }
     impl Plugin for WithPresets {
@@ -258,8 +295,10 @@ mod tests {
                 .iter()
                 .map(|s| {
                     let (name, v) = s.split_once(" = ").unwrap();
-                    Preset::parse(&format!("ichos-preset 1\nname = {name}\nichos-state 1\nlevel = {v}\n"))
-                        .unwrap()
+                    Preset::parse(&format!(
+                        "ichos-preset 1\nname = {name}\nichos-state 1\nlevel = {v}\n"
+                    ))
+                    .unwrap()
                 })
                 .collect()
         }
@@ -288,7 +327,10 @@ mod tests {
             assert_eq!(level(), 4.0);
 
             let mut text = [0u16; 128];
-            assert_eq!(c.getParamStringByValue(PROGRAM_ID, 1.0, &mut text), kResultOk);
+            assert_eq!(
+                c.getParamStringByValue(PROGRAM_ID, 1.0, &mut text),
+                kResultOk
+            );
             assert_eq!(crate::util::read_wstr(text.as_ptr()).unwrap(), "Low");
             assert_eq!(c.normalizedParamToPlain(PROGRAM_ID, 1.0), 1.0);
         }
@@ -352,7 +394,8 @@ mod tests {
             assert_eq!(c.setParamNormalized(PROGRAM_ID, 1.0), kResultOk); // Low
         }
         // the editor saves "Mine" and selects it
-        let mut lib = ichos_core::PresetLibrary::new(&Refreshing::INFO, Refreshing::factory_presets());
+        let mut lib =
+            ichos_core::PresetLibrary::new(&Refreshing::INFO, Refreshing::factory_presets());
         lib.save("Mine", "", c.shared.table.params(), None).unwrap();
         let mine = lib.entries()[lib.current().unwrap()].key();
         sync.mark_list_changed();
@@ -365,7 +408,11 @@ mod tests {
             let mut name = [0u16; 128];
             assert_eq!(c.getProgramName(PROGRAM_LIST_ID, 2, &mut name), kResultOk);
             assert_eq!(crate::util::read_wstr(name.as_ptr()).unwrap(), "Mine");
-            assert_eq!(c.getParamNormalized(PROGRAM_ID), 1.0, "Mine, the last of three");
+            assert_eq!(
+                c.getParamNormalized(PROGRAM_ID),
+                1.0,
+                "Mine, the last of three"
+            );
         }
         let _ = std::fs::remove_dir_all(&home);
     }

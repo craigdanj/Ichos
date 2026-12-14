@@ -47,7 +47,11 @@ pub struct NoteValue {
 
 impl NoteValue {
     pub const fn new(numerator: u32, denominator: u32, feel: Feel) -> Self {
-        Self { numerator, denominator, feel }
+        Self {
+            numerator,
+            denominator,
+            feel,
+        }
     }
 
     pub const QUARTER: Self = Self::new(1, 4, Feel::Straight);
@@ -113,7 +117,11 @@ impl NoteValue {
         };
         let (n, d) = body.split_once('/')?;
         let (numerator, denominator) = (n.trim().parse().ok()?, d.trim().parse().ok()?);
-        (numerator > 0 && denominator > 0).then_some(Self { numerator, denominator, feel })
+        (numerator > 0 && denominator > 0).then_some(Self {
+            numerator,
+            denominator,
+            feel,
+        })
     }
 }
 
@@ -130,8 +138,8 @@ impl fmt::Display for NoteValue {
 
 impl ParamEnum for NoteValue {
     const NAMES: &'static [&'static str] = &[
-        "4/1", "2/1", "1/1", "1/2.", "1/2", "1/2T", "1/4.", "1/4", "1/4T", "1/8.", "1/8", "1/8T", "1/16.", "1/16",
-        "1/16T", "1/32.", "1/32", "1/32T", "1/64",
+        "4/1", "2/1", "1/1", "1/2.", "1/2", "1/2T", "1/4.", "1/4", "1/4T", "1/8.", "1/8", "1/8T",
+        "1/16.", "1/16", "1/16T", "1/32.", "1/32", "1/32T", "1/64",
     ];
 
     fn from_index(index: usize) -> Self {
@@ -157,7 +165,14 @@ pub struct BeatClock {
 
 impl BeatClock {
     pub fn new(sample_rate: f64) -> Self {
-        Self { sample_rate, tempo: DEFAULT_TEMPO, beats: 0.0, bar_start: 0.0, bar_beats: 4.0, following: false }
+        Self {
+            sample_rate,
+            tempo: DEFAULT_TEMPO,
+            beats: 0.0,
+            bar_start: 0.0,
+            bar_beats: 4.0,
+            following: false,
+        }
     }
 
     pub fn set_sample_rate(&mut self, sample_rate: f64) {
@@ -251,11 +266,27 @@ pub enum LfoShape {
 }
 
 impl ParamEnum for LfoShape {
-    const NAMES: &'static [&'static str] = &["Sine", "Triangle", "Saw Up", "Saw Down", "Square", "S&H", "Smooth Random"];
+    const NAMES: &'static [&'static str] = &[
+        "Sine",
+        "Triangle",
+        "Saw Up",
+        "Saw Down",
+        "Square",
+        "S&H",
+        "Smooth Random",
+    ];
 
     fn from_index(index: usize) -> Self {
         use LfoShape::*;
-        [Sine, Triangle, SawUp, SawDown, Square, SampleAndHold, SmoothRandom][index.min(6)]
+        [
+            Sine,
+            Triangle,
+            SawUp,
+            SawDown,
+            Square,
+            SampleAndHold,
+            SmoothRandom,
+        ][index.min(6)]
     }
 
     fn index(self) -> usize {
@@ -280,14 +311,24 @@ pub struct TempoLfo {
 
 impl TempoLfo {
     pub fn new(rate: NoteValue, shape: LfoShape) -> Self {
-        Self { rate, shape, phase: 0.0, seed: 0 }
+        Self {
+            rate,
+            shape,
+            phase: 0.0,
+            seed: 0,
+        }
     }
 
     /// The value, in -1..=1, at musical position `beats`.
     pub fn value_at(&self, beats: f64) -> f32 {
         let position = beats / self.rate.beats() + self.phase;
         let cycle = position.floor();
-        lfo_value(self.shape, cycle as i64, (position - cycle) as f32, self.seed)
+        lfo_value(
+            self.shape,
+            cycle as i64,
+            (position - cycle) as f32,
+            self.seed,
+        )
     }
 
     /// The value now on `clock`, in -1..=1.
@@ -351,7 +392,10 @@ pub struct Step {
 
 impl Default for Step {
     fn default() -> Self {
-        Self { value: 0.0, on: true }
+        Self {
+            value: 0.0,
+            on: true,
+        }
     }
 }
 
@@ -387,7 +431,15 @@ impl StepSequencer {
     /// fewer), each `rate` long, all on with value 0.
     pub fn new(steps: usize, rate: NoteValue) -> Self {
         let steps = steps.max(1);
-        Self { steps: vec![Step::default(); steps], length: steps, rate, swing: 0.0, gate: 0.5, held: None, expected: None }
+        Self {
+            steps: vec![Step::default(); steps],
+            length: steps,
+            rate,
+            swing: 0.0,
+            gate: 0.5,
+            held: None,
+            expected: None,
+        }
     }
 
     pub fn steps(&self) -> &[Step] {
@@ -421,7 +473,12 @@ impl StepSequencer {
     /// Where absolute step `n` starts, in beats.
     fn start_of(&self, n: i64) -> f64 {
         let len = self.rate.beats();
-        n as f64 * len + if n.rem_euclid(2) == 1 { self.swing * len } else { 0.0 }
+        n as f64 * len
+            + if n.rem_euclid(2) == 1 {
+                self.swing * len
+            } else {
+                0.0
+            }
     }
 
     fn end_of(&self, n: i64) -> f64 {
@@ -451,18 +508,33 @@ impl StepSequencer {
     /// Reports the step starts and gate ends in the next `frames` samples of
     /// `clock` (which isn't moved) as `(frame, event)`, in time order.
     /// Real-time safe.
-    pub fn process(&mut self, clock: &BeatClock, frames: usize, mut event: impl FnMut(usize, SeqEvent)) {
+    pub fn process(
+        &mut self,
+        clock: &BeatClock,
+        frames: usize,
+        mut event: impl FnMut(usize, SeqEvent),
+    ) {
         let (b0, per) = (clock.beats(), clock.beats_per_sample());
         let b1 = clock.beats_after(frames);
         // the host jumped (a loop, the user moving the playhead): close the open gate
-        if self.expected.is_some_and(|e| (e - b0).abs() > per * 2.0 + 1e-9) {
+        if self
+            .expected
+            .is_some_and(|e| (e - b0).abs() > per * 2.0 + 1e-9)
+        {
             if let Some(n) = self.held.take() {
-                event(0, SeqEvent::End { step: self.index(n) });
+                event(
+                    0,
+                    SeqEvent::End {
+                        step: self.index(n),
+                    },
+                );
             }
         }
         self.expected = Some(b1);
         // the first sample at or after `beats`, forgiving rounding in the beat sums
-        let frame = |beats: f64| ((((beats - b0) / per) - 1e-3).ceil().max(0.0) as usize).min(frames.saturating_sub(1));
+        let frame = |beats: f64| {
+            ((((beats - b0) / per) - 1e-3).ceil().max(0.0) as usize).min(frames.saturating_sub(1))
+        };
         let len = self.rate.beats();
         let first = (b0 / len).floor() as i64 - 1;
         let last = (b1 / len).ceil() as i64;
@@ -471,9 +543,20 @@ impl StepSequencer {
             let step = self.index(n);
             if (b0..b1).contains(&start) && self.steps[step].on {
                 if let Some(open) = self.held.take() {
-                    event(frame(start), SeqEvent::End { step: self.index(open) });
+                    event(
+                        frame(start),
+                        SeqEvent::End {
+                            step: self.index(open),
+                        },
+                    );
                 }
-                event(frame(start), SeqEvent::Start { step, value: self.steps[step].value });
+                event(
+                    frame(start),
+                    SeqEvent::Start {
+                        step,
+                        value: self.steps[step].value,
+                    },
+                );
                 self.held = Some(n);
             }
             if (b0..b1).contains(&end) && self.held == Some(n) {
@@ -496,7 +579,12 @@ mod tests {
     use super::*;
 
     fn playing(beats: f64) -> Transport {
-        Transport { playing: true, tempo: Some(120.0), position_beats: Some(beats), ..Transport::default() }
+        Transport {
+            playing: true,
+            tempo: Some(120.0),
+            position_beats: Some(beats),
+            ..Transport::default()
+        }
     }
 
     #[test]
@@ -520,14 +608,24 @@ mod tests {
     #[test]
     fn the_clock_follows_the_host_and_runs_on_when_stopped() {
         let mut clock = BeatClock::new(48_000.0);
-        clock.sync(&Transport { time_signature: Some((6, 8)), bar_start_beats: Some(9.0), ..playing(10.5) });
+        clock.sync(&Transport {
+            time_signature: Some((6, 8)),
+            bar_start_beats: Some(9.0),
+            ..playing(10.5)
+        });
         assert!(clock.is_following());
-        assert_eq!((clock.beats(), clock.bar_beats(), clock.bar_position()), (10.5, 3.0, 1.5));
+        assert_eq!(
+            (clock.beats(), clock.bar_beats(), clock.bar_position()),
+            (10.5, 3.0, 1.5)
+        );
         clock.advance(24_000); // half a second at 120 bpm: one beat
         assert_eq!(clock.beats(), 11.5);
         assert_eq!(clock.samples(NoteValue::EIGHTH), 12_000.0);
         // stopped: runs on from where it was
-        clock.sync(&Transport { tempo: Some(60.0), ..Transport::default() });
+        clock.sync(&Transport {
+            tempo: Some(60.0),
+            ..Transport::default()
+        });
         assert!(!clock.is_following());
         clock.advance(48_000);
         assert_eq!(clock.beats(), 12.5);
@@ -538,10 +636,16 @@ mod tests {
         let saw = TempoLfo::new(NoteValue::QUARTER, LfoShape::SawUp);
         assert_eq!(saw.value_at(0.0), -1.0);
         assert_eq!(saw.value_at(10.5), 0.0, "half way through a beat, any beat");
-        let sine = TempoLfo { phase: 0.25, ..TempoLfo::new(NoteValue::parse("1/2").unwrap(), LfoShape::Sine) };
+        let sine = TempoLfo {
+            phase: 0.25,
+            ..TempoLfo::new(NoteValue::parse("1/2").unwrap(), LfoShape::Sine)
+        };
         assert!((sine.value_at(0.0) - 1.0).abs() < 1e-6);
         let tri = TempoLfo::new(NoteValue::QUARTER, LfoShape::Triangle);
-        assert_eq!((tri.value_at(0.0), tri.value_at(0.5), tri.value_at(0.25)), (-1.0, 1.0, 0.0));
+        assert_eq!(
+            (tri.value_at(0.0), tri.value_at(0.5), tri.value_at(0.25)),
+            (-1.0, 1.0, 0.0)
+        );
 
         // random: held through a cycle, the same each time round, different per seed
         let sh = TempoLfo::new(NoteValue::QUARTER, LfoShape::SampleAndHold);
@@ -552,8 +656,14 @@ mod tests {
             let v = sh.value_at(c as f64 + 0.5);
             assert!((-1.0..=1.0).contains(&v));
         }
-        let smooth = TempoLfo { shape: LfoShape::SmoothRandom, ..sh };
-        assert!((smooth.value_at(4.0) - sh.value_at(4.5)).abs() < 1e-6, "starts each cycle at its value");
+        let smooth = TempoLfo {
+            shape: LfoShape::SmoothRandom,
+            ..sh
+        };
+        assert!(
+            (smooth.value_at(4.0) - sh.value_at(4.5)).abs() < 1e-6,
+            "starts each cycle at its value"
+        );
 
         // rendered per sample from the clock
         let mut clock = BeatClock::new(48_000.0);
@@ -564,7 +674,12 @@ mod tests {
         assert!((out[24_000] + 1.0).abs() < 1e-6, "next beat");
     }
 
-    fn run(seq: &mut StepSequencer, clock: &mut BeatClock, blocks: usize, block: usize) -> Vec<(usize, SeqEvent)> {
+    fn run(
+        seq: &mut StepSequencer,
+        clock: &mut BeatClock,
+        blocks: usize,
+        block: usize,
+    ) -> Vec<(usize, SeqEvent)> {
         let mut events = Vec::new();
         for b in 0..blocks {
             seq.process(clock, block, |f, e| events.push((b * block + f, e)));
@@ -588,20 +703,54 @@ mod tests {
         assert_eq!(
             events,
             [
-                (0, Start { step: 0, value: 0.0 }),
+                (
+                    0,
+                    Start {
+                        step: 0,
+                        value: 0.0
+                    }
+                ),
                 (3000, End { step: 0 }),
-                (6000, Start { step: 1, value: 1.0 }),
+                (
+                    6000,
+                    Start {
+                        step: 1,
+                        value: 1.0
+                    }
+                ),
                 (9000, End { step: 1 }),
                 // step 2 is off
-                (18_000, Start { step: 3, value: 3.0 }),
+                (
+                    18_000,
+                    Start {
+                        step: 3,
+                        value: 3.0
+                    }
+                ),
                 (21_000, End { step: 3 }),
-                (24_000, Start { step: 0, value: 0.0 }),
+                (
+                    24_000,
+                    Start {
+                        step: 0,
+                        value: 0.0
+                    }
+                ),
                 (27_000, End { step: 0 }),
-                (30_000, Start { step: 1, value: 1.0 }),
+                (
+                    30_000,
+                    Start {
+                        step: 1,
+                        value: 1.0
+                    }
+                ),
             ]
         );
         assert_eq!(seq.step_at(1.6), 2);
-        assert_eq!(seq.value_at(1.6), 2.0, "modulation holds off steps' values too");
+        assert_eq!(
+            seq.value_at(1.6),
+            2.0,
+            "modulation holds off steps' values too"
+        );
 
         // swing pushes every second step later; a full gate is legato
         let mut seq = StepSequencer::new(2, NoteValue::SIXTEENTH);
@@ -623,7 +772,16 @@ mod tests {
         clock.sync(&playing(0.0));
         let mut events = Vec::new();
         seq.process(&clock, 256, |f, e| events.push((f, e)));
-        assert_eq!(events, [(0, SeqEvent::Start { step: 0, value: 0.0 })]);
+        assert_eq!(
+            events,
+            [(
+                0,
+                SeqEvent::Start {
+                    step: 0,
+                    value: 0.0
+                }
+            )]
+        );
         // the host loops back to beat 3.5, mid-step
         events.clear();
         clock.sync(&playing(3.5));

@@ -514,19 +514,14 @@ enum Channel<'a> {
 /// # Safety
 /// `process` must be a valid CLAP process struct for this call.
 unsafe fn uses_f64(process: &clap_process) -> bool {
-    let first = |ptr: *const clap_audio_buffer, n: u32| {
-        (!ptr.is_null() && n > 0).then(|| unsafe { &*ptr })
-    };
+    let first =
+        |ptr: *const clap_audio_buffer, n: u32| (!ptr.is_null() && n > 0).then(|| unsafe { &*ptr });
     first(process.audio_outputs, process.audio_outputs_count)
         .or_else(|| first(process.audio_inputs, process.audio_inputs_count))
         .is_some_and(|b| b.data32.is_null() && !b.data64.is_null())
 }
 
-unsafe fn write_outputs<P: Plugin>(
-    process: &clap_process,
-    shell: &Shell<P>,
-    host_frames: usize,
-) {
+unsafe fn write_outputs<P: Plugin>(process: &clap_process, shell: &Shell<P>, host_frames: usize) {
     if process.audio_outputs.is_null() {
         return;
     }
@@ -539,12 +534,16 @@ unsafe fn write_outputs<P: Plugin>(
             if !buffer.data32.is_null() {
                 let ptr = unsafe { *buffer.data32.add(c) };
                 if !ptr.is_null() {
-                    shell.read_output(c, unsafe { std::slice::from_raw_parts_mut(ptr, host_frames) });
+                    shell.read_output(c, unsafe {
+                        std::slice::from_raw_parts_mut(ptr, host_frames)
+                    });
                 }
             } else if !buffer.data64.is_null() {
                 let ptr = unsafe { *buffer.data64.add(c) };
                 if !ptr.is_null() {
-                    shell.read_output(c, unsafe { std::slice::from_raw_parts_mut(ptr, host_frames) });
+                    shell.read_output(c, unsafe {
+                        std::slice::from_raw_parts_mut(ptr, host_frames)
+                    });
                 }
             }
         }

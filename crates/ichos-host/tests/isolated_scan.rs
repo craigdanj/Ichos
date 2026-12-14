@@ -90,28 +90,73 @@ fn crashing_and_hanging_plugins_are_reported_not_fatal() {
         .timeout(Duration::from_secs(3))
         .scan(std::slice::from_ref(&dir));
     // the hang is cut off at the timeout, while the others run alongside it
-    assert!(start.elapsed() < Duration::from_secs(20), "took {:?}", start.elapsed());
+    assert!(
+        start.elapsed() < Duration::from_secs(20),
+        "took {:?}",
+        start.elapsed()
+    );
 
     // the good and chatty plugins, with tabs in their text intact and the
     // chatty one's own output ignored
-    let mut found: Vec<_> = report.plugins.iter().map(|p| (p.path.clone(), p.name.clone())).collect();
+    let mut found: Vec<_> = report
+        .plugins
+        .iter()
+        .map(|p| (p.path.clone(), p.name.clone()))
+        .collect();
     found.sort();
-    assert_eq!(found, [(chatty.clone(), "Tab\tSynth".to_owned()), (good.clone(), "Tab\tSynth".to_owned())]);
+    assert_eq!(
+        found,
+        [
+            (chatty.clone(), "Tab\tSynth".to_owned()),
+            (good.clone(), "Tab\tSynth".to_owned())
+        ]
+    );
     let p = &report.plugins[0];
     assert_eq!(
-        (p.format, p.id.as_str(), p.vendor.as_str(), p.version.as_str(), p.instrument),
-        (PluginFormat::Clap, "com.example.tab\tsynth", "Example", "1.0", true)
+        (
+            p.format,
+            p.id.as_str(),
+            p.vendor.as_str(),
+            p.version.as_str(),
+            p.instrument
+        ),
+        (
+            PluginFormat::Clap,
+            "com.example.tab\tsynth",
+            "Example",
+            "1.0",
+            true
+        )
     );
 
-    let why = |path: &Path| report.failures.iter().find(|(p, _)| p == path).map(|(_, w)| w.clone());
-    assert!(matches!(why(&crash), Some(ScanFailure::Crashed(_))), "{:?}", why(&crash));
+    let why = |path: &Path| {
+        report
+            .failures
+            .iter()
+            .find(|(p, _)| p == path)
+            .map(|(_, w)| w.clone())
+    };
+    assert!(
+        matches!(why(&crash), Some(ScanFailure::Crashed(_))),
+        "{:?}",
+        why(&crash)
+    );
     assert_eq!(why(&hang), Some(ScanFailure::TimedOut));
-    assert!(matches!(why(&junk), Some(ScanFailure::Error(_))), "{:?}", why(&junk));
+    assert!(
+        matches!(why(&junk), Some(ScanFailure::Error(_))),
+        "{:?}",
+        why(&junk)
+    );
     assert_eq!(report.failures.len(), 3);
     // describing the good one in this process agrees
-    assert_eq!(&ichos_host::describe(&good).unwrap()[0], report.plugins.iter().find(|p| p.path == good).unwrap());
+    assert_eq!(
+        &ichos_host::describe(&good).unwrap()[0],
+        report.plugins.iter().find(|p| p.path == good).unwrap()
+    );
 
     // a helper that can't start fails every file, without panicking
-    let report = IsolatedScan::new().helper(dir.join("no-such-helper")).scan_files(&[good]);
+    let report = IsolatedScan::new()
+        .helper(dir.join("no-such-helper"))
+        .scan_files(&[good]);
     assert!(matches!(&report.failures[..], [(_, ScanFailure::Error(_))]));
 }

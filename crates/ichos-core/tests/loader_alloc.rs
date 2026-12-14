@@ -55,5 +55,9 @@ fn receiving_and_retiring_do_not_allocate_or_free() {
         assert!(swapped && !again);
         assert_eq!(sample[0], round as f32);
     }
-    assert_eq!(CALLS.with(Cell::get), 0, "the audio thread allocated or freed");
+    assert_eq!(
+        CALLS.with(Cell::get),
+        0,
+        "the audio thread allocated or freed"
+    );
 }

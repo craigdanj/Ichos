@@ -17,10 +17,14 @@
 //! production sampler would keep pre-filtered copies an octave apart.
 
 use ichos::dsp::{Adsr, AdsrSettings, Smoother, db_to_gain};
-use ichos::gui::{FileDialog, Keyboard, create_editor, egui, file_slot, param_slider, scope, undo_buttons};
+use ichos::gui::{
+    FileDialog, Keyboard, create_editor, egui, file_slot, param_slider, scope, undo_buttons,
+};
 use ichos::prelude::*;
 use ichos::voices::{NoteState, Voice, VoiceConfig, Voices};
-use ichos::{EventReceiver, EventSender, LoadReceiver, LoadStatus, Loader, PluginState, event_queue, loader};
+use ichos::{
+    EventReceiver, EventSender, LoadReceiver, LoadStatus, Loader, PluginState, event_queue, loader,
+};
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -45,18 +49,40 @@ pub struct SamplerParams {
 impl Default for SamplerParams {
     fn default() -> Self {
         let time = |id, name, default| {
-            FloatParam::new(id, name, default, FloatRange::skewed_around(0.001, 5.0, 0.3))
-                .with_unit(" s")
-                .with_decimals(3)
+            FloatParam::new(
+                id,
+                name,
+                default,
+                FloatRange::skewed_around(0.001, 5.0, 0.3),
+            )
+            .with_unit(" s")
+            .with_decimals(3)
         };
         Self {
             root: IntParam::new("root", "Root key", 60, 0..=127),
-            tune: FloatParam::new("tune", "Tune", 0.0, FloatRange::Linear { min: -24.0, max: 24.0 })
-                .with_unit(" st")
-                .with_decimals(2),
+            tune: FloatParam::new(
+                "tune",
+                "Tune",
+                0.0,
+                FloatRange::Linear {
+                    min: -24.0,
+                    max: 24.0,
+                },
+            )
+            .with_unit(" st")
+            .with_decimals(2),
             attack: time("attack", "Attack", 0.002),
             release: time("release", "Release", 0.3),
-            gain: FloatParam::new("gain", "Gain", -6.0, FloatRange::Linear { min: -60.0, max: 6.0 }).with_unit(" dB"),
+            gain: FloatParam::new(
+                "gain",
+                "Gain",
+                -6.0,
+                FloatRange::Linear {
+                    min: -60.0,
+                    max: 6.0,
+                },
+            )
+            .with_unit(" dB"),
         }
     }
 }
@@ -77,7 +103,10 @@ pub struct Sample {
 impl Sample {
     /// From one channel (played on both sides) or two (others are ignored).
     pub fn new(channels: &[Vec<f32>]) -> Result<Self, String> {
-        let left = channels.first().filter(|c| !c.is_empty()).ok_or("the file has no audio")?;
+        let left = channels
+            .first()
+            .filter(|c| !c.is_empty())
+            .ok_or("the file has no audio")?;
         let right = channels.get(1).unwrap_or(left);
         let padded = |c: &[f32]| {
             let mut v = vec![0.0; PAD_BEFORE];
@@ -85,7 +114,11 @@ impl Sample {
             v.resize(PAD_BEFORE + left.len() + PAD_AFTER, 0.0);
             v
         };
-        Ok(Self { left: padded(left), right: padded(right), frames: left.len() })
+        Ok(Self {
+            left: padded(left),
+            right: padded(right),
+            frames: left.len(),
+        })
     }
 
     /// Length in frames.
@@ -99,7 +132,10 @@ impl Sample {
         let i = pos as usize; // pos >= 0
         let t = (pos - i as f64) as f32;
         let at = i + PAD_BEFORE - 1;
-        (catmull_rom(&self.left[at..at + 4], t), catmull_rom(&self.right[at..at + 4], t))
+        (
+            catmull_rom(&self.left[at..at + 4], t),
+            catmull_rom(&self.right[at..at + 4], t),
+        )
     }
 }
 
@@ -118,7 +154,13 @@ fn catmull_rom(x: &[f32], t: f32) -> f32 {
 pub fn built_in_bell(sample_rate: u32) -> Vec<Vec<f32>> {
     let sr = sample_rate as f32;
     let root = 261.625_58f32;
-    let partials = [(1.0f32, 1.0f32, 1.6f32), (2.0, 0.5, 1.0), (2.76, 0.35, 0.6), (5.4, 0.2, 0.3), (8.93, 0.1, 0.15)];
+    let partials = [
+        (1.0f32, 1.0f32, 1.6f32),
+        (2.0, 0.5, 1.0),
+        (2.76, 0.35, 0.6),
+        (5.4, 0.2, 0.3),
+        (8.93, 0.1, 0.15),
+    ];
     let len = (2.0 * sr) as usize;
     let mono = (0..len)
         .map(|i| {
@@ -126,7 +168,10 @@ pub fn built_in_bell(sample_rate: u32) -> Vec<Vec<f32>> {
             let attack = (t / 0.002).min(1.0);
             let sum: f32 = partials
                 .iter()
-                .map(|&(ratio, amp, decay)| amp * (std::f32::consts::TAU * root * ratio * t).sin() * (-t / decay * 2.0).exp())
+                .map(|&(ratio, amp, decay)| {
+                    amp * (std::f32::consts::TAU * root * ratio * t).sin()
+                        * (-t / decay * 2.0).exp()
+                })
                 .sum();
             sum * attack * 0.45
         })
@@ -142,7 +187,14 @@ pub fn overview(channels: &[Vec<f32>], points: usize) -> Vec<Vec<f32>> {
         .take(2)
         .map(|c| {
             let per = c.len().div_ceil(points.max(1)).max(1);
-            c.chunks(per).map(|chunk| chunk.iter().copied().fold(0.0f32, |a, s| if s.abs() > a.abs() { s } else { a })).collect()
+            c.chunks(per)
+                .map(|chunk| {
+                    chunk
+                        .iter()
+                        .copied()
+                        .fold(0.0f32, |a, s| if s.abs() > a.abs() { s } else { a })
+                })
+                .collect()
         })
         .collect()
 }
@@ -170,15 +222,26 @@ impl Shared {
         let overview = self.overview.clone();
         let label = path.as_ref().map_or_else(
             || BUILT_IN.to_string(),
-            |p| p.file_name().map_or_else(|| p.display().to_string(), |n| n.to_string_lossy().into_owned()),
+            |p| {
+                p.file_name().map_or_else(
+                    || p.display().to_string(),
+                    |n| n.to_string_lossy().into_owned(),
+                )
+            },
         );
         self.loader.load(label, move || {
             let channels = match &path {
-                Some(path) => ichos::io::read_file(path).map_err(|e| e.to_string())?.resampled(sr).channels,
+                Some(path) => {
+                    ichos::io::read_file(path)
+                        .map_err(|e| e.to_string())?
+                        .resampled(sr)
+                        .channels
+                }
                 None => built_in_bell(sr),
             };
             let sample = Sample::new(&channels)?;
-            *overview.lock().unwrap_or_else(|e| e.into_inner()) = Arc::new(self::overview(&channels, OVERVIEW_POINTS));
+            *overview.lock().unwrap_or_else(|e| e.into_inner()) =
+                Arc::new(self::overview(&channels, OVERVIEW_POINTS));
             Ok(sample)
         });
     }
@@ -193,7 +256,10 @@ impl Shared {
 
     /// The waveform of the last sample loaded.
     pub fn overview(&self) -> Arc<Vec<Vec<f32>>> {
-        self.overview.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        self.overview
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 }
 
@@ -202,14 +268,19 @@ struct SavedPath(Arc<Shared>);
 
 impl PluginState for SavedPath {
     fn save(&self) -> Vec<u8> {
-        self.0.path().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default().into_bytes()
+        self.0
+            .path()
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default()
+            .into_bytes()
     }
 
     fn load(&self, data: &[u8]) -> bool {
         let Ok(text) = std::str::from_utf8(data) else {
             return false;
         };
-        self.0.request((!text.is_empty()).then(|| PathBuf::from(text)));
+        self.0
+            .request((!text.is_empty()).then(|| PathBuf::from(text)));
         true
     }
 }
@@ -228,7 +299,13 @@ struct SamplerVoice {
 
 impl SamplerVoice {
     fn new() -> Self {
-        Self { pos: 0.0, step: 1.0, velocity: 0.0, env: Adsr::new(48_000.0), ended: true }
+        Self {
+            pos: 0.0,
+            step: 1.0,
+            velocity: 0.0,
+            env: Adsr::new(48_000.0),
+            ended: true,
+        }
     }
 }
 
@@ -287,7 +364,11 @@ impl Default for Sampler {
             sample: None,
             pending: None,
             voices: Voices::new(
-                VoiceConfig { polyphony: VOICES, control_frames: CONTROL_RATE, ..VoiceConfig::default() },
+                VoiceConfig {
+                    polyphony: VOICES,
+                    control_frames: CONTROL_RATE,
+                    ..VoiceConfig::default()
+                },
                 48_000.0,
                 |_| SamplerVoice::new(),
             ),
@@ -347,7 +428,11 @@ impl Plugin for Sampler {
         self.gain.set_sample_rate(config.sample_rate);
         // play the bell right away; the chosen file follows from the loader
         let bell = built_in_bell(sr);
-        *self.shared.overview.lock().unwrap_or_else(|e| e.into_inner()) = Arc::new(overview(&bell, OVERVIEW_POINTS));
+        *self
+            .shared
+            .overview
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Arc::new(overview(&bell, OVERVIEW_POINTS));
         self.sample = Some(Sample::new(&bell).expect("the bell has audio"));
         // anything still waiting was made for the old rate
         self.pending = None;
@@ -363,7 +448,11 @@ impl Plugin for Sampler {
         self.snap = true;
     }
 
-    fn process(&mut self, buffer: &mut Buffer<'_, '_>, context: &mut ProcessContext<'_>) -> ProcessStatus {
+    fn process(
+        &mut self,
+        buffer: &mut Buffer<'_, '_>,
+        context: &mut ProcessContext<'_>,
+    ) -> ProcessStatus {
         while let Some(event) = self.keyboard_rx.try_recv() {
             self.voices.handle(&event);
         }
@@ -381,7 +470,12 @@ impl Plugin for Sampler {
         };
 
         let p = &*self.params;
-        let settings = AdsrSettings { attack: p.attack.value(), decay: 0.0, sustain: 1.0, release: p.release.value() };
+        let settings = AdsrSettings {
+            attack: p.attack.value(),
+            decay: 0.0,
+            sustain: 1.0,
+            release: p.release.value(),
+        };
         for v in self.voices.voices_mut() {
             v.env.set(settings);
         }
@@ -408,26 +502,27 @@ impl Plugin for Sampler {
         };
         right.fill(0.0);
 
-        self.voices.process(context.events, frames, |voices, range| {
-            for (v, note) in voices.active_mut() {
-                v.step = f64::from(((note.pitch() + offset) / 12.0).exp2());
-                for i in range.clone() {
-                    let (l, r) = sample.frame(v.pos);
-                    let level = v.env.next_sample() * v.velocity;
-                    left[i] += l * level;
-                    if stereo {
-                        right[i] += r * level;
-                    } else {
-                        left[i] += r * level; // mono out: both sides
-                    }
-                    v.pos += v.step;
-                    if v.pos >= sample.frames() as f64 {
-                        v.ended = true;
-                        break;
+        self.voices
+            .process(context.events, frames, |voices, range| {
+                for (v, note) in voices.active_mut() {
+                    v.step = f64::from(((note.pitch() + offset) / 12.0).exp2());
+                    for i in range.clone() {
+                        let (l, r) = sample.frame(v.pos);
+                        let level = v.env.next_sample() * v.velocity;
+                        left[i] += l * level;
+                        if stereo {
+                            right[i] += r * level;
+                        } else {
+                            left[i] += r * level; // mono out: both sides
+                        }
+                        v.pos += v.step;
+                        if v.pos >= sample.frames() as f64 {
+                            v.ended = true;
+                            break;
+                        }
                     }
                 }
-            }
-        });
+            });
 
         let fading = self.pending.is_some();
         let fade_step = 1.0 / frames.max(1) as f32;
@@ -450,9 +545,14 @@ impl Plugin for Sampler {
             self.swap_in(next);
         }
         // so hosts that track notes (CLAP) know which have finished
-        self.voices.take_note_ends(context.output_events, frames.saturating_sub(1) as u32);
+        self.voices
+            .take_note_ends(context.output_events, frames.saturating_sub(1) as u32);
 
-        if self.voices.is_active() { ProcessStatus::Normal } else { ProcessStatus::Sleep }
+        if self.voices.is_active() {
+            ProcessStatus::Normal
+        } else {
+            ProcessStatus::Sleep
+        }
     }
 
     fn state(&mut self) -> Option<Arc<dyn PluginState>> {
@@ -488,11 +588,19 @@ impl Plugin for Sampler {
                     v.shared.request(None);
                 }
             });
-            if matches!(v.shared.status(), LoadStatus::Loading(_) | LoadStatus::Ready(_)) {
-                ui.ctx().request_repaint_after(std::time::Duration::from_millis(50));
+            if matches!(
+                v.shared.status(),
+                LoadStatus::Loading(_) | LoadStatus::Ready(_)
+            ) {
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_millis(50));
             }
             ui.add_space(4.0);
-            scope(ui, &v.shared.overview(), egui::vec2(ui.available_width(), 110.0));
+            scope(
+                ui,
+                &v.shared.overview(),
+                egui::vec2(ui.available_width(), 110.0),
+            );
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {

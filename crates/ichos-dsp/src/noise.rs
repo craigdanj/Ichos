@@ -227,7 +227,9 @@ mod tests {
                 *a += f64::from(c.norm_sqr());
             }
         }
-        acc.iter().map(|p| 10.0 * (p / blocks as f64).log10()).collect()
+        acc.iter()
+            .map(|p| 10.0 * (p / blocks as f64).log10())
+            .collect()
     }
 
     #[test]
@@ -240,7 +242,9 @@ mod tests {
                 .map(|i| 10.0 * (hi / 10.0f64).powf(f64::from(i) / 2000.0))
                 .map(|f| 10.0 * noise.pink_power(f).log10() + 10.0 * f.log10())
                 .collect();
-            let (lo, hi) = dev.iter().fold((f64::MAX, f64::MIN), |(a, b), &d| (a.min(d), b.max(d)));
+            let (lo, hi) = dev
+                .iter()
+                .fold((f64::MAX, f64::MIN), |(a, b), &d| (a.min(d), b.max(d)));
             let limit = if sr >= 192_000.0 { 0.06 } else { 0.16 };
             assert!((hi - lo) / 2.0 < limit, "{sr}: ±{:.3} dB", (hi - lo) / 2.0);
         }
@@ -261,16 +265,30 @@ mod tests {
             };
             let analytic: Vec<f64> = lows
                 .iter()
-                .map(|&lo| 10.0 * (bin(lo)..bin(2.0 * lo)).map(|b| response(b as f64 * 48_000.0 / 4096.0)).sum::<f64>().log10())
+                .map(|&lo| {
+                    10.0 * (bin(lo)..bin(2.0 * lo))
+                        .map(|b| response(b as f64 * 48_000.0 / 4096.0))
+                        .sum::<f64>()
+                        .log10()
+                })
                 .collect();
             let spec = spectrum(&mut noise, 400);
             let measured: Vec<f64> = lows
                 .iter()
-                .map(|&lo| 10.0 * spec[bin(lo)..bin(2.0 * lo)].iter().map(|d| 10f64.powf(d / 10.0)).sum::<f64>().log10())
+                .map(|&lo| {
+                    10.0 * spec[bin(lo)..bin(2.0 * lo)]
+                        .iter()
+                        .map(|d| 10f64.powf(d / 10.0))
+                        .sum::<f64>()
+                        .log10()
+                })
                 .collect();
             for i in 1..lows.len() {
                 let (m, a) = (measured[i] - measured[0], analytic[i] - analytic[0]);
-                assert!((m - a).abs() < 0.15, "{color:?} band {i}: {m:.2} vs {a:.2} dB");
+                assert!(
+                    (m - a).abs() < 0.15,
+                    "{color:?} band {i}: {m:.2} vs {a:.2} dB"
+                );
             }
         }
     }
@@ -284,8 +302,15 @@ mod tests {
                 for _ in 0..n / 4 {
                     noise.next_sample();
                 }
-                let rms = ((0..n).map(|_| f64::from(noise.next_sample()).powi(2)).sum::<f64>() / f64::from(n)).sqrt();
-                assert!((rms / LEVEL - 1.0).abs() < 0.05, "{color:?} at {sr}: RMS {rms:.3}");
+                let rms = ((0..n)
+                    .map(|_| f64::from(noise.next_sample()).powi(2))
+                    .sum::<f64>()
+                    / f64::from(n))
+                .sqrt();
+                assert!(
+                    (rms / LEVEL - 1.0).abs() < 0.05,
+                    "{color:?} at {sr}: RMS {rms:.3}"
+                );
             }
         }
     }
@@ -299,7 +324,10 @@ mod tests {
         assert!((0..100).all(|_| a.next_sample() == b.next_sample()));
         b.seed(8);
         let n = 100_000;
-        let corr: f64 = (0..n).map(|_| f64::from(a.next_sample()) * f64::from(b.next_sample())).sum::<f64>() / n as f64;
+        let corr: f64 = (0..n)
+            .map(|_| f64::from(a.next_sample()) * f64::from(b.next_sample()))
+            .sum::<f64>()
+            / n as f64;
         assert!(corr.abs() / (LEVEL * LEVEL) < 0.02, "correlation {corr}");
     }
 }

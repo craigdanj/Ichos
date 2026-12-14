@@ -31,7 +31,10 @@ mod clap;
 mod scan;
 mod vst3;
 
-pub use scan::{IsolatedScan, ScanFailure, ScanReport, plugin_files, scan, scan_helper_main, scan_paths, standard_paths};
+pub use scan::{
+    IsolatedScan, ScanFailure, ScanReport, plugin_files, scan, scan_helper_main, scan_paths,
+    standard_paths,
+};
 
 use ichos_core::{EditorError, Event, ParentWindow, Transport};
 use std::path::PathBuf;

@@ -27,10 +27,10 @@ mod presets;
 mod undo;
 mod widgets;
 
-pub use egui;
-pub use ichos_core::GuiHost;
 pub use cpu::{cpu_meter, load_bar, profile_view};
+pub use egui;
 pub use file_dialog::{FileDialog, drop_zone, file_slot};
+pub use ichos_core::GuiHost;
 pub use keyboard::Keyboard;
 pub use midi_learn::midi_learn_menu;
 pub use mod_matrix::mod_matrix;
@@ -39,7 +39,9 @@ pub use presets::PresetBar;
 pub use undo::{undo_buttons, undo_host, undo_shortcuts};
 pub use widgets::{generic_ui, param_choice, param_slider, param_toggle};
 
-use ichos_core::{DirectHost, Editor, EditorError, EditorWindow, ParentWindow, UndoHistory, UndoHost};
+use ichos_core::{
+    DirectHost, Editor, EditorError, EditorWindow, ParentWindow, UndoHistory, UndoHost,
+};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -110,13 +112,20 @@ impl<S: Send + 'static> EguiEditor<S> {
     /// .with_resizing((400, 300))
     /// .boxed();
     /// ```
-    pub fn new(size: (u32, u32), state: S, ui: impl FnMut(&mut egui::Ui, &mut S) + Send + 'static) -> Self {
+    pub fn new(
+        size: (u32, u32),
+        state: S,
+        ui: impl FnMut(&mut egui::Ui, &mut S) + Send + 'static,
+    ) -> Self {
         Self {
             size,
             min_size: size,
             resizable: false,
             icon: None,
-            inner: Arc::new(Mutex::new(Inner { state, ui: Box::new(ui) })),
+            inner: Arc::new(Mutex::new(Inner {
+                state,
+                ui: Box::new(ui),
+            })),
             history: Arc::new(UndoHistory::new()),
         }
     }
@@ -161,12 +170,16 @@ fn set_host(ctx: &egui::Context, host: Arc<UndoHost>) {
 /// edits through it. Falls back to [`DirectHost`] outside an Ichos editor.
 pub fn gui_host(ctx: &egui::Context) -> Arc<dyn GuiHost> {
     ctx.data(|d| d.get_temp::<HostHandle>(egui::Id::NULL))
-        .map_or_else(|| Arc::new(DirectHost) as Arc<dyn GuiHost>, |h| h.0 as Arc<dyn GuiHost>)
+        .map_or_else(
+            || Arc::new(DirectHost) as Arc<dyn GuiHost>,
+            |h| h.0 as Arc<dyn GuiHost>,
+        )
 }
 
 /// The undo-recording host of the editor currently drawing.
 pub(crate) fn current_undo_host(ctx: &egui::Context) -> Option<Arc<UndoHost>> {
-    ctx.data(|d| d.get_temp::<HostHandle>(egui::Id::NULL)).map(|h| h.0)
+    ctx.data(|d| d.get_temp::<HostHandle>(egui::Id::NULL))
+        .map(|h| h.0)
 }
 
 impl<S: Send + 'static> Editor for EguiEditor<S> {
@@ -185,7 +198,10 @@ impl<S: Send + 'static> Editor for EguiEditor<S> {
         if let Some(icon) = &self.icon {
             viewport = viewport.with_icon(icon.clone());
         }
-        let options = eframe::NativeOptions { viewport, ..Default::default() };
+        let options = eframe::NativeOptions {
+            viewport,
+            ..Default::default()
+        };
         eframe::run_ui_native(title, options, move |root, _frame| {
             if let Ok(mut inner) = inner.lock() {
                 egui::CentralPanel::default().show(root, |panel| inner.draw(panel, &host));
@@ -219,6 +235,10 @@ impl<S: Send + 'static> Editor for EguiEditor<S> {
     }
 
     fn min_size(&self) -> (u32, u32) {
-        if self.resizable { self.min_size } else { self.size }
+        if self.resizable {
+            self.min_size
+        } else {
+            self.size
+        }
     }
 }

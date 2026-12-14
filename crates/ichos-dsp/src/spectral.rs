@@ -57,7 +57,10 @@ pub struct Spectral {
 
 impl fmt::Debug for Spectral {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Spectral").field("size", &self.size).field("hop", &self.hop).finish()
+        f.debug_struct("Spectral")
+            .field("size", &self.size)
+            .field("hop", &self.hop)
+            .finish()
     }
 }
 
@@ -67,7 +70,11 @@ impl Spectral {
     /// `size / overlap`. 4 suits most effects; 8 suits pitch shifting.
     /// Allocates; call off the audio thread.
     pub fn new(size: usize, overlap: usize) -> Result<Self, FftError> {
-        if !size.is_power_of_two() || !(16..=32768).contains(&size) || !(2..=32).contains(&overlap) || size % overlap != 0 {
+        if !size.is_power_of_two()
+            || !(16..=32768).contains(&size)
+            || !(2..=32).contains(&overlap)
+            || size % overlap != 0
+        {
             return Err(FftError::InvalidSize(size));
         }
         let hop = size / overlap;
@@ -78,7 +85,9 @@ impl Spectral {
         // divide by the overlapped sum of squares: exact reconstruction
         let synthesis: Vec<f32> = (0..size)
             .map(|i| {
-                let sum: f64 = (0..overlap).map(|k| f64::from(analysis[(i + k * hop) % size]).powi(2)).sum();
+                let sum: f64 = (0..overlap)
+                    .map(|k| f64::from(analysis[(i + k * hop) % size]).powi(2))
+                    .sum();
                 (f64::from(analysis[i]) / sum / size as f64) as f32
             })
             .collect();
@@ -158,12 +167,16 @@ impl Spectral {
             *t = x * w;
         }
         // lengths match by construction, so these cannot fail
-        let _ = self.fwd.process_with_scratch(&mut self.time, &mut self.spectrum, &mut self.scratch);
+        let _ =
+            self.fwd
+                .process_with_scratch(&mut self.time, &mut self.spectrum, &mut self.scratch);
         f(&mut self.spectrum);
         let last = self.spectrum.len() - 1;
         self.spectrum[0].im = 0.0;
         self.spectrum[last].im = 0.0;
-        let _ = self.inv.process_with_scratch(&mut self.spectrum, &mut self.time, &mut self.scratch);
+        let _ =
+            self.inv
+                .process_with_scratch(&mut self.spectrum, &mut self.time, &mut self.scratch);
         // the completed hop has been read out: shift, then add this frame
         self.output.copy_within(self.hop.., 0);
         let tail = self.size - self.hop;
@@ -185,7 +198,8 @@ mod tests {
         (0..n)
             .map(|i| {
                 seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-                0.5 * (i as f32 * 0.01).sin() + 0.3 * ((seed >> 8) as f32 / (1u32 << 24) as f32 - 0.5)
+                0.5 * (i as f32 * 0.01).sin()
+                    + 0.3 * ((seed >> 8) as f32 / (1u32 << 24) as f32 - 0.5)
             })
             .collect()
     }
@@ -198,8 +212,15 @@ mod tests {
             let mut y = x.clone();
             sp.process_block(&mut y, |_| {});
             let lat = sp.latency();
-            let err = x[..x.len() - lat].iter().zip(&y[lat..]).map(|(a, b)| (a - b).abs()).fold(0.0f32, f32::max);
-            assert!(20.0 * err.log10() < -120.0, "{size}/{overlap}: error {err:e}");
+            let err = x[..x.len() - lat]
+                .iter()
+                .zip(&y[lat..])
+                .map(|(a, b)| (a - b).abs())
+                .fold(0.0f32, f32::max);
+            assert!(
+                20.0 * err.log10() < -120.0,
+                "{size}/{overlap}: error {err:e}"
+            );
             // the first `latency` samples are silence
             assert!(y[..lat].iter().all(|s| s.abs() < 1e-6));
         }
@@ -209,7 +230,9 @@ mod tests {
     fn block_size_does_not_matter() {
         let x = signal(10_000);
         let mut a = x.clone();
-        Spectral::new(1024, 4).unwrap().process_block(&mut a, |b| b[3] *= 2.0);
+        Spectral::new(1024, 4)
+            .unwrap()
+            .process_block(&mut a, |b| b[3] *= 2.0);
         let mut b = x;
         let mut sp = Spectral::new(1024, 4).unwrap();
         let mut start = 0;
@@ -233,9 +256,13 @@ mod tests {
             sp.reset();
             let w = std::f64::consts::TAU * f64::from(hz) / 48_000.0;
             let mut buf: Vec<f32> = (0..48_000).map(|i| (w * i as f64).sin() as f32).collect();
-            sp.process_block(&mut buf, |b| b[cut..].iter_mut().for_each(|c| *c = Complex32::default()));
+            sp.process_block(&mut buf, |b| {
+                b[cut..].iter_mut().for_each(|c| *c = Complex32::default())
+            });
             let tail = &buf[24_000..];
-            20.0 * ((tail.iter().map(|s| s * s).sum::<f32>() / tail.len() as f32).sqrt() * std::f32::consts::SQRT_2).log10()
+            20.0 * ((tail.iter().map(|s| s * s).sum::<f32>() / tail.len() as f32).sqrt()
+                * std::f32::consts::SQRT_2)
+                .log10()
         };
         assert!(tone(1000.0, &mut sp).abs() < 0.01);
         assert!(tone(6000.0, &mut sp) < -100.0, "{}", tone(6000.0, &mut sp));

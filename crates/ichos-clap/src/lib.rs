@@ -85,8 +85,12 @@ unsafe extern "C" fn get_factory<P: Plugin>(factory_id: *const c_char) -> *const
     let id = unsafe { CStr::from_ptr(factory_id) };
     if id == CLAP_PLUGIN_FACTORY_ID {
         factory::<P>().map_or(std::ptr::null(), |f| (f as *const Factory<P>).cast())
-    } else if id == CLAP_PRESET_DISCOVERY_FACTORY_ID || id == CLAP_PRESET_DISCOVERY_FACTORY_ID_COMPAT {
-        presets::discovery_factory::<P>().map_or(std::ptr::null(), |f| (f as *const presets::DiscoveryFactory<P>).cast())
+    } else if id == CLAP_PRESET_DISCOVERY_FACTORY_ID
+        || id == CLAP_PRESET_DISCOVERY_FACTORY_ID_COMPAT
+    {
+        presets::discovery_factory::<P>().map_or(std::ptr::null(), |f| {
+            (f as *const presets::DiscoveryFactory<P>).cast()
+        })
     } else {
         std::ptr::null()
     }

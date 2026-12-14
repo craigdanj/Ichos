@@ -76,7 +76,11 @@ impl Default for EqBand {
 impl EqBand {
     /// A band that passes everything unchanged until [`set`](Self::set).
     pub fn new() -> Self {
-        Self { b: [1.0, 0.0, 0.0], a: [0.0, 0.0], s: [0.0; 2] }
+        Self {
+            b: [1.0, 0.0, 0.0],
+            a: [0.0, 0.0],
+            s: [0.0; 2],
+        }
     }
 
     /// Sets the band. `hz` is clamped to 10 Hz..Nyquist, `q` to
@@ -121,8 +125,14 @@ impl EqBand {
         let sample_rate = sample_rate as f32;
         let w = 2.0 * PI * f64::from(hz) / f64::from(sample_rate);
         let (c1, s1, c2, s2) = (w.cos(), w.sin(), (2.0 * w).cos(), (2.0 * w).sin());
-        let num = (self.b[0] + self.b[1] * c1 + self.b[2] * c2, -self.b[1] * s1 - self.b[2] * s2);
-        let den = (1.0 + self.a[0] * c1 + self.a[1] * c2, -self.a[0] * s1 - self.a[1] * s2);
+        let num = (
+            self.b[0] + self.b[1] * c1 + self.b[2] * c2,
+            -self.b[1] * s1 - self.b[2] * s2,
+        );
+        let den = (
+            1.0 + self.a[0] * c1 + self.a[1] * c2,
+            -self.a[0] * s1 - self.a[1] * s2,
+        );
         let power = (num.0 * num.0 + num.1 * num.1) / (den.0 * den.0 + den.1 * den.1);
         (10.0 * power.log10()) as f32
     }
@@ -143,9 +153,15 @@ fn prototype(shape: EqShape, q: f64, db: f64) -> (impl Fn(f64) -> f64, f64, f64)
     let magnitude = move |x: f64| {
         let d = sq(1.0 - x * x) + sq(x / q);
         match shape {
-            EqShape::Bell => (sq(1.0 - x * x) + sq(x * a / q)) / (sq(1.0 - x * x) + sq(x / (a * q))),
-            EqShape::LowShelf => a * a * (sq(a - x * x) + a * sq(x / q)) / (sq(1.0 - a * x * x) + a * sq(x / q)),
-            EqShape::HighShelf => a * a * (sq(1.0 - a * x * x) + a * sq(x / q)) / (sq(a - x * x) + a * sq(x / q)),
+            EqShape::Bell => {
+                (sq(1.0 - x * x) + sq(x * a / q)) / (sq(1.0 - x * x) + sq(x / (a * q)))
+            }
+            EqShape::LowShelf => {
+                a * a * (sq(a - x * x) + a * sq(x / q)) / (sq(1.0 - a * x * x) + a * sq(x / q))
+            }
+            EqShape::HighShelf => {
+                a * a * (sq(1.0 - a * x * x) + a * sq(x / q)) / (sq(a - x * x) + a * sq(x / q))
+            }
             EqShape::LowPass => 1.0 / d,
             EqShape::HighPass => x.powi(4) / d,
             EqShape::BandPass => sq(x / q) / d,
@@ -171,7 +187,10 @@ fn design(shape: EqShape, w0: f64, q: f64, db: f64) -> ([f64; 3], [f64; 2]) {
         let (b, a) = matched(shape, w0, q, -db);
         // the zeros become the poles: keep them inside the unit circle
         let b2 = b[2].clamp(-0.999_999 * b[0].abs(), 0.999_999 * b[0].abs());
-        ([1.0 / b[0], a[0] / b[0], a[1] / b[0]], [b[1] / b[0], b2 / b[0]])
+        (
+            [1.0 / b[0], a[0] / b[0], a[1] / b[0]],
+            [b[1] / b[0], b2 / b[0]],
+        )
     } else {
         matched(shape, w0, q, db)
     };
@@ -184,7 +203,11 @@ fn design(shape: EqShape, w0: f64, q: f64, db: f64) -> ([f64; 3], [f64; 2]) {
 /// |B|² or |A|² of a biquad, as weights of (1-φ, φ, 4φ(1-φ)) where
 /// φ = sin²(ω/2).
 fn power_basis(c: [f64; 3]) -> [f64; 3] {
-    [(c[0] + c[1] + c[2]).powi(2), (c[0] - c[1] + c[2]).powi(2), -4.0 * c[0] * c[2]]
+    [
+        (c[0] + c[1] + c[2]).powi(2),
+        (c[0] - c[1] + c[2]).powi(2),
+        -4.0 * c[0] * c[2],
+    ]
 }
 
 /// The minimum-phase biquad polynomial whose power is `p` in that basis,
@@ -207,12 +230,22 @@ fn factor(p: [f64; 3]) -> Option<[f64; 3]> {
 /// relative (≈ dB) error over the whole band up to Nyquist: numerator and
 /// denominator power are each quadratic in φ, so the fit is linear once
 /// weighted by the previous denominator (Sanathanan–Koerner iteration).
-fn fitted(shape: EqShape, w0: f64, q: f64, db: f64, start: ([f64; 3], [f64; 2])) -> Option<([f64; 3], [f64; 2])> {
+fn fitted(
+    shape: EqShape,
+    w0: f64,
+    q: f64,
+    db: f64,
+    start: ([f64; 3], [f64; 2]),
+) -> Option<([f64; 3], [f64; 2])> {
     let (magnitude, _, _) = prototype(shape, q, db);
     let lowest = (w0 / 64.0).min(PI / 64.0);
     let points: Vec<(f64, [f64; 3])> = (0..=48)
         .map(|i| {
-            let w = if i == 0 { 0.0 } else { lowest * (PI / lowest).powf(f64::from(i - 1) / 47.0) };
+            let w = if i == 0 {
+                0.0
+            } else {
+                lowest * (PI / lowest).powf(f64::from(i - 1) / 47.0)
+            };
             let phi = (w * 0.5).sin().powi(2);
             (magnitude(w / w0), [1.0 - phi, phi, 4.0 * phi * (1.0 - phi)])
         })
@@ -242,12 +275,18 @@ fn fitted(shape: EqShape, w0: f64, q: f64, db: f64, start: ([f64; 3], [f64; 2]))
     }
     let b = factor(num)?;
     let a = factor(den)?;
-    let fit = ([b[0] / a[0], b[1] / a[0], b[2] / a[0]], [a[1] / a[0], a[2] / a[0]]);
+    let fit = (
+        [b[0] / a[0], b[1] / a[0], b[2] / a[0]],
+        [a[1] / a[0], a[2] / a[0]],
+    );
     // keep whichever of the fit and the starting design is closer to the
     // analog filter (in dB, at the worst of these points)
     let worst = |(b, a): ([f64; 3], [f64; 2])| {
         let (nb, na) = (power_basis(b), power_basis([1.0, a[0], a[1]]));
-        points.iter().map(|&(t, v)| (10.0 * (dot(nb, v) / dot(na, v) / t).log10()).abs()).fold(0.0, f64::max)
+        points
+            .iter()
+            .map(|&(t, v)| (10.0 * (dot(nb, v) / dot(na, v) / t).log10()).abs())
+            .fold(0.0, f64::max)
     };
     let fit_error = worst(fit);
     (fit_error.is_finite() && fit_error < worst(start)).then_some(fit)
@@ -270,7 +309,13 @@ fn solve(mut m: [[f64; 6]; 5]) -> Option<[f64; 5]> {
             }
         }
     }
-    let x = [m[0][5] / m[0][0], m[1][5] / m[1][1], m[2][5] / m[2][2], m[3][5] / m[3][3], m[4][5] / m[4][4]];
+    let x = [
+        m[0][5] / m[0][0],
+        m[1][5] / m[1][1],
+        m[2][5] / m[2][2],
+        m[3][5] / m[3][3],
+        m[4][5] / m[4][4],
+    ];
     x.iter().all(|v| v.is_finite()).then_some(x)
 }
 
@@ -334,7 +379,14 @@ mod tests {
     fn worst_error(shape: EqShape, f0: f32, q: f32, db: f32) -> f32 {
         let mut band = EqBand::new();
         band.set(shape, f0, q, db, f64::from(SR));
-        let floor = if matches!(shape, EqShape::Bell | EqShape::LowShelf | EqShape::HighShelf) { -100.0 } else { -6.0 };
+        let floor = if matches!(
+            shape,
+            EqShape::Bell | EqShape::LowShelf | EqShape::HighShelf
+        ) {
+            -100.0
+        } else {
+            -6.0
+        };
         (0..=300)
             .map(|i| 20.0 * 1000f32.powf(i as f32 / 300.0))
             .filter(|&f| analog_db(shape, f0, q, db, f) > floor)
@@ -344,17 +396,26 @@ mod tests {
 
     /// The textbook (RBJ cookbook, bilinear) bell, for comparison.
     fn cookbook_bell_error(f0: f32, q: f32, db: f32) -> f32 {
-        let (a, w0) = (10f64.powf(f64::from(db) / 40.0), 2.0 * PI * f64::from(f0) / f64::from(SR));
+        let (a, w0) = (
+            10f64.powf(f64::from(db) / 40.0),
+            2.0 * PI * f64::from(f0) / f64::from(SR),
+        );
         let alpha = w0.sin() / (2.0 * f64::from(q));
         let a0 = 1.0 + alpha / a;
         let band = EqBand {
-            b: [(1.0 + alpha * a) / a0, -2.0 * w0.cos() / a0, (1.0 - alpha * a) / a0],
+            b: [
+                (1.0 + alpha * a) / a0,
+                -2.0 * w0.cos() / a0,
+                (1.0 - alpha * a) / a0,
+            ],
             a: [-2.0 * w0.cos() / a0, (1.0 - alpha / a) / a0],
             s: [0.0; 2],
         };
         (0..=300)
             .map(|i| 20.0 * 1000f32.powf(i as f32 / 300.0))
-            .map(|f| (band.response_db(f, f64::from(SR)) - analog_db(EqShape::Bell, f0, q, db, f)).abs())
+            .map(|f| {
+                (band.response_db(f, f64::from(SR)) - analog_db(EqShape::Bell, f0, q, db, f)).abs()
+            })
             .fold(0.0, f32::max)
     }
 
@@ -386,8 +447,14 @@ mod tests {
         }
         // where the cookbook bell cramps
         for f0 in [8000.0, 12_000.0, 16_000.0] {
-            let cookbook = qs.iter().flat_map(|&q| gains.map(|db| cookbook_bell_error(f0, q, db))).fold(0.0, f32::max);
-            assert!(cookbook > 6.0, "{f0} Hz: the cookbook bell is {cookbook:.1} dB off");
+            let cookbook = qs
+                .iter()
+                .flat_map(|&q| gains.map(|db| cookbook_bell_error(f0, q, db)))
+                .fold(0.0, f32::max);
+            assert!(
+                cookbook > 6.0,
+                "{f0} Hz: the cookbook bell is {cookbook:.1} dB off"
+            );
         }
     }
 
@@ -398,17 +465,31 @@ mod tests {
         for f in [100.0f32, 3000.0, 10_000.0, 18_000.0] {
             band.reset();
             let w = std::f32::consts::TAU * f / SR;
-            let out: Vec<f32> = (0..20_000).map(|i| band.process((w * i as f32).sin())).collect();
+            let out: Vec<f32> = (0..20_000)
+                .map(|i| band.process((w * i as f32).sin()))
+                .collect();
             // the RMS of a sine is exact where its sampled peak is not
             let rms = (out[10_000..].iter().map(|s| s * s).sum::<f32>() / 10_000.0).sqrt();
             let db = 20.0 * (rms * std::f32::consts::SQRT_2).log10();
-            assert!((db - band.response_db(f, f64::from(SR))).abs() < 0.05, "{f} Hz: {db:.2} vs {:.2}", band.response_db(f, f64::from(SR)));
+            assert!(
+                (db - band.response_db(f, f64::from(SR))).abs() < 0.05,
+                "{f} Hz: {db:.2} vs {:.2}",
+                band.response_db(f, f64::from(SR))
+            );
         }
     }
 
     #[test]
     fn every_setting_is_stable() {
-        for shape in [EqShape::Bell, EqShape::LowShelf, EqShape::HighShelf, EqShape::LowPass, EqShape::HighPass, EqShape::BandPass, EqShape::Notch] {
+        for shape in [
+            EqShape::Bell,
+            EqShape::LowShelf,
+            EqShape::HighShelf,
+            EqShape::LowPass,
+            EqShape::HighPass,
+            EqShape::BandPass,
+            EqShape::Notch,
+        ] {
             for f0 in [10.0, 25.0, 1000.0, 15_000.0, 21_000.0, 23_900.0, 30_000.0] {
                 for q in [0.025, 0.3, 1.0, 10.0, 100.0] {
                     for db in [-48.0, -1.0, 0.0, 1.0, 48.0] {
@@ -416,7 +497,11 @@ mod tests {
                         band.set(shape, f0, q, db, f64::from(SR));
                         // poles inside the unit circle: |a2| < 1 and |a1| < 1 + a2
                         let [a1, a2] = band.a;
-                        assert!(a2.abs() < 1.0 && a1.abs() < 1.0 + a2, "{shape:?} {f0} Q {q} {db}: a {:?}", band.a);
+                        assert!(
+                            a2.abs() < 1.0 && a1.abs() < 1.0 + a2,
+                            "{shape:?} {f0} Q {q} {db}: a {:?}",
+                            band.a
+                        );
                         for _ in 0..2000 {
                             assert!(band.process(1.0).is_finite(), "{shape:?} {f0} Q {q} {db}");
                         }
@@ -441,6 +526,9 @@ mod tests {
         for i in 0..10_000 {
             band.set(EqShape::Bell, 1000.0 + i as f32, 1.0, 6.0, f64::from(SR));
         }
-        println!("set: {:.2} µs", start.elapsed().as_secs_f64() * 1e6 / 10_000.0);
+        println!(
+            "set: {:.2} µs",
+            start.elapsed().as_secs_f64() * 1e6 / 10_000.0
+        );
     }
 }

@@ -72,7 +72,9 @@ impl LoadStatus {
     pub fn label(&self) -> Option<&str> {
         match self {
             Self::Idle => None,
-            Self::Loading(l) | Self::Ready(l) | Self::Loaded(l) | Self::Failed { label: l, .. } => Some(l),
+            Self::Loading(l) | Self::Ready(l) | Self::Loaded(l) | Self::Failed { label: l, .. } => {
+                Some(l)
+            }
         }
     }
 }
@@ -140,7 +142,10 @@ pub fn loader<T: Send + 'static>() -> (Loader<T>, LoadReceiver<T>) {
                     Ok(_) if worker.latest.load(Ordering::Acquire) != id => {}
                     Ok(value) => {
                         // replaces (and frees, here) a result the audio thread hasn't taken
-                        let stale = ready.lock().unwrap_or_else(|e| e.into_inner()).replace((id, value));
+                        let stale = ready
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .replace((id, value));
                         drop(stale);
                         worker.set(id, LoadStatus::Ready(label));
                     }
@@ -175,7 +180,9 @@ pub struct Loader<T> {
 
 impl<T> std::fmt::Debug for Loader<T> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Loader").field("status", &self.status()).finish_non_exhaustive()
+        f.debug_struct("Loader")
+            .field("status", &self.status())
+            .finish_non_exhaustive()
     }
 }
 
@@ -192,8 +199,21 @@ impl<T: Send + 'static> Loader<T> {
         let id = self.shared.latest.fetch_add(1, Ordering::AcqRel) + 1;
         self.shared.set(id, LoadStatus::Loading(label.clone()));
         if let Some(jobs) = &self.jobs {
-            if jobs.send(Job { id, label: label.clone(), work: Box::new(work) }).is_err() {
-                self.shared.set(id, LoadStatus::Failed { label, error: "the loader has stopped".into() });
+            if jobs
+                .send(Job {
+                    id,
+                    label: label.clone(),
+                    work: Box::new(work),
+                })
+                .is_err()
+            {
+                self.shared.set(
+                    id,
+                    LoadStatus::Failed {
+                        label,
+                        error: "the loader has stopped".into(),
+                    },
+                );
             }
         }
         id
@@ -204,9 +224,16 @@ impl<T> Loader<T> {
     /// The newest request's progress.
     pub fn status(&self) -> LoadStatus {
         crate::audio_thread::check("read a loader's status");
-        let (id, status) = self.shared.status.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let (id, status) = self
+            .shared
+            .status
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
         match status {
-            LoadStatus::Ready(label) if self.shared.taken.load(Ordering::Acquire) >= id => LoadStatus::Loaded(label),
+            LoadStatus::Ready(label) if self.shared.taken.load(Ordering::Acquire) >= id => {
+                LoadStatus::Loaded(label)
+            }
             other => other,
         }
     }
@@ -316,10 +343,19 @@ mod tests {
 
         loader.load("bad.wav", || Err("not a WAV file".into()));
         wait_until(|| matches!(loader.status(), LoadStatus::Failed { .. }));
-        assert_eq!(loader.status(), LoadStatus::Failed { label: "bad.wav".into(), error: "not a WAV file".into() });
+        assert_eq!(
+            loader.status(),
+            LoadStatus::Failed {
+                label: "bad.wav".into(),
+                error: "not a WAV file".into()
+            }
+        );
 
         loader.load("boom", || panic!("decoder bug"));
-        wait_until(|| matches!(loader.status(), LoadStatus::Failed { .. }) && loader.status().label() == Some("boom"));
+        wait_until(|| {
+            matches!(loader.status(), LoadStatus::Failed { .. })
+                && loader.status().label() == Some("boom")
+        });
         assert!(rx.try_recv().is_none());
     }
 
@@ -361,7 +397,10 @@ mod tests {
         assert!(rx.update(&mut slot));
         assert!(!rx.update(&mut slot));
         wait_until(|| first_drop.lock().unwrap().is_some());
-        assert_ne!(*first_drop.lock().unwrap(), Some(std::thread::current().id()));
+        assert_ne!(
+            *first_drop.lock().unwrap(),
+            Some(std::thread::current().id())
+        );
         drop(rx);
         drop(slot);
         drop(loader); // joins the worker
@@ -376,7 +415,11 @@ mod tests {
             std::thread::sleep(Duration::from_millis(2));
         }
         wait_until(|| loader.status() == LoadStatus::Ready("9".into()));
-        assert_eq!(rx.try_recv(), Some(9), "older results were replaced by the newest");
+        assert_eq!(
+            rx.try_recv(),
+            Some(9),
+            "older results were replaced by the newest"
+        );
         assert_eq!(rx.try_recv(), None);
     }
 }

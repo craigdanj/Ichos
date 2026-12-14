@@ -40,10 +40,10 @@
 //! });
 //! ```
 
-use ichos_params::ParamHash;
 use crate::tuning::Tuning;
 use crate::{Event, EventKind, EventOutput, NoteExpression};
 use ichos_params::Param;
+use ichos_params::ParamHash;
 use std::ops::Range;
 
 /// Most modulated parameters tracked per note (and globally).
@@ -58,7 +58,10 @@ struct ModSet {
 
 impl ModSet {
     fn get(&self, param: u32) -> f32 {
-        self.entries[..self.len as usize].iter().find(|e| e.0 == param).map_or(0.0, |e| e.1)
+        self.entries[..self.len as usize]
+            .iter()
+            .find(|e| e.0 == param)
+            .map_or(0.0, |e| e.1)
     }
 
     fn set(&mut self, param: u32, amount: f32) {
@@ -173,7 +176,10 @@ impl Default for VoiceConfig {
 }
 
 fn expression_index(e: NoteExpression) -> usize {
-    NoteExpression::ALL.iter().position(|x| *x == e).unwrap_or(0)
+    NoteExpression::ALL
+        .iter()
+        .position(|x| *x == e)
+        .unwrap_or(0)
 }
 
 /// What a voice is playing.
@@ -207,7 +213,11 @@ pub struct NoteState {
 
 impl NoteState {
     fn tuned(self, pitch: f32) -> Self {
-        Self { target: pitch, glide_pitch: pitch, ..self }
+        Self {
+            target: pitch,
+            glide_pitch: pitch,
+            ..self
+        }
     }
 
     fn new(key: u8, channel: u8, note_id: i32, velocity: f32) -> Self {
@@ -280,7 +290,8 @@ impl NoteState {
 
     /// The greater of the note's own pressure and its channel's.
     pub fn pressure(&self) -> f32 {
-        self.expression(NoteExpression::Pressure).max(self.channel_pressure)
+        self.expression(NoteExpression::Pressure)
+            .max(self.channel_pressure)
     }
 
     /// This unison voice's place in `-1.0..=1.0` (0 without unison), to
@@ -348,7 +359,12 @@ impl NoteState {
     }
 
     fn matches(&self, note_id: i32, channel: i16, key: i16) -> bool {
-        NoteExpression::matches(note_id, channel, key, (self.note_id, self.channel, self.key))
+        NoteExpression::matches(
+            note_id,
+            channel,
+            key,
+            (self.note_id, self.channel, self.key),
+        )
     }
 }
 
@@ -408,7 +424,10 @@ impl<V: Voice> Voices<V> {
                     sostenuto: false,
                 })
                 .collect(),
-            config: VoiceConfig { polyphony: size, ..config },
+            config: VoiceConfig {
+                polyphony: size,
+                ..config
+            },
             sample_rate,
             counter: 0,
             last_pitch: None,
@@ -431,7 +450,11 @@ impl<V: Voice> Voices<V> {
     /// Lowering the polyphony stops the voices above it. Real-time safe.
     pub fn set_config(&mut self, config: VoiceConfig) {
         let polyphony = config.polyphony.clamp(1, self.slots.len());
-        self.config = VoiceConfig { polyphony, unison: config.unison.clamp(1, polyphony), ..config };
+        self.config = VoiceConfig {
+            polyphony,
+            unison: config.unison.clamp(1, polyphony),
+            ..config
+        };
         for i in polyphony..self.slots.len() {
             self.stop(i);
         }
@@ -470,7 +493,10 @@ impl<V: Voice> Voices<V> {
 
     /// The voices playing notes, with what they play.
     pub fn active_mut(&mut self) -> impl Iterator<Item = (&mut V, &NoteState)> {
-        self.slots.iter_mut().filter(|s| s.playing).map(|s| (&mut s.voice, &s.note))
+        self.slots
+            .iter_mut()
+            .filter(|s| s.playing)
+            .map(|s| (&mut s.voice, &s.note))
     }
 
     /// Whether any voice is playing.
@@ -510,7 +536,12 @@ impl<V: Voice> Voices<V> {
     /// each stretch of frames between them (never more than
     /// `config.control_frames` at once), moving glides along between calls.
     /// Note ends are left for [`take_note_ends`](Self::take_note_ends).
-    pub fn process(&mut self, events: &[Event], frames: usize, mut render: impl FnMut(&mut Self, Range<usize>)) {
+    pub fn process(
+        &mut self,
+        events: &[Event],
+        frames: usize,
+        mut render: impl FnMut(&mut Self, Range<usize>),
+    ) {
         let chunk = self.config.control_frames.max(1);
         let mut next = 0;
         let mut start = 0;
@@ -519,7 +550,9 @@ impl<V: Voice> Voices<V> {
                 self.handle(&e.kind);
                 next += 1;
             }
-            let next_time = events.get(next).map_or(frames, |e| (e.time as usize).min(frames));
+            let next_time = events
+                .get(next)
+                .map_or(frames, |e| (e.time as usize).min(frames));
             let end = next_time.min(start + chunk).max(start + 1).min(frames);
             render(self, start..end);
             self.advance((end - start) as u32);
@@ -551,7 +584,14 @@ impl<V: Voice> Voices<V> {
     /// last call, at `time`, so hosts that track notes know.
     pub fn take_note_ends(&mut self, out: &mut EventOutput, time: u32) {
         for (channel, key, note_id) in self.ended.drain(..) {
-            out.push(Event::new(time, EventKind::NoteEnd { channel, key, note_id }));
+            out.push(Event::new(
+                time,
+                EventKind::NoteEnd {
+                    channel,
+                    key,
+                    note_id,
+                },
+            ));
         }
     }
 
@@ -559,7 +599,11 @@ impl<V: Voice> Voices<V> {
         let n = &self.slots[i].note;
         // unison voices share one note: report it once, with its last voice
         let others = self.slots.iter().enumerate().any(|(j, s)| {
-            j != i && s.playing && s.note.key == n.key && s.note.channel == n.channel && s.note.started == n.started
+            j != i
+                && s.playing
+                && s.note.key == n.key
+                && s.note.channel == n.channel
+                && s.note.started == n.started
         });
         if !others && self.ended.len() < self.ended.capacity() {
             self.ended.push((n.channel, n.key, n.note_id));
@@ -580,17 +624,32 @@ impl<V: Voice> Voices<V> {
     /// pedals, bend, pressure, expressions, all notes/sound off).
     pub fn handle(&mut self, event: &EventKind) -> bool {
         match *event {
-            EventKind::NoteOn { channel, key, velocity, note_id } => {
+            EventKind::NoteOn {
+                channel,
+                key,
+                velocity,
+                note_id,
+            } => {
                 if self.tuning.pitch(key).is_none() {
                     return true;
                 }
-                let held = HeldKey { key, channel, note_id, velocity };
+                let held = HeldKey {
+                    key,
+                    channel,
+                    note_id,
+                    velocity,
+                };
                 match self.config.mode {
                     VoiceMode::Poly => self.poly_on(held),
                     VoiceMode::Mono | VoiceMode::Legato => self.mono_on(held),
                 }
             }
-            EventKind::NoteOff { channel, key, note_id, .. } => self.note_off(channel, key, note_id),
+            EventKind::NoteOff {
+                channel,
+                key,
+                note_id,
+                ..
+            } => self.note_off(channel, key, note_id),
             EventKind::ControlChange { channel, cc, value } => {
                 let ch = channel as usize & 15;
                 match cc {
@@ -604,37 +663,75 @@ impl<V: Voice> Voices<V> {
             EventKind::PitchBend { channel, value } => {
                 let ch = channel as usize & 15;
                 self.bend[ch] = value * self.config.pitch_bend_range;
-                for s in self.slots.iter_mut().filter(|s| s.note.channel as usize == ch) {
+                for s in self
+                    .slots
+                    .iter_mut()
+                    .filter(|s| s.note.channel as usize == ch)
+                {
                     s.note.bend = self.bend[ch];
                 }
             }
             EventKind::ChannelPressure { channel, pressure } => {
                 let ch = channel as usize & 15;
                 self.pressure[ch] = pressure;
-                for s in self.slots.iter_mut().filter(|s| s.note.channel as usize == ch) {
+                for s in self
+                    .slots
+                    .iter_mut()
+                    .filter(|s| s.note.channel as usize == ch)
+                {
                     s.note.channel_pressure = pressure;
                 }
             }
-            EventKind::PolyPressure { channel, key, pressure } => {
+            EventKind::PolyPressure {
+                channel,
+                key,
+                pressure,
+            } => {
                 let i = expression_index(NoteExpression::Pressure);
-                for s in self.slots.iter_mut().filter(|s| s.playing && s.note.matches(-1, channel as i16, key as i16)) {
+                for s in self
+                    .slots
+                    .iter_mut()
+                    .filter(|s| s.playing && s.note.matches(-1, channel as i16, key as i16))
+                {
                     s.note.expressions[i] = pressure;
                 }
             }
-            EventKind::ParamMod { param, note_id, channel, key, amount } => {
+            EventKind::ParamMod {
+                param,
+                note_id,
+                channel,
+                key,
+                amount,
+            } => {
                 if note_id < 0 && channel < 0 && key < 0 {
                     self.global_mods.set(param, amount);
                     let global = self.global_mods;
-                    self.slots.iter_mut().for_each(|s| s.note.global_mods = global);
+                    self.slots
+                        .iter_mut()
+                        .for_each(|s| s.note.global_mods = global);
                 } else {
-                    for s in self.slots.iter_mut().filter(|s| s.playing && s.note.matches(note_id, channel, key)) {
+                    for s in self
+                        .slots
+                        .iter_mut()
+                        .filter(|s| s.playing && s.note.matches(note_id, channel, key))
+                    {
                         s.note.poly_mods.set(param, amount);
                     }
                 }
             }
-            EventKind::NoteExpression { note_id, channel, key, expression, value } => {
+            EventKind::NoteExpression {
+                note_id,
+                channel,
+                key,
+                expression,
+                value,
+            } => {
                 let i = expression_index(expression);
-                for s in self.slots.iter_mut().filter(|s| s.playing && s.note.matches(note_id, channel, key)) {
+                for s in self
+                    .slots
+                    .iter_mut()
+                    .filter(|s| s.playing && s.note.matches(note_id, channel, key))
+                {
                     s.note.expressions[i] = value;
                 }
             }
@@ -649,7 +746,11 @@ impl<V: Voice> Voices<V> {
             Glide::Always => true,
             Glide::Legato => legato,
         };
-        if on { (self.config.glide_time.max(0.0) * self.sample_rate) as u32 } else { 0 }
+        if on {
+            (self.config.glide_time.max(0.0) * self.sample_rate) as u32
+        } else {
+            0
+        }
     }
 
     fn fresh_note(&mut self, held: HeldKey) -> NoteState {
@@ -689,7 +790,10 @@ impl<V: Voice> Voices<V> {
                 self.end_note(i);
             }
             let slot = &mut self.slots[i];
-            slot.note = NoteState { unison_index: u as u8, ..note };
+            slot.note = NoteState {
+                unison_index: u as u8,
+                ..note
+            };
             if let Some(from) = from {
                 slot.note.glide_from(from, glide);
             }
@@ -724,13 +828,11 @@ impl<V: Voice> Voices<V> {
                 return None;
             }
             // released voices first
-            (0..n)
-                .filter(usable)
-                .min_by(|&a, &b| {
-                    let ha = self.slots[a].note.held;
-                    let hb = self.slots[b].note.held;
-                    ha.cmp(&hb).then(score(a).total_cmp(&score(b)))
-                })
+            (0..n).filter(usable).min_by(|&a, &b| {
+                let ha = self.slots[a].note.held;
+                let hb = self.slots[b].note.held;
+                ha.cmp(&hb).then(score(a).total_cmp(&score(b)))
+            })
         })
     }
 
@@ -740,7 +842,8 @@ impl<V: Voice> Voices<V> {
 
     fn mono_on(&mut self, held: HeldKey) {
         let legato_played = !self.stack.is_empty();
-        self.stack.retain(|k| !(k.key == held.key && k.channel == held.channel));
+        self.stack
+            .retain(|k| !(k.key == held.key && k.channel == held.channel));
         if self.stack.len() == self.stack.capacity() {
             self.stack.remove(0);
         }
@@ -757,13 +860,21 @@ impl<V: Voice> Voices<V> {
         let mut note = self.fresh_note(held);
         if !fresh_key || !restart {
             // keep the old note's velocity when sliding
-            if let Some(s) = self.mono_slots().map(|i| &self.slots[i]).find(|s| s.playing) {
+            if let Some(s) = self
+                .mono_slots()
+                .map(|i| &self.slots[i])
+                .find(|s| s.playing)
+            {
                 note.velocity = s.note.velocity;
             }
         }
         let unison = self.mono_slots().len();
         note.unison_count = unison as u8;
-        let from = self.mono_slots().find(|&i| self.slots[i].playing).map(|i| self.slots[i].note.glide_pitch).or(self.last_pitch);
+        let from = self
+            .mono_slots()
+            .find(|&i| self.slots[i].playing)
+            .map(|i| self.slots[i].note.glide_pitch)
+            .or(self.last_pitch);
         for (u, i) in self.mono_slots().enumerate() {
             if self.slots[i].playing && restart {
                 self.end_note(i);
@@ -771,7 +882,10 @@ impl<V: Voice> Voices<V> {
             let keep_expressions = !restart && self.slots[i].playing;
             let old = self.slots[i].note;
             let slot = &mut self.slots[i];
-            slot.note = NoteState { unison_index: u as u8, ..note };
+            slot.note = NoteState {
+                unison_index: u as u8,
+                ..note
+            };
             if keep_expressions {
                 slot.note.expressions = old.expressions;
                 slot.note.poly_mods = old.poly_mods;
@@ -793,8 +907,12 @@ impl<V: Voice> Voices<V> {
     fn note_off(&mut self, channel: u8, key: u8, note_id: i32) {
         let ch = channel as usize & 15;
         if self.config.mode != VoiceMode::Poly {
-            let was_top = self.stack.last().is_some_and(|k| k.key == key && k.channel == channel);
-            self.stack.retain(|k| !(k.key == key && k.channel == channel));
+            let was_top = self
+                .stack
+                .last()
+                .is_some_and(|k| k.key == key && k.channel == channel);
+            self.stack
+                .retain(|k| !(k.key == key && k.channel == channel));
             if !was_top {
                 return;
             }
@@ -833,7 +951,11 @@ impl<V: Voice> Voices<V> {
 
     fn set_sostenuto(&mut self, ch: usize, down: bool) {
         self.sostenuto[ch] = down;
-        for s in self.slots.iter_mut().filter(|s| s.playing && s.note.channel as usize == ch) {
+        for s in self
+            .slots
+            .iter_mut()
+            .filter(|s| s.playing && s.note.channel as usize == ch)
+        {
             if down {
                 // holds only the notes down when the pedal goes down
                 s.sostenuto = s.note.held && !s.sustained;
@@ -849,7 +971,11 @@ impl<V: Voice> Voices<V> {
     /// Releases notes on `ch` whose key is up and no pedal holds any more.
     fn let_go(&mut self, ch: usize) {
         let sustain = self.sustain[ch];
-        for s in self.slots.iter_mut().filter(|s| s.playing && s.note.channel as usize == ch) {
+        for s in self
+            .slots
+            .iter_mut()
+            .filter(|s| s.playing && s.note.channel as usize == ch)
+        {
             if s.sustained && !sustain && !s.sostenuto {
                 s.sustained = false;
                 s.note.held = false;
@@ -860,7 +986,11 @@ impl<V: Voice> Voices<V> {
 
     fn all_notes_off(&mut self, channel: u8) {
         self.stack.retain(|k| k.channel != channel);
-        for s in self.slots.iter_mut().filter(|s| s.playing && s.note.channel == channel && s.note.held) {
+        for s in self
+            .slots
+            .iter_mut()
+            .filter(|s| s.playing && s.note.channel == channel && s.note.held)
+        {
             s.sustained = false;
             s.sostenuto = false;
             s.note.held = false;
@@ -909,15 +1039,29 @@ mod tests {
     }
 
     fn on(key: u8) -> EventKind {
-        EventKind::NoteOn { channel: 0, key, velocity: key as f32 / 127.0, note_id: key as i32 }
+        EventKind::NoteOn {
+            channel: 0,
+            key,
+            velocity: key as f32 / 127.0,
+            note_id: key as i32,
+        }
     }
 
     fn off(key: u8) -> EventKind {
-        EventKind::NoteOff { channel: 0, key, velocity: 0.5, note_id: -1 }
+        EventKind::NoteOff {
+            channel: 0,
+            key,
+            velocity: 0.5,
+            note_id: -1,
+        }
     }
 
     fn cc(cc: u8, value: f32) -> EventKind {
-        EventKind::ControlChange { channel: 0, cc, value }
+        EventKind::ControlChange {
+            channel: 0,
+            cc,
+            value,
+        }
     }
 
     fn keys(v: &mut Voices<Probe>) -> Vec<u8> {
@@ -938,7 +1082,10 @@ mod tests {
 
     #[test]
     fn steals_released_voices_before_held_ones() {
-        let mut v = voices(VoiceConfig { polyphony: 3, ..VoiceConfig::default() });
+        let mut v = voices(VoiceConfig {
+            polyphony: 3,
+            ..VoiceConfig::default()
+        });
         for k in [60, 62, 64] {
             v.handle(&on(k));
         }
@@ -954,8 +1101,16 @@ mod tests {
         assert_eq!(
             ended,
             [
-                EventKind::NoteEnd { channel: 0, key: 62, note_id: 62 },
-                EventKind::NoteEnd { channel: 0, key: 60, note_id: 60 }
+                EventKind::NoteEnd {
+                    channel: 0,
+                    key: 62,
+                    note_id: 62
+                },
+                EventKind::NoteEnd {
+                    channel: 0,
+                    key: 60,
+                    note_id: 60
+                }
             ]
         );
     }
@@ -968,7 +1123,11 @@ mod tests {
             (Stealing::Quietest, vec![64, 65, 67]),
             (Stealing::None, vec![60, 64, 65]),
         ] {
-            let mut v = voices(VoiceConfig { polyphony: 3, stealing, ..VoiceConfig::default() });
+            let mut v = voices(VoiceConfig {
+                polyphony: 3,
+                stealing,
+                ..VoiceConfig::default()
+            });
             for k in [64, 60, 65, 67] {
                 v.handle(&on(k));
             }
@@ -1001,7 +1160,10 @@ mod tests {
         v.handle(&off(62));
         assert!(v.active_mut().all(|(p, _)| p.gate), "sustained");
         v.handle(&cc(64, 0.0));
-        assert!(v.active_mut().all(|(p, _)| !p.gate), "released with the pedal");
+        assert!(
+            v.active_mut().all(|(p, _)| !p.gate),
+            "released with the pedal"
+        );
 
         // sostenuto holds only the notes down when it's pressed
         let mut v = voices(VoiceConfig::default());
@@ -1026,7 +1188,11 @@ mod tests {
         });
         v.handle(&on(60));
         v.handle(&on(72));
-        let (starts, pitch) = v.active_mut().map(|(p, n)| (p.starts, n.pitch())).next().unwrap();
+        let (starts, pitch) = v
+            .active_mut()
+            .map(|(p, n)| (p.starts, n.pitch()))
+            .next()
+            .unwrap();
         assert_eq!(starts, 1, "legato: no restart");
         assert_eq!(pitch, 60.0, "the glide starts at the old note");
         v.advance(50);
@@ -1044,24 +1210,41 @@ mod tests {
 
     #[test]
     fn mono_restarts_each_note() {
-        let mut v = voices(VoiceConfig { mode: VoiceMode::Mono, ..VoiceConfig::default() });
+        let mut v = voices(VoiceConfig {
+            mode: VoiceMode::Mono,
+            ..VoiceConfig::default()
+        });
         v.handle(&on(60));
         v.handle(&on(64));
         assert_eq!(keys(&mut v), [64]);
         assert_eq!(v.voices_mut().map(|p| p.starts).sum::<u32>(), 2);
         let mut out = EventOutput::with_capacity(4);
         v.take_note_ends(&mut out, 0);
-        assert_eq!(out.events().len(), 1, "the first note ended when the second took over");
+        assert_eq!(
+            out.events().len(),
+            1,
+            "the first note ended when the second took over"
+        );
     }
 
     #[test]
     fn unison_bend_and_expressions() {
-        let mut v = voices(VoiceConfig { unison: 3, pitch_bend_range: 12.0, ..VoiceConfig::default() });
-        v.handle(&EventKind::PitchBend { channel: 0, value: 0.5 });
+        let mut v = voices(VoiceConfig {
+            unison: 3,
+            pitch_bend_range: 12.0,
+            ..VoiceConfig::default()
+        });
+        v.handle(&EventKind::PitchBend {
+            channel: 0,
+            value: 0.5,
+        });
         v.handle(&on(60));
         let spreads: Vec<_> = v.active_mut().map(|(_, n)| n.unison_spread()).collect();
         assert_eq!(spreads, [-1.0, 0.0, 1.0]);
-        assert!(v.active_mut().all(|(_, n)| n.pitch() == 66.0), "bend carried into new notes");
+        assert!(
+            v.active_mut().all(|(_, n)| n.pitch() == 66.0),
+            "bend carried into new notes"
+        );
         v.handle(&EventKind::NoteExpression {
             note_id: 60,
             channel: -1,
@@ -1069,7 +1252,11 @@ mod tests {
             expression: NoteExpression::Tuning,
             value: 0.5,
         });
-        v.handle(&EventKind::PolyPressure { channel: 0, key: 60, pressure: 0.7 });
+        v.handle(&EventKind::PolyPressure {
+            channel: 0,
+            key: 60,
+            pressure: 0.7,
+        });
         for (_, n) in v.active_mut() {
             assert_eq!(n.pitch(), 66.5);
             assert_eq!(n.pressure(), 0.7);
@@ -1078,35 +1265,70 @@ mod tests {
         v.handle(&cc(120, 1.0));
         let mut out = EventOutput::with_capacity(8);
         v.take_note_ends(&mut out, 5);
-        assert_eq!(out.events(), [Event::new(5, EventKind::NoteEnd { channel: 0, key: 60, note_id: 60 })]);
+        assert_eq!(
+            out.events(),
+            [Event::new(
+                5,
+                EventKind::NoteEnd {
+                    channel: 0,
+                    key: 60,
+                    note_id: 60
+                }
+            )]
+        );
     }
 
     #[test]
     fn polyphonic_and_global_modulation() {
         use ichos_params::{FloatParam, FloatRange};
-        let cutoff = FloatParam::new("cutoff", "Cutoff", 1000.0, FloatRange::Linear { min: 0.0, max: 2000.0 })
-            .with_poly_modulation();
+        let cutoff = FloatParam::new(
+            "cutoff",
+            "Cutoff",
+            1000.0,
+            FloatRange::Linear {
+                min: 0.0,
+                max: 2000.0,
+            },
+        )
+        .with_poly_modulation();
         let id = cutoff.hash();
         let mut v = voices(VoiceConfig::default());
         v.handle(&on(60));
         v.handle(&on(64));
-        let m = |note_id, amount| EventKind::ParamMod { param: id, note_id, channel: -1, key: -1, amount };
+        let m = |note_id, amount| EventKind::ParamMod {
+            param: id,
+            note_id,
+            channel: -1,
+            key: -1,
+            amount,
+        };
         v.handle(&m(64, 0.25));
         let got: Vec<_> = v.active_mut().map(|(_, n)| n.modulated(&cutoff)).collect();
         assert_eq!(got, [1000.0, 1500.0], "only note 64");
         v.handle(&m(-1, -0.1));
-        let got: Vec<_> = v.active_mut().map(|(_, n)| n.modulate(&cutoff, 1000.0)).collect();
+        let got: Vec<_> = v
+            .active_mut()
+            .map(|(_, n)| n.modulate(&cutoff, 1000.0))
+            .collect();
         assert_eq!(got, [800.0, 1300.0], "global adds to every note");
         // a new note starts with no polyphonic modulation, but the global one
         v.handle(&on(67));
-        let n = v.active_mut().find(|(_, n)| n.key == 67).unwrap().1.param_mod(id);
+        let n = v
+            .active_mut()
+            .find(|(_, n)| n.key == 67)
+            .unwrap()
+            .1
+            .param_mod(id);
         assert!((n + 0.1).abs() < 1e-6);
         assert_eq!(cutoff.plain(), 1000.0, "the parameter itself never moves");
     }
 
     #[test]
     fn process_splits_at_events_and_control_frames() {
-        let mut v = voices(VoiceConfig { control_frames: 16, ..VoiceConfig::default() });
+        let mut v = voices(VoiceConfig {
+            control_frames: 16,
+            ..VoiceConfig::default()
+        });
         let events = [Event::new(5, on(60)), Event::new(40, off(60))];
         let mut seen = Vec::new();
         v.process(&events, 64, |v, range| seen.push((range, v.is_active())));
@@ -1117,20 +1339,31 @@ mod tests {
 
     #[test]
     fn lowering_polyphony_stops_extra_voices() {
-        let mut v = voices(VoiceConfig { polyphony: 4, ..VoiceConfig::default() });
+        let mut v = voices(VoiceConfig {
+            polyphony: 4,
+            ..VoiceConfig::default()
+        });
         for k in [60, 62, 64, 65] {
             v.handle(&on(k));
         }
-        v.set_config(VoiceConfig { polyphony: 2, ..*v.config() });
+        v.set_config(VoiceConfig {
+            polyphony: 2,
+            ..*v.config()
+        });
         assert_eq!(keys(&mut v).len(), 2);
-        v.set_config(VoiceConfig { polyphony: 99, ..*v.config() });
+        v.set_config(VoiceConfig {
+            polyphony: 99,
+            ..*v.config()
+        });
         assert_eq!(v.config().polyphony, 4, "never past the pool");
     }
 
     #[test]
     fn notes_play_in_the_tuning_and_follow_changes() {
         use crate::tuning::{KeyboardMap, Scale, Tuning};
-        let pitches = |v: &mut Voices<Probe>| -> Vec<f32> { v.active_mut().map(|(_, n)| n.pitch()).collect() };
+        let pitches = |v: &mut Voices<Probe>| -> Vec<f32> {
+            v.active_mut().map(|(_, n)| n.pitch()).collect()
+        };
         // 19 equal steps from middle C, and a map leaving C#4 silent
         let mut map = KeyboardMap::default();
         map.degrees = (0..12).map(|d| (d != 1).then_some(d)).collect();
@@ -1145,14 +1378,22 @@ mod tests {
         v.handle(&on(61));
         assert_eq!(keys(&mut v), [62]);
         // back to equal temperament: the held note moves at once, with bend
-        v.handle(&EventKind::PitchBend { channel: 0, value: 0.5 });
+        v.handle(&EventKind::PitchBend {
+            channel: 0,
+            value: 0.5,
+        });
         v.set_tuning(&Tuning::equal());
         assert!((pitches(&mut v)[0] - 63.0).abs() < 1e-4);
         assert_eq!(v.tuning(), &Tuning::equal());
 
         // a glide runs between tuned pitches, and a retune mid-glide still
         // lands on the new pitch on time
-        let mut v = voices(VoiceConfig { mode: VoiceMode::Mono, glide: Glide::Always, glide_time: 0.1, ..VoiceConfig::default() });
+        let mut v = voices(VoiceConfig {
+            mode: VoiceMode::Mono,
+            glide: Glide::Always,
+            glide_time: 0.1,
+            ..VoiceConfig::default()
+        });
         v.set_tuning(&nineteen);
         v.handle(&on(60));
         v.handle(&on(64));

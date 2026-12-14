@@ -27,7 +27,9 @@ pub fn cpu_meter(ui: &mut Ui) -> Response {
             }
             response
         }
-        None => ui.weak("CPU –").on_hover_text("No CPU figures: the host doesn't time this editor's plugin"),
+        None => ui
+            .weak("CPU –")
+            .on_hover_text("No CPU figures: the host doesn't time this editor's plugin"),
     }
 }
 
@@ -46,10 +48,18 @@ pub fn load_bar(ui: &mut Ui, stats: &LoadStats) -> Response {
             painter.rect_filled(fill, 2.0, load_colour(stats.recent));
             if stats.peak > 0.0 {
                 let px = x(stats.peak);
-                painter.line_segment([pos2(px, rect.top()), pos2(px, rect.bottom())], Stroke::new(1.5, load_colour(stats.peak)));
+                painter.line_segment(
+                    [pos2(px, rect.top()), pos2(px, rect.bottom())],
+                    Stroke::new(1.5, load_colour(stats.peak)),
+                );
             }
             let label = ui.monospace(format!("{:>5.1}%", stats.recent * 100.0));
-            let overruns = (stats.overruns > 0).then(|| ui.colored_label(Color32::from_rgb(230, 60, 40), format!("{} over", stats.overruns)));
+            let overruns = (stats.overruns > 0).then(|| {
+                ui.colored_label(
+                    Color32::from_rgb(230, 60, 40),
+                    format!("{} over", stats.overruns),
+                )
+            });
             let mut r = bar.union(label);
             if let Some(o) = overruns {
                 r = r.union(o);
@@ -77,7 +87,9 @@ fn details(s: &LoadStats) -> String {
         s.overruns,
     );
     if violations > 0 {
-        text.push_str(&format!("\nReal-time violations (allocations or locks in process): {violations}"));
+        text.push_str(&format!(
+            "\nReal-time violations (allocations or locks in process): {violations}"
+        ));
     }
     if cfg!(debug_assertions) {
         text.push_str("\n\nA debug build: expect release builds to be several times faster.");
@@ -101,17 +113,28 @@ fn load_colour(load: f32) -> Color32 {
 /// sections' time, with a bar for the share. Click "Reset" to start again.
 pub fn profile_view(ui: &mut Ui, profile: &Profile) {
     ui.ctx().request_repaint_after(REFRESH);
-    egui::Grid::new(("ichos-profile", profile as *const Profile as usize)).num_columns(3).striped(true).show(ui, |ui| {
-        for s in profile.stats() {
-            ui.label(s.name);
-            ui.monospace(format!("{:>8.1} µs", s.mean.as_secs_f64() * 1e6));
-            let (rect, _) = ui.allocate_exact_size(Vec2::new(80.0, ui.spacing().interact_size.y * 0.5), Sense::hover());
-            ui.painter().rect_filled(rect, 2.0, ui.visuals().extreme_bg_color);
-            let fill = Rect::from_min_max(rect.min, pos2(rect.left() + rect.width() * s.share, rect.bottom()));
-            ui.painter().rect_filled(fill, 2.0, ui.visuals().selection.bg_fill);
-            ui.end_row();
-        }
-    });
+    egui::Grid::new(("ichos-profile", profile as *const Profile as usize))
+        .num_columns(3)
+        .striped(true)
+        .show(ui, |ui| {
+            for s in profile.stats() {
+                ui.label(s.name);
+                ui.monospace(format!("{:>8.1} µs", s.mean.as_secs_f64() * 1e6));
+                let (rect, _) = ui.allocate_exact_size(
+                    Vec2::new(80.0, ui.spacing().interact_size.y * 0.5),
+                    Sense::hover(),
+                );
+                ui.painter()
+                    .rect_filled(rect, 2.0, ui.visuals().extreme_bg_color);
+                let fill = Rect::from_min_max(
+                    rect.min,
+                    pos2(rect.left() + rect.width() * s.share, rect.bottom()),
+                );
+                ui.painter()
+                    .rect_filled(fill, 2.0, ui.visuals().selection.bg_fill);
+                ui.end_row();
+            }
+        });
     if ui.small_button("Reset").clicked() {
         profile.reset();
     }
@@ -143,13 +166,17 @@ mod tests {
             load.record(block / 8, 512, 48_000.0);
         }
         load.record(block * 3 / 2, 512, 48_000.0);
-        let queued: Arc<dyn ichos_core::GuiHost> = Arc::new(QueuedHost::new(|| {}).with_process_load(load.clone()));
+        let queued: Arc<dyn ichos_core::GuiHost> =
+            Arc::new(QueuedHost::new(|| {}).with_process_load(load.clone()));
         // through the undo host every editor draws with
         let host = Arc::new(UndoHost::new(queued, Arc::new(UndoHistory::new())));
         let ctx = egui::Context::default();
         let rect = std::cell::Cell::new(Rect::NOTHING);
         let frame = |events: Vec<egui::Event>, with_host: bool| {
-            let input = egui::RawInput { events, ..Default::default() };
+            let input = egui::RawInput {
+                events,
+                ..Default::default()
+            };
             let mut out = ctx.run_ui(input, |ui| {
                 if with_host {
                     crate::set_host(ui.ctx(), host.clone());
@@ -165,7 +192,12 @@ mod tests {
         assert!(shown.iter().any(|t| t == "1 over"), "{shown:?}");
         // a click starts counting again
         let at = rect.get().left_center() + Vec2::new(5.0, 0.0);
-        let click = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        let click = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
         frame(vec![egui::Event::PointerMoved(at)], true);
         frame(vec![click(true)], true);
         frame(vec![click(false)], true);

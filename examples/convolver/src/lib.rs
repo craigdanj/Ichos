@@ -11,7 +11,9 @@
 
 use ichos::dsp::fx::{ConvolutionReverb, Impulse};
 use ichos::dsp::monitor::{LevelMeter, MeterBallistics, Spectrum, TapReader, TapWriter, audio_tap};
-use ichos::gui::{FileDialog, create_editor, file_slot, level_meter, param_slider, spectrum, undo_buttons};
+use ichos::gui::{
+    FileDialog, create_editor, file_slot, level_meter, param_slider, spectrum, undo_buttons,
+};
 use ichos::prelude::*;
 use ichos::{LoadReceiver, LoadStatus, Loader, PluginState, loader};
 use std::path::PathBuf;
@@ -85,14 +87,20 @@ impl Shared {
         }
         match path {
             Some(path) => {
-                let label = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
+                let label = path.file_name().map_or_else(
+                    || path.display().to_string(),
+                    |n| n.to_string_lossy().into_owned(),
+                );
                 self.loader.load(label, move || {
-                    let ir = ichos::io::read_impulse_response(&path, sr).map_err(|e| e.to_string())?;
+                    let ir =
+                        ichos::io::read_impulse_response(&path, sr).map_err(|e| e.to_string())?;
                     Impulse::new(&ir.channels, 2).map_err(|e| e.to_string())
                 });
             }
             None => {
-                self.loader.load(BUILT_IN, move || Impulse::new(&built_in_room(sr), 2).map_err(|e| e.to_string()));
+                self.loader.load(BUILT_IN, move || {
+                    Impulse::new(&built_in_room(sr), 2).map_err(|e| e.to_string())
+                });
             }
         }
     }
@@ -111,14 +119,19 @@ struct SavedPath(Arc<Shared>);
 
 impl PluginState for SavedPath {
     fn save(&self) -> Vec<u8> {
-        self.0.path().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default().into_bytes()
+        self.0
+            .path()
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default()
+            .into_bytes()
     }
 
     fn load(&self, data: &[u8]) -> bool {
         let Ok(text) = std::str::from_utf8(data) else {
             return false;
         };
-        self.0.request((!text.is_empty()).then(|| PathBuf::from(text)));
+        self.0
+            .request((!text.is_empty()).then(|| PathBuf::from(text)));
         true
     }
 }
@@ -225,7 +238,11 @@ impl Plugin for Convolver {
         }
     }
 
-    fn process(&mut self, buffer: &mut Buffer<'_, '_>, _: &mut ProcessContext<'_>) -> ProcessStatus {
+    fn process(
+        &mut self,
+        buffer: &mut Buffer<'_, '_>,
+        _: &mut ProcessContext<'_>,
+    ) -> ProcessStatus {
         let Some(reverb) = &mut self.reverb else {
             return ProcessStatus::Error("not prepared");
         };

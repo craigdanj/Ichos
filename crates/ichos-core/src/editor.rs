@@ -1,6 +1,6 @@
-use ichos_params::ParamHash;
 use crate::{MidiMap, PresetSync, ProcessLoad};
 use ichos_params::Param;
+use ichos_params::ParamHash;
 use std::sync::{Arc, Mutex};
 
 /// A plugin's GUI, independent of the GUI library that draws it.
