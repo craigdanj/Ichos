@@ -199,7 +199,7 @@ impl Reverb {
             &mut self.s_diffusion,
             &mut self.s_modulation,
         ] {
-            s.prepare(sample_rate as f64);
+            s.set_sample_rate(sample_rate as f64);
         }
         self.update_decay();
         self.reset();

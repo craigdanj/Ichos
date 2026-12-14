@@ -39,7 +39,7 @@
 //! let mut shifter = PitchShifter::new(2048).unwrap();
 //! shifter.set_semitones(7.0);
 //! let mut buf = vec![0.0f32; 512];
-//! shifter.process(&mut buf);
+//! shifter.process_block(&mut buf);
 //! ```
 
 use std::f64::consts::{PI, TAU};
@@ -233,7 +233,7 @@ impl PitchShifter {
     }
 
     /// Shifts `buf` in place.
-    pub fn process(&mut self, buf: &mut [f32]) {
+    pub fn process_block(&mut self, buf: &mut [f32]) {
         let cap = self.fifo.len();
         for s in buf {
             let at = (self.fifo_read + self.fifo_len) % cap;
@@ -244,7 +244,7 @@ impl PitchShifter {
             let reach = ZEROS as f64 / scale;
             while (self.written as f64) < self.read + reach + 2.0 {
                 let Self { stretch, chunk, fifo, fifo_read, fifo_len, .. } = self;
-                stretch.process(chunk, || {
+                stretch.render(chunk, || {
                     if *fifo_len == 0 {
                         return 0.0;
                     }
@@ -414,7 +414,7 @@ impl TimeStretch {
 
     /// Fills `out`, pulling input samples from `source` as they are needed
     /// (about `out.len() / stretch` of them, a frame ahead).
-    pub fn process(&mut self, out: &mut [f32], mut source: impl FnMut() -> f32) {
+    pub fn render(&mut self, out: &mut [f32], mut source: impl FnMut() -> f32) {
         for s in out {
             if self.read == self.hop {
                 self.frame(&mut source);
@@ -577,7 +577,7 @@ mod tests {
         ts.set_stretch(stretch);
         let mut i = 0;
         let mut out = vec![0.0f32; n];
-        ts.process(&mut out, || {
+        ts.render(&mut out, || {
             i += 1;
             f(i - 1)
         });
@@ -595,7 +595,7 @@ mod tests {
                 let mut ps = PitchShifter::new(2048).unwrap();
                 ps.set_ratio(ratio);
                 let mut buf = sine(hz, 96_000);
-                ps.process(&mut buf);
+                ps.process_block(&mut buf);
                 let (f, level, rest) = analyse(&buf);
                 let err = (f / (hz * f64::from(ratio)) - 1.0).abs();
                 assert!(err < 1e-4, "×{ratio} {hz} Hz: frequency off by {:.4}%", err * 100.0);
@@ -615,7 +615,7 @@ mod tests {
                 (0.3 * (TAU * 440.0 * t).sin() + 0.3 * (TAU * 554.37 * t).sin()) as f32
             })
             .collect();
-        ps.process(&mut buf);
+        ps.process_block(&mut buf);
         let n = 32_768;
         let w = |i: usize| {
             let t = TAU * i as f64 / n as f64;
@@ -636,7 +636,7 @@ mod tests {
             let mut ps = PitchShifter::new(size).unwrap();
             let x = noise(48_000);
             let mut y = x.clone();
-            ps.process(&mut y);
+            ps.process_block(&mut y);
             let corr = |l: usize| x[..30_000].iter().zip(&y[l..l + 30_000]).map(|(p, q)| f64::from(*p) * f64::from(*q)).sum::<f64>();
             let best = (0..12_000).max_by(|&a, &b| corr(a).total_cmp(&corr(b))).unwrap();
             assert_eq!(best, ps.latency(), "size {size}");
@@ -649,7 +649,7 @@ mod tests {
         let mut buf = sine(300.0, 96_000);
         for (j, block) in buf.chunks_mut(64).enumerate() {
             ps.set_semitones(12.0 * (j as f32 * 0.01).sin());
-            ps.process(block);
+            ps.process_block(block);
         }
         let peak = buf.iter().fold(0.0f32, |m, s| m.max(s.abs()));
         assert!(peak < 0.52, "peak {peak}");

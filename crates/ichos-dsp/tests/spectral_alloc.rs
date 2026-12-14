@@ -33,7 +33,7 @@ fn spectral_processing_does_not_allocate() {
     let before = CALLS.load(Ordering::SeqCst);
     for i in 0..100 {
         let n = [1, 64, 1000, 333][i % 4];
-        sp.process(&mut buf[..n], |bins| bins[10] *= 0.5);
+        sp.process_block(&mut buf[..n], |bins| bins[10] *= 0.5);
     }
     sp.reset();
     assert_eq!(CALLS.load(Ordering::SeqCst), before);

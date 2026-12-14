@@ -347,8 +347,8 @@ impl Plugin for PolySynth {
             v.lfo.set_sample_rate(self.sample_rate);
             v.mod_env.set_sample_rate(self.sample_rate);
         }
-        self.gain.prepare(config.sample_rate);
-        self.cutoff.prepare(config.sample_rate);
+        self.gain.set_sample_rate(config.sample_rate);
+        self.cutoff.set_sample_rate(config.sample_rate);
         true
     }
 

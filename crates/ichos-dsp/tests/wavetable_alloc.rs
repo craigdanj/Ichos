@@ -39,7 +39,7 @@ fn warps_and_edges_do_not_allocate() {
         osc.set_warp([Warp::Sync(2.3), Warp::Mirror, Warp::Sync(11.7), Warp::Bend(0.5)][i % 4]);
         osc.set_frequency([55.0, 2000.0, 9000.0][i % 3], 48_000.0);
         osc.set_position((i % 7) as f32 / 6.0);
-        osc.process(&mut buf[..n]);
+        osc.render(&mut buf[..n]);
         for (j, s) in buf[..n].iter_mut().enumerate() {
             if j % 37 == 0 {
                 blep.add(0.3, [1.0, 0.1, 0.01, 0.001]);

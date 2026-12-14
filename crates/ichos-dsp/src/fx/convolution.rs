@@ -220,7 +220,7 @@ impl ConvolutionReverb {
     pub fn new(impulse: Impulse, sample_rate: f64) -> Self {
         let sample_rate = sample_rate as f32;
         let mut mix = Smoother::new(30.0);
-        mix.prepare(sample_rate as f64);
+        mix.set_sample_rate(sample_rate as f64);
         mix.reset(0.5);
         Self {
             current: impulse,

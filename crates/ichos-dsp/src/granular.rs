@@ -17,7 +17,7 @@
 //! grains.settings.density = 40.0;
 //! grains.settings.pitch = 7.0; // a fifth up, same speed through the source
 //! let (mut left, mut right) = (vec![0.0; 512], vec![0.0; 512]);
-//! grains.process(&mut left, &mut right);
+//! grains.render(&mut left, &mut right);
 //! ```
 
 use std::sync::Arc;
@@ -226,7 +226,7 @@ impl Granular {
 
     /// Adds the grains' output to `left` and `right` (equal lengths), which
     /// lets several engines (one per voice, say) share a buffer.
-    pub fn process(&mut self, left: &mut [f32], right: &mut [f32]) {
+    pub fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
         let Some(source) = self.source.clone() else { return };
         if source.is_empty() || self.sample_rate <= 0.0 {
             return;
@@ -363,7 +363,7 @@ mod tests {
     fn render(g: &mut Granular, frames: usize) -> (Vec<f32>, Vec<f32>) {
         let (mut l, mut r) = (vec![0.0; frames], vec![0.0; frames]);
         for (l, r) in l.chunks_mut(256).zip(r.chunks_mut(256)) {
-            g.process(l, r);
+            g.render(l, r);
         }
         (l, r)
     }

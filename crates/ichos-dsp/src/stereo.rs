@@ -130,7 +130,7 @@ impl StereoWidth {
     }
 
     /// Processes a block in place.
-    pub fn process_block(&mut self, left: &mut [f32], right: &mut [f32]) {
+    pub fn process_stereo(&mut self, left: &mut [f32], right: &mut [f32]) {
         for (l, r) in left.iter_mut().zip(right.iter_mut()) {
             (*l, *r) = self.process(*l, *r);
         }

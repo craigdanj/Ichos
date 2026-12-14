@@ -161,7 +161,7 @@ impl Plugin for {ty} {{
     }}
 
     fn prepare(&mut self, config: &ProcessConfig) -> bool {{
-        self.level.prepare(config.sample_rate);
+        self.level.set_sample_rate(config.sample_rate);
 {prepare_extra}        true
     }}
 

@@ -2,7 +2,7 @@
 ///
 /// ```
 /// let mut gain = ichos_dsp::Smoother::new(20.0);
-/// gain.prepare(48_000.0);
+/// gain.set_sample_rate(48_000.0);
 /// gain.reset(0.0);
 /// gain.set_target(1.0);
 /// let first = gain.next_sample();
@@ -32,7 +32,7 @@ impl Smoother {
     }
 
     /// Sets the sample rate. Call it from your plugin's `prepare`.
-    pub fn prepare(&mut self, sample_rate: f64) {
+    pub fn set_sample_rate(&mut self, sample_rate: f64) {
         self.ramp_samples = (self.ramp_ms as f64 * 0.001 * sample_rate).round() as u32;
     }
 
@@ -90,7 +90,7 @@ mod tests {
     #[test]
     fn reaches_target_exactly() {
         let mut s = Smoother::new(1.0);
-        s.prepare(10_000.0); // 10 samples
+        s.set_sample_rate(10_000.0); // 10 samples
         s.reset(0.0);
         s.set_target(1.0);
         let values: Vec<f32> = (0..12).map(|_| s.next_sample()).collect();

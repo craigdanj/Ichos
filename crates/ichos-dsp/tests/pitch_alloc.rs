@@ -42,8 +42,8 @@ fn pitch_and_stretch_do_not_allocate() {
             phase += 0.05;
             *s = phase.sin();
         }
-        shifter.process(&mut buf[..n]);
-        stretch.process(&mut buf[..n], || {
+        shifter.process_block(&mut buf[..n]);
+        stretch.render(&mut buf[..n], || {
             phase += 0.05;
             phase.sin()
         });

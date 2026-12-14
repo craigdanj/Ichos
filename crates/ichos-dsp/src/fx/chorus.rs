@@ -108,7 +108,7 @@ impl Chorus {
             &mut self.s_centre,
             &mut self.s_feedback,
         ] {
-            s.prepare(sample_rate as f64);
+            s.set_sample_rate(sample_rate as f64);
         }
         self.reset();
     }

@@ -21,7 +21,7 @@
 //! // remove everything above bin 100 (about 2.3 kHz at 48 kHz)
 //! let mut sp = Spectral::new(2048, 4).unwrap();
 //! let mut buf = vec![0.0f32; 512];
-//! sp.process(&mut buf, |bins| {
+//! sp.process_block(&mut buf, |bins| {
 //!     for b in &mut bins[100..] {
 //!         *b = Default::default();
 //!     }
@@ -140,7 +140,7 @@ impl Spectral {
     /// Runs `buf` through in place. `f` gets each frame's spectrum
     /// (`bins()` values, unscaled) to change as it likes; the DC and Nyquist
     /// bins are made real again afterwards.
-    pub fn process(&mut self, buf: &mut [f32], mut f: impl FnMut(&mut [Complex32])) {
+    pub fn process_block(&mut self, buf: &mut [f32], mut f: impl FnMut(&mut [Complex32])) {
         let offset = self.size - self.hop;
         for s in buf {
             self.input[offset + self.fill] = *s;
@@ -196,7 +196,7 @@ mod tests {
             let mut sp = Spectral::new(size, overlap).unwrap();
             let x = signal(20_000);
             let mut y = x.clone();
-            sp.process(&mut y, |_| {});
+            sp.process_block(&mut y, |_| {});
             let lat = sp.latency();
             let err = x[..x.len() - lat].iter().zip(&y[lat..]).map(|(a, b)| (a - b).abs()).fold(0.0f32, f32::max);
             assert!(20.0 * err.log10() < -120.0, "{size}/{overlap}: error {err:e}");
@@ -209,7 +209,7 @@ mod tests {
     fn block_size_does_not_matter() {
         let x = signal(10_000);
         let mut a = x.clone();
-        Spectral::new(1024, 4).unwrap().process(&mut a, |b| b[3] *= 2.0);
+        Spectral::new(1024, 4).unwrap().process_block(&mut a, |b| b[3] *= 2.0);
         let mut b = x;
         let mut sp = Spectral::new(1024, 4).unwrap();
         let mut start = 0;
@@ -218,7 +218,7 @@ mod tests {
                 break;
             }
             let end = (start + n).min(b.len());
-            sp.process(&mut b[start..end], |b| b[3] *= 2.0);
+            sp.process_block(&mut b[start..end], |b| b[3] *= 2.0);
             start = end;
         }
         assert_eq!(a, b);
@@ -233,7 +233,7 @@ mod tests {
             sp.reset();
             let w = std::f64::consts::TAU * f64::from(hz) / 48_000.0;
             let mut buf: Vec<f32> = (0..48_000).map(|i| (w * i as f64).sin() as f32).collect();
-            sp.process(&mut buf, |b| b[cut..].iter_mut().for_each(|c| *c = Complex32::default()));
+            sp.process_block(&mut buf, |b| b[cut..].iter_mut().for_each(|c| *c = Complex32::default()));
             let tail = &buf[24_000..];
             20.0 * ((tail.iter().map(|s| s * s).sum::<f32>() / tail.len() as f32).sqrt() * std::f32::consts::SQRT_2).log10()
         };

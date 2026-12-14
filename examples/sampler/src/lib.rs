@@ -344,7 +344,7 @@ impl Plugin for Sampler {
         for v in self.voices.voices_mut() {
             v.env.set_sample_rate(config.sample_rate);
         }
-        self.gain.prepare(config.sample_rate);
+        self.gain.set_sample_rate(config.sample_rate);
         // play the bell right away; the chosen file follows from the loader
         let bell = built_in_bell(sr);
         *self.shared.overview.lock().unwrap_or_else(|e| e.into_inner()) = Arc::new(overview(&bell, OVERVIEW_POINTS));

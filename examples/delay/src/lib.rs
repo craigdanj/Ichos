@@ -120,7 +120,7 @@ impl Plugin for Delay {
         let len = (MAX_SECONDS * config.sample_rate) as usize + 2;
         self.lines = [vec![0.0; len], vec![0.0; len]];
         for s in [&mut self.time, &mut self.feedback, &mut self.mix] {
-            s.prepare(config.sample_rate);
+            s.set_sample_rate(config.sample_rate);
         }
         true
     }

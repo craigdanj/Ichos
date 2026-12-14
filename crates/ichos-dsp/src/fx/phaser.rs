@@ -84,7 +84,7 @@ impl Phaser {
         self.sr = sample_rate;
         self.channels = channels.min(MAX_FX_CHANNELS);
         for s in [&mut self.s_depth, &mut self.s_feedback, &mut self.s_mix] {
-            s.prepare(sample_rate as f64);
+            s.set_sample_rate(sample_rate as f64);
         }
         self.reset();
     }

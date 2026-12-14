@@ -41,7 +41,7 @@
 //! osc.set_frequency(220.0, 48_000.0);
 //! osc.set_position(0.66); // the saw
 //! let mut out = [0.0f32; 256];
-//! osc.process(&mut out);
+//! osc.render(&mut out);
 //! ```
 
 use crate::MinBlep;
@@ -627,7 +627,7 @@ impl WavetableOscillator {
     }
 
     /// Fills `out`.
-    pub fn process(&mut self, out: &mut [f32]) {
+    pub fn render(&mut self, out: &mut [f32]) {
         for s in out {
             *s = self.next_sample();
         }
@@ -693,7 +693,7 @@ mod tests {
         osc.set_position(2.0 / 3.0);
         osc.set_frequency(hz, 48_000.0);
         let mut out = vec![0.0; n];
-        osc.process(&mut out);
+        osc.render(&mut out);
         let mag = spectrum(&out);
         let db = |m: f32| 20.0 * (m / mag[k]).log10();
         for h in 2..=4 {
@@ -714,7 +714,7 @@ mod tests {
         let mut osc = WavetableOscillator::new(table);
         osc.set_frequency(48_000.0 / 512.0, 48_000.0);
         let mut sine = [0.0; 512];
-        osc.process(&mut sine);
+        osc.render(&mut sine);
         for (i, s) in sine.iter().enumerate() {
             assert!((s - (i as f32 / 512.0 * std::f32::consts::TAU).sin()).abs() < 1e-3);
         }
@@ -722,11 +722,11 @@ mod tests {
         osc.reset(0.0);
         osc.set_position(1.0 / 6.0);
         let mut half = [0.0; 512];
-        osc.process(&mut half);
+        osc.render(&mut half);
         osc.reset(0.0);
         osc.set_position(1.0 / 3.0);
         let mut tri = [0.0; 512];
-        osc.process(&mut tri);
+        osc.render(&mut tri);
         for i in 0..512 {
             assert!((half[i] - (sine[i] + tri[i]) / 2.0).abs() < 1e-4);
         }
@@ -749,7 +749,7 @@ mod tests {
         let mut osc = WavetableOscillator::new(organ);
         osc.set_frequency(15_000.0, 48_000.0); // second harmonic at 30 kHz
         let mut out = vec![0.0; 4096];
-        osc.process(&mut out);
+        osc.render(&mut out);
         let peak = out.iter().fold(0.0f32, |m, s| m.max(s.abs()));
         assert!((peak - 1.0).abs() < 0.02, "only the fundamental: {peak}");
     }
