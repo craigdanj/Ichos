@@ -9,7 +9,7 @@
 //! lock a mutex, do file or network I/O, or wait on another thread. Do those
 //! in [`Plugin::prepare`] or on another thread, and pass data in through
 //! atomics or lock-free queues such as [`event_queue`]. To load files (or
-//! build anything slow) for the audio thread, use a [`loader`].
+//! build anything slow) for the audio thread, use a [`loader()`].
 
 pub mod audio_thread;
 mod buffer;

@@ -107,12 +107,12 @@ impl UndoHistory {
         !self.lock().redo.is_empty()
     }
 
-    /// What [`undo`](Self::undo) would take back, such as `"Cutoff"`.
+    /// What [`UndoHost::undo`] would take back, such as `"Cutoff"`.
     pub fn undo_label(&self) -> Option<String> {
         self.lock().undo.last().map(|a| a.label.clone())
     }
 
-    /// What [`redo`](Self::redo) would do again.
+    /// What [`UndoHost::redo`] would do again.
     pub fn redo_label(&self) -> Option<String> {
         self.lock().redo.last().map(|a| a.label.clone())
     }
