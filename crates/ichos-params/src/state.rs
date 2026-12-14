@@ -108,7 +108,7 @@ mod tests {
                     max: 20_000.0,
                 },
             ),
-            i: IntParam::new("voices", "Voices", 8, 1, 16),
+            i: IntParam::new("voices", "Voices", 8, 1..=16),
         }
     }
 

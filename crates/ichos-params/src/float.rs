@@ -101,7 +101,7 @@ impl FloatParam {
 
     /// Lets hosts modulate it per voice (CLAP polyphonic modulation), such
     /// as a filter cutoff each note can move on its own.
-    pub fn modulatable(mut self) -> Self {
+    pub fn with_poly_modulation(mut self) -> Self {
         self.modulatable = true;
         self
     }
@@ -131,7 +131,7 @@ impl Param for FloatParam {
     fn id(&self) -> &str {
         self.id
     }
-    fn modulatable(&self) -> bool {
+    fn is_poly_modulatable(&self) -> bool {
         self.modulatable
     }
     fn hash(&self) -> u32 {

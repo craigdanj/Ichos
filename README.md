@@ -302,7 +302,7 @@ if self.mts.update(&mut self.tuning, None) {
 
 ### Polyphonic modulation (CLAP)
 
-Mark a parameter `.modulatable()` and CLAP hosts such as Bitwig can modulate it
+Mark a parameter `.with_poly_modulation()` and CLAP hosts such as Bitwig can modulate it
 per note. The modulation arrives as `EventKind::ParamMod` offsets, which never
 change the parameter itself. `Voices` tracks them per note (and the all-notes
 kind too), so a voice reads its own value:

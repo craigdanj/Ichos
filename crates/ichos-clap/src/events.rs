@@ -83,7 +83,7 @@ pub(crate) unsafe fn read_input_events<P: Plugin>(
             }
             CLAP_EVENT_PARAM_MOD => {
                 let pm = unsafe { &*(header as *const clap_event_param_mod) };
-                if let Some(param) = shell.table().by_hash(pm.param_id).filter(|p| p.modulatable()) {
+                if let Some(param) = shell.table().by_hash(pm.param_id).filter(|p| p.is_poly_modulatable()) {
                     // CLAP amounts are in the parameter's CLAP units: 0..1, or steps
                     let amount = match param.step_count() {
                         Some(steps) if steps > 0 => pm.amount / steps as f64,

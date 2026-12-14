@@ -1,5 +1,7 @@
 //! Sample-accurate note and MIDI events.
 
+use ichos_params::ParamHash;
+
 /// An event at a sample offset within the current block.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Event {
@@ -71,7 +73,7 @@ pub enum EventKind {
     /// get it. [`crate::voices::Voices`] keeps track of it per note.
     ParamMod {
         /// The parameter's hash.
-        param: u32,
+        param: ParamHash,
         note_id: i32,
         channel: i16,
         key: i16,

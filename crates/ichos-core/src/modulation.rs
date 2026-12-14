@@ -38,6 +38,7 @@
 //! assert_eq!(targets.modulate(&cutoff, 1000.0), 1000.0);
 //! ```
 
+use ichos_params::ParamHash;
 use crate::voices::NoteState;
 use crate::{NoteExpression, PluginState};
 use ichos_params::Param;
@@ -107,14 +108,14 @@ pub struct ModRoute {
     /// Scales the source by this one's value, or [`ModSource::NONE`].
     pub via: ModSource,
     /// The parameter's [`hash`](Param::hash), or an ID of your own.
-    pub destination: u32,
+    pub destination: ParamHash,
     /// `-1..=1`: how far a source at 1 moves the destination, in normalized
     /// units (so 1 sweeps the whole range).
     pub amount: f32,
 }
 
 impl ModRoute {
-    pub fn new(source: ModSource, destination: u32, amount: f32) -> Self {
+    pub fn new(source: ModSource, destination: ParamHash, amount: f32) -> Self {
         Self { source, via: ModSource::NONE, destination, amount }
     }
 
@@ -359,7 +360,7 @@ impl ModTargets {
     /// ID), 0 when nothing reaches it. Use it directly for destinations of
     /// your own, in whatever units you choose.
     #[inline]
-    pub fn get(&self, destination: u32) -> f32 {
+    pub fn get(&self, destination: ParamHash) -> f32 {
         self.entries[..self.len].iter().find(|e| e.0 == destination).map_or(0.0, |e| e.1)
     }
 

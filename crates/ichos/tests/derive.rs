@@ -20,7 +20,7 @@ struct Synth {
 #[test]
 fn derive_lists_fields_in_order_and_flattens_nested() {
     let synth = Synth {
-        voices: IntParam::new("voices", "Voices", 8, 1, 16),
+        voices: IntParam::new("voices", "Voices", 8, 1..=16),
         filter: Filter {
             cutoff: FloatParam::new(
                 "cutoff",

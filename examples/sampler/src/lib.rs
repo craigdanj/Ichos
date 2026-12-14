@@ -50,7 +50,7 @@ impl Default for SamplerParams {
                 .with_decimals(3)
         };
         Self {
-            root: IntParam::new("root", "Root key", 60, 0, 127),
+            root: IntParam::new("root", "Root key", 60, 0..=127),
             tune: FloatParam::new("tune", "Tune", 0.0, FloatRange::Linear { min: -24.0, max: 24.0 })
                 .with_unit(" st")
                 .with_decimals(2),

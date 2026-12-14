@@ -1,3 +1,4 @@
+use ichos_params::ParamHash;
 use crate::{MidiMap, PresetSync, ProcessLoad};
 use ichos_params::Param;
 use std::sync::{Arc, Mutex};
@@ -146,9 +147,9 @@ impl GuiHost for DirectHost {
 /// One step of a GUI edit, identified by the parameter's hash.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum ParamEdit {
-    Begin(u32),
-    Set(u32, f32),
-    End(u32),
+    Begin(ParamHash),
+    Set(ParamHash, f32),
+    End(ParamHash),
 }
 
 /// A [`GuiHost`] for plugin wrappers. Edits set the parameter immediately and

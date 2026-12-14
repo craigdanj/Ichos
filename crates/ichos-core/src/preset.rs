@@ -622,7 +622,7 @@ mod tests {
     fn params() -> P {
         P {
             cutoff: FloatParam::new("cutoff", "Cutoff", 1000.0, FloatRange::Linear { min: 20.0, max: 20_000.0 }),
-            voices: IntParam::new("voices", "Voices", 8, 1, 16),
+            voices: IntParam::new("voices", "Voices", 8, 1..=16),
         }
     }
 

@@ -40,6 +40,7 @@
 //! });
 //! ```
 
+use ichos_params::ParamHash;
 use crate::tuning::Tuning;
 use crate::{Event, EventKind, EventOutput, NoteExpression};
 use ichos_params::Param;
@@ -252,7 +253,7 @@ impl NoteState {
     /// The host's modulation of `param` for this note, in normalized units:
     /// its polyphonic modulation plus any monophonic (all-notes) modulation.
     /// 0 when nothing modulates it.
-    pub fn param_mod(&self, param: u32) -> f32 {
+    pub fn param_mod(&self, param: ParamHash) -> f32 {
         self.poly_mods.get(param) + self.global_mods.get(param)
     }
 
@@ -1084,7 +1085,7 @@ mod tests {
     fn polyphonic_and_global_modulation() {
         use ichos_params::{FloatParam, FloatRange};
         let cutoff = FloatParam::new("cutoff", "Cutoff", 1000.0, FloatRange::Linear { min: 0.0, max: 2000.0 })
-            .modulatable();
+            .with_poly_modulation();
         let id = cutoff.hash();
         let mut v = voices(VoiceConfig::default());
         v.handle(&on(60));

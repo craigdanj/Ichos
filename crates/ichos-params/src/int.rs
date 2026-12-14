@@ -24,10 +24,13 @@ impl std::fmt::Debug for IntParam {
 }
 
 impl IntParam {
+    /// A whole number in `range`, such as `IntParam::new("voices", "Voices", 8, 1..=16)`.
+    ///
     /// # Panics
-    /// If `min >= max`.
-    pub fn new(id: &'static str, name: &'static str, default: i32, min: i32, max: i32) -> Self {
-        assert!(min < max, "IntParam {id:?}: min must be below max");
+    /// If the range holds fewer than two values.
+    pub fn new(id: &'static str, name: &'static str, default: i32, range: std::ops::RangeInclusive<i32>) -> Self {
+        let (min, max) = (*range.start(), *range.end());
+        assert!(min < max, "IntParam {id:?}: the range needs at least two values");
         let default = default.clamp(min, max);
         Self {
             id,
@@ -134,7 +137,7 @@ impl std::fmt::Debug for BoolParam {
 impl BoolParam {
     pub fn new(id: &'static str, name: &'static str, default: bool) -> Self {
         Self {
-            inner: IntParam::new(id, name, default as i32, 0, 1),
+            inner: IntParam::new(id, name, default as i32, 0..=1),
         }
     }
 
@@ -238,7 +241,7 @@ impl<E: ParamEnum> EnumParam<E> {
     pub fn new(id: &'static str, name: &'static str, default: E) -> Self {
         let last = E::NAMES.len() as i32 - 1;
         Self {
-            inner: IntParam::new(id, name, default.index() as i32, 0, last),
+            inner: IntParam::new(id, name, default.index() as i32, 0..=last),
             _marker: PhantomData,
         }
     }
@@ -324,7 +327,7 @@ mod tests {
 
     #[test]
     fn int_steps_and_clamps() {
-        let p = IntParam::new("v", "Voices", 8, 1, 16);
+        let p = IntParam::new("v", "Voices", 8, 1..=16);
         assert_eq!(p.step_count(), Some(15));
         p.set_normalized(1.0);
         assert_eq!(p.value(), 16);

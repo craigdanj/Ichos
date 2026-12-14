@@ -61,7 +61,7 @@ unsafe extern "C" fn get_info<P: Plugin>(
         if table.is_bypass(param.hash()) {
             info.flags |= CLAP_PARAM_IS_BYPASS | CLAP_PARAM_IS_STEPPED;
         }
-        if param.modulatable() {
+        if param.is_poly_modulatable() {
             info.flags |= CLAP_PARAM_IS_MODULATABLE
                 | CLAP_PARAM_IS_MODULATABLE_PER_NOTE_ID
                 | CLAP_PARAM_IS_MODULATABLE_PER_KEY

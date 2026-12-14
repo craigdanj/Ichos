@@ -48,7 +48,7 @@ pub trait Param: Send + Sync {
     /// Stable string ID. Never change it after release: saved projects use it.
     fn id(&self) -> &str;
     /// Stable 32-bit hash of [`Param::id`], used where hosts need numeric IDs.
-    fn hash(&self) -> u32;
+    fn hash(&self) -> ParamHash;
     /// Display name.
     fn name(&self) -> &str;
     /// Unit suffix shown after the value, for example `" dB"`.
@@ -81,7 +81,7 @@ pub trait Param: Send + Sync {
     /// Whether hosts may modulate it per voice (CLAP polyphonic modulation).
     /// Modulation arrives as `ParamMod` events offsetting the value without
     /// changing it; see `ichos_core::voices::NoteState::modulate`.
-    fn modulatable(&self) -> bool {
+    fn is_poly_modulatable(&self) -> bool {
         false
     }
 
@@ -102,7 +102,7 @@ pub trait Params: Send + Sync + 'static {
     }
 
     /// Finds a parameter by its numeric hash.
-    fn find_hash(&self, hash: u32) -> Option<&dyn Param> {
+    fn find_hash(&self, hash: ParamHash) -> Option<&dyn Param> {
         self.list().into_iter().find(|p| p.hash() == hash)
     }
 }
@@ -117,10 +117,14 @@ impl Params for NoParams {
     }
 }
 
+/// A parameter's [`hash`](Param::hash): the stable number that stands for
+/// its ID in events, MIDI links, modulation routes and the plugin formats.
+pub type ParamHash = u32;
+
 /// Hashes a parameter ID to a stable 32-bit number (FNV-1a).
 ///
 /// The result is never `u32::MAX`, which some plugin APIs reserve as "invalid".
-pub const fn stable_hash(id: &str) -> u32 {
+pub const fn stable_hash(id: &str) -> ParamHash {
     let bytes = id.as_bytes();
     let mut hash: u32 = 0x811c_9dc5;
     let mut i = 0;
@@ -132,9 +136,30 @@ pub const fn stable_hash(id: &str) -> u32 {
     if hash == u32::MAX { hash - 1 } else { hash }
 }
 
+/// Why [`validate`] rejected a parameter set.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ParamsError {
+    /// An ID that's empty or uses characters other than `A-Z a-z 0-9 . _ -`.
+    BadId(String),
+    /// Two parameters with the same ID, or IDs with the same hash.
+    Collision(String, String),
+}
+
+impl std::fmt::Display for ParamsError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::BadId(id) => write!(f, "parameter ID {id:?} must be non-empty and use only A-Z a-z 0-9 . _ -"),
+            Self::Collision(a, b) => write!(f, "parameter IDs {a:?} and {b:?} collide"),
+        }
+    }
+}
+
+impl std::error::Error for ParamsError {}
+
 /// Checks that every ID is non-empty, uses only `[A-Za-z0-9._-]`, and is unique
 /// (by string and by hash). Call it in a test for each plugin.
-pub fn validate(params: &dyn Params) -> Result<(), String> {
+pub fn validate(params: &dyn Params) -> Result<(), ParamsError> {
     let list = params.list();
     for (i, p) in list.iter().enumerate() {
         let id = p.id();
@@ -143,15 +168,13 @@ pub fn validate(params: &dyn Params) -> Result<(), String> {
                 .bytes()
                 .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
         {
-            return Err(format!(
-                "parameter ID {id:?} must be non-empty and use only A-Z a-z 0-9 . _ -"
-            ));
+            return Err(ParamsError::BadId(id.to_string()));
         }
         if let Some(other) = list[..i]
             .iter()
             .find(|o| o.id() == id || o.hash() == p.hash())
         {
-            return Err(format!("parameter IDs {id:?} and {:?} collide", other.id()));
+            return Err(ParamsError::Collision(other.id().to_string(), id.to_string()));
         }
     }
     Ok(())

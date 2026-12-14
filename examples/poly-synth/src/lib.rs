@@ -96,7 +96,7 @@ impl Default for SynthParams {
             )
             .with_unit(" Hz")
             .with_decimals(0)
-            .modulatable(),
+            .with_poly_modulation(),
             resonance: FloatParam::new(
                 "resonance",
                 "Resonance",
@@ -106,7 +106,7 @@ impl Default for SynthParams {
                     max: 12.0,
                 },
             )
-            .modulatable(),
+            .with_poly_modulation(),
             attack: time("attack", "Attack", 0.005),
             decay: time("decay", "Decay", 0.25),
             sustain: FloatParam::new(

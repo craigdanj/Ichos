@@ -44,7 +44,7 @@ impl Default for Probe {
                     FloatRange::Linear { min: 0.0, max: 1.0 },
                 )
                 .with_unit(" x"),
-                mode: IntParam::new("mode", "Mode", 1, 0, 4),
+                mode: IntParam::new("mode", "Mode", 1, 0..=4),
             }),
         }
     }

@@ -17,6 +17,7 @@
 //! channel-mode messages (120–127), which keyboards send on their own;
 //! [`MidiMap::map`] can still link 0–119 explicitly.
 
+use ichos_params::ParamHash;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 const CHANNELS: usize = 16;
@@ -34,7 +35,7 @@ pub struct CcMapping {
     /// Controller number, `0..120`.
     pub cc: u8,
     /// The parameter's [`hash`](ichos_params::Param::hash).
-    pub param: u32,
+    pub param: ParamHash,
     /// Normalized value at controller value 0. May exceed `max` to invert.
     pub min: f32,
     /// Normalized value at controller value 127.
@@ -43,7 +44,7 @@ pub struct CcMapping {
 
 impl CcMapping {
     /// A link over the parameter's whole range.
-    pub fn new(channel: u8, cc: u8, param: u32) -> Self {
+    pub fn new(channel: u8, cc: u8, param: ParamHash) -> Self {
         Self { channel, cc, param, min: 0.0, max: 1.0 }
     }
 
@@ -129,7 +130,7 @@ impl MidiMap {
 
     /// Links the next learnable controller that moves to `param`, replacing
     /// whatever that parameter was linked to.
-    pub fn learn(&self, param: u32) {
+    pub fn learn(&self, param: ParamHash) {
         self.learning.store(VALID | param as u64, Ordering::Release);
         self.changed();
     }
@@ -142,7 +143,7 @@ impl MidiMap {
     }
 
     /// The parameter waiting for a controller, if any.
-    pub fn learning(&self) -> Option<u32> {
+    pub fn learning(&self) -> Option<ParamHash> {
         let bits = self.learning.load(Ordering::Acquire);
         (bits & VALID != 0).then_some(bits as u32)
     }
@@ -171,7 +172,7 @@ impl MidiMap {
     }
 
     /// Removes every link to `param`.
-    pub fn forget(&self, param: u32) {
+    pub fn forget(&self, param: ParamHash) {
         if self.remove_param(param) {
             self.changed();
         }
@@ -207,7 +208,7 @@ impl MidiMap {
     }
 
     /// The links to `param`.
-    pub fn mappings_for(&self, param: u32) -> Vec<CcMapping> {
+    pub fn mappings_for(&self, param: ParamHash) -> Vec<CcMapping> {
         self.mappings().into_iter().filter(|m| m.param == param).collect()
     }
 
@@ -215,7 +216,7 @@ impl MidiMap {
     /// Returns the parameter hash and normalized value to set, or `None` if
     /// the controller isn't mapped (the plugin should get the event).
     /// Real-time safe.
-    pub fn handle_cc(&self, channel: u8, cc: u8, value: f32) -> Option<(u32, f32)> {
+    pub fn handle_cc(&self, channel: u8, cc: u8, value: f32) -> Option<(ParamHash, f32)> {
         let slot = Self::slot(channel, cc)?;
         let learning = self.learning.load(Ordering::Acquire);
         if learning & VALID != 0
@@ -237,7 +238,7 @@ impl MidiMap {
     /// The links as text, naming parameters by ID (`id_of` turns a hash into
     /// one; links to unknown parameters are left out). One line each:
     /// channel (1–16), controller, min, max, parameter ID.
-    pub fn to_text(&self, id_of: impl Fn(u32) -> Option<String>) -> String {
+    pub fn to_text(&self, id_of: impl Fn(ParamHash) -> Option<String>) -> String {
         let mut out = format!("{TEXT_HEADER}\n");
         for m in self.mappings() {
             if let Some(id) = id_of(m.param) {
@@ -251,7 +252,7 @@ impl MidiMap {
     /// naming parameters `hash_of` doesn't know are skipped (a parameter
     /// removed in a later version). Returns `false`, changing nothing, if the
     /// text is malformed.
-    pub fn load_text(&self, text: &str, hash_of: impl Fn(&str) -> Option<u32>) -> bool {
+    pub fn load_text(&self, text: &str, hash_of: impl Fn(&str) -> Option<ParamHash>) -> bool {
         let mut lines = text.lines();
         if lines.next().map(str::trim) != Some(TEXT_HEADER) {
             return false;
