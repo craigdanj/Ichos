@@ -166,7 +166,8 @@ impl Reverb {
 
     /// Allocates the network. Call off the audio thread.
     #[allow(clippy::needless_range_loop)]
-    pub fn prepare(&mut self, sample_rate: f32, channels: usize) {
+    pub fn prepare(&mut self, sample_rate: f64, channels: usize) {
+        let sample_rate = sample_rate as f32;
         self.sr = sample_rate;
         self.channels = channels.min(MAX_FX_CHANNELS);
         let ms = |m: f32| (m * 0.001 * sample_rate).round().max(2.0);

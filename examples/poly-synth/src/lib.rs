@@ -210,7 +210,7 @@ impl Voice for SynthVoice {
 pub struct PolySynth {
     params: Arc<SynthParams>,
     voices: Voices<SynthVoice>,
-    sample_rate: f32,
+    sample_rate: f64,
     gain: Smoother,
     cutoff: Smoother,
     /// Notes from the on-screen keyboard. The GUI end is shared because hosts
@@ -340,7 +340,7 @@ impl Plugin for PolySynth {
     }
 
     fn prepare(&mut self, config: &ProcessConfig) -> bool {
-        self.sample_rate = config.sample_rate as f32;
+        self.sample_rate = config.sample_rate;
         self.voices.set_sample_rate(self.sample_rate);
         for v in self.voices.voices_mut() {
             v.env.set_sample_rate(self.sample_rate);

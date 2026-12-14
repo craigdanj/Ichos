@@ -340,9 +340,9 @@ impl Plugin for Sampler {
         }
         let sr = config.sample_rate.round() as u32;
         self.shared.sample_rate.store(sr, Ordering::Release);
-        self.voices.set_sample_rate(config.sample_rate as f32);
+        self.voices.set_sample_rate(config.sample_rate);
         for v in self.voices.voices_mut() {
-            v.env.set_sample_rate(config.sample_rate as f32);
+            v.env.set_sample_rate(config.sample_rate);
         }
         self.gain.prepare(config.sample_rate);
         // play the bell right away; the chosen file follows from the loader

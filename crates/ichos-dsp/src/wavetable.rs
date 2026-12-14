@@ -439,7 +439,8 @@ impl WavetableOscillator {
 
     /// Sets the pitch. Frequencies at or above Nyquist are clamped just below it.
     #[inline]
-    pub fn set_frequency(&mut self, hz: f32, sample_rate: f32) {
+    pub fn set_frequency(&mut self, hz: f32, sample_rate: f64) {
+        let sample_rate = sample_rate as f32;
         self.increment = (hz / sample_rate).clamp(0.0, 0.499);
         self.choose_level();
     }

@@ -82,7 +82,8 @@ impl EqBand {
     /// Sets the band. `hz` is clamped to 10 Hz..Nyquist, `q` to
     /// 0.025..=100, `db` (used by bells and shelves) to ±48 dB. Keeps the
     /// filter's state, so changing a band while audio plays does not click.
-    pub fn set(&mut self, shape: EqShape, hz: f32, q: f32, db: f32, sample_rate: f32) {
+    pub fn set(&mut self, shape: EqShape, hz: f32, q: f32, db: f32, sample_rate: f64) {
+        let sample_rate = sample_rate as f32;
         let sr = f64::from(sample_rate.max(1.0));
         let hz = f64::from(hz).clamp(10.0, sr * 0.5);
         let q = f64::from(q).clamp(0.025, 100.0);
@@ -116,7 +117,8 @@ impl EqBand {
     }
 
     /// The band's gain at `hz` in dB, for drawing EQ curves.
-    pub fn response_db(&self, hz: f32, sample_rate: f32) -> f32 {
+    pub fn response_db(&self, hz: f32, sample_rate: f64) -> f32 {
+        let sample_rate = sample_rate as f32;
         let w = 2.0 * PI * f64::from(hz) / f64::from(sample_rate);
         let (c1, s1, c2, s2) = (w.cos(), w.sin(), (2.0 * w).cos(), (2.0 * w).sin());
         let num = (self.b[0] + self.b[1] * c1 + self.b[2] * c2, -self.b[1] * s1 - self.b[2] * s2);
@@ -331,12 +333,12 @@ mod tests {
     /// response is above -6 dB (their skirts near Nyquist are far down).
     fn worst_error(shape: EqShape, f0: f32, q: f32, db: f32) -> f32 {
         let mut band = EqBand::new();
-        band.set(shape, f0, q, db, SR);
+        band.set(shape, f0, q, db, f64::from(SR));
         let floor = if matches!(shape, EqShape::Bell | EqShape::LowShelf | EqShape::HighShelf) { -100.0 } else { -6.0 };
         (0..=300)
             .map(|i| 20.0 * 1000f32.powf(i as f32 / 300.0))
             .filter(|&f| analog_db(shape, f0, q, db, f) > floor)
-            .map(|f| (band.response_db(f, SR) - analog_db(shape, f0, q, db, f)).abs())
+            .map(|f| (band.response_db(f, f64::from(SR)) - analog_db(shape, f0, q, db, f)).abs())
             .fold(0.0, f32::max)
     }
 
@@ -352,7 +354,7 @@ mod tests {
         };
         (0..=300)
             .map(|i| 20.0 * 1000f32.powf(i as f32 / 300.0))
-            .map(|f| (band.response_db(f, SR) - analog_db(EqShape::Bell, f0, q, db, f)).abs())
+            .map(|f| (band.response_db(f, f64::from(SR)) - analog_db(EqShape::Bell, f0, q, db, f)).abs())
             .fold(0.0, f32::max)
     }
 
@@ -392,7 +394,7 @@ mod tests {
     #[test]
     fn processing_matches_the_response() {
         let mut band = EqBand::new();
-        band.set(EqShape::Bell, 10_000.0, 1.5, 9.0, SR);
+        band.set(EqShape::Bell, 10_000.0, 1.5, 9.0, f64::from(SR));
         for f in [100.0f32, 3000.0, 10_000.0, 18_000.0] {
             band.reset();
             let w = std::f32::consts::TAU * f / SR;
@@ -400,7 +402,7 @@ mod tests {
             // the RMS of a sine is exact where its sampled peak is not
             let rms = (out[10_000..].iter().map(|s| s * s).sum::<f32>() / 10_000.0).sqrt();
             let db = 20.0 * (rms * std::f32::consts::SQRT_2).log10();
-            assert!((db - band.response_db(f, SR)).abs() < 0.05, "{f} Hz: {db:.2} vs {:.2}", band.response_db(f, SR));
+            assert!((db - band.response_db(f, f64::from(SR))).abs() < 0.05, "{f} Hz: {db:.2} vs {:.2}", band.response_db(f, f64::from(SR)));
         }
     }
 
@@ -411,7 +413,7 @@ mod tests {
                 for q in [0.025, 0.3, 1.0, 10.0, 100.0] {
                     for db in [-48.0, -1.0, 0.0, 1.0, 48.0] {
                         let mut band = EqBand::new();
-                        band.set(shape, f0, q, db, SR);
+                        band.set(shape, f0, q, db, f64::from(SR));
                         // poles inside the unit circle: |a2| < 1 and |a1| < 1 + a2
                         let [a1, a2] = band.a;
                         assert!(a2.abs() < 1.0 && a1.abs() < 1.0 + a2, "{shape:?} {f0} Q {q} {db}: a {:?}", band.a);
@@ -424,7 +426,7 @@ mod tests {
         }
         // a flat bell passes audio unchanged
         let mut flat = EqBand::new();
-        flat.set(EqShape::Bell, 1000.0, 1.0, 0.0, SR);
+        flat.set(EqShape::Bell, 1000.0, 1.0, 0.0, f64::from(SR));
         for i in 0..100 {
             let x = (i as f32 * 0.37).sin();
             assert!((flat.process(x) - x).abs() < 1e-6);
@@ -437,7 +439,7 @@ mod tests {
         let mut band = EqBand::new();
         let start = std::time::Instant::now();
         for i in 0..10_000 {
-            band.set(EqShape::Bell, 1000.0 + i as f32, 1.0, 6.0, SR);
+            band.set(EqShape::Bell, 1000.0 + i as f32, 1.0, 6.0, f64::from(SR));
         }
         println!("set: {:.2} µs", start.elapsed().as_secs_f64() * 1e6 / 10_000.0);
     }

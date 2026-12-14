@@ -96,7 +96,8 @@ impl Chorus {
     }
 
     /// Allocates the delay lines. Call off the audio thread.
-    pub fn prepare(&mut self, sample_rate: f32, channels: usize) {
+    pub fn prepare(&mut self, sample_rate: f64, channels: usize) {
+        let sample_rate = sample_rate as f32;
         self.sr = sample_rate;
         self.channels = channels.min(MAX_FX_CHANNELS);
         let max = (MAX_DELAY_MS * 0.001 * sample_rate).ceil() as usize + 4;

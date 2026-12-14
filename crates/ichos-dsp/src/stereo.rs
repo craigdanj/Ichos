@@ -58,7 +58,8 @@ pub struct StereoWidth {
 
 impl StereoWidth {
     /// Width 1 (unchanged), mono bass off, no level compensation.
-    pub fn new(sample_rate: f32) -> Self {
+    pub fn new(sample_rate: f64) -> Self {
+        let sample_rate = sample_rate as f32;
         let mut w = Self {
             width: 1.0,
             compensate: false,
@@ -67,7 +68,7 @@ impl StereoWidth {
             side_hp: [Svf::new(FilterMode::HighPass), Svf::new(FilterMode::HighPass)],
             mid_bp: Svf::new(FilterMode::BandPass),
         };
-        w.set_sample_rate(sample_rate);
+        w.set_sample_rate(f64::from(sample_rate));
         w
     }
 
@@ -92,13 +93,14 @@ impl StereoWidth {
         self.crossover = hz;
         if hz > 0.0 {
             for f in &mut self.side_hp {
-                f.set(hz, Q, self.sample_rate);
+                f.set(hz, Q, f64::from(self.sample_rate));
             }
-            self.mid_bp.set(hz, Q, self.sample_rate);
+            self.mid_bp.set(hz, Q, f64::from(self.sample_rate));
         }
     }
 
-    pub fn set_sample_rate(&mut self, sample_rate: f32) {
+    pub fn set_sample_rate(&mut self, sample_rate: f64) {
+        let sample_rate = sample_rate as f32;
         self.sample_rate = sample_rate.max(1.0);
         let hz = self.crossover;
         self.crossover = 0.0;
@@ -165,7 +167,7 @@ mod tests {
             let (l2, r2) = from_mid_side(m, s);
             assert!((l - l2).abs() < 1e-7 && (r - r2).abs() < 1e-7);
         }
-        let mut w = StereoWidth::new(SR);
+        let mut w = StereoWidth::new(f64::from(SR));
         assert_eq!(w.process(0.3, -0.7), (0.3, -0.7));
         w.set_width(0.0);
         let (l, r) = w.process(0.3, -0.7);
@@ -181,7 +183,7 @@ mod tests {
 
     #[test]
     fn bass_goes_mono_and_the_image_above_stays_put() {
-        let mut w = StereoWidth::new(SR);
+        let mut w = StereoWidth::new(f64::from(SR));
         w.set_mono_below(150.0);
         // hard left at 30 Hz: the side is 4th-order down, both channels equal
         let (l, r) = through(&mut w, 30.0, 1.0, 0.0);
@@ -198,7 +200,7 @@ mod tests {
         // the shortcut this replaces: side high-passed alone leaks badly
         let mut hp = [Svf::new(FilterMode::HighPass), Svf::new(FilterMode::HighPass)];
         for f in &mut hp {
-            f.set(150.0, Q, SR);
+            f.set(150.0, Q, f64::from(SR));
         }
         let ph = std::f32::consts::TAU * 1000.0 / SR;
         let right: Vec<f32> = (0..48_000)

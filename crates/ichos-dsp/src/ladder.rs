@@ -110,7 +110,8 @@ impl Ladder {
     /// filter sings at its cutoff with the tanh stages holding the level.
     /// Cheap enough (one `tan`) to call every sample.
     #[inline]
-    pub fn set(&mut self, cutoff_hz: f32, resonance: f32, sample_rate: f32) {
+    pub fn set(&mut self, cutoff_hz: f32, resonance: f32, sample_rate: f64) {
+        let sample_rate = sample_rate as f32;
         let sr = f64::from(sample_rate.max(1.0));
         let fc = f64::from(cutoff_hz).clamp(1.0, 0.45 * sr);
         self.g = (std::f64::consts::PI * fc / sr).tan();
@@ -237,7 +238,7 @@ mod tests {
         for mode in modes {
             for res in [0.0f32, 0.5, 0.9] {
                 let mut ladder = Ladder::new(mode);
-                ladder.set(1000.0, res, SR);
+                ladder.set(1000.0, res, f64::from(SR));
                 for f in [100.0f32, 300.0, 700.0, 1000.0, 1400.0, 3000.0] {
                     let want = analog_db(mode, 4.0 * f64::from(res), f64::from(f), 1000.0);
                     if want < -60.0 {
@@ -260,7 +261,7 @@ mod tests {
         // passband 1/(1+k) = -13.3 dB. Prewarped, it stays there at 12 kHz.
         for fc in [500.0f32, 4000.0, 12_000.0] {
             let mut ladder = Ladder::new(LadderMode::LowPass4);
-            ladder.set(fc, 0.9, SR);
+            ladder.set(fc, 0.9, f64::from(SR));
             let peak = gain_db(&mut ladder, fc);
             assert!((peak - 7.96).abs() < 0.3, "{fc} Hz: peak {peak:.2} dB");
             let bass = gain_db(&mut ladder, fc / 20.0);
@@ -275,7 +276,7 @@ mod tests {
     fn self_oscillates_at_the_cutoff_with_a_bounded_level() {
         for fc in [220.0f32, 1000.0, 5000.0] {
             let mut ladder = Ladder::new(LadderMode::LowPass4);
-            ladder.set(fc, 1.1, SR);
+            ladder.set(fc, 1.1, f64::from(SR));
             let mut out = Vec::new();
             for i in 0..96_000 {
                 out.push(ladder.process(if i == 0 { 0.01 } else { 0.0 }));
@@ -303,7 +304,7 @@ mod tests {
                 ladder.set_bass_compensation(1.0);
                 for _ in 0..100_000 {
                     // cutoff jumps anywhere every sample, resonance up to 1.2
-                    ladder.set(20.0 * 1000f32.powf(rand()), 1.2 * rand(), SR);
+                    ladder.set(20.0 * 1000f32.powf(rand()), 1.2 * rand(), f64::from(SR));
                     let y = ladder.process(4.0 * rand() - 2.0);
                     assert!(y.is_finite() && y.abs() < 40.0, "{mode:?} drive {drive}: {y}");
                 }
@@ -317,7 +318,7 @@ mod tests {
         // with drive, and the level is held near the input's
         let third = |drive: f32| {
             let mut ladder = Ladder::new(LadderMode::LowPass4);
-            ladder.set(18_000.0, 0.0, SR);
+            ladder.set(18_000.0, 0.0, f64::from(SR));
             ladder.set_drive(drive);
             let w = std::f32::consts::TAU * 100.0 / SR;
             let out: Vec<f32> = (0..48_000).map(|i| ladder.process(0.5 * (w * i as f32).sin())).collect();

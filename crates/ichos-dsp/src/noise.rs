@@ -65,7 +65,8 @@ pub struct Noise {
 
 impl Noise {
     /// A generator of `color` at `sample_rate`, seeded with 1.
-    pub fn new(color: NoiseColor, sample_rate: f32) -> Self {
+    pub fn new(color: NoiseColor, sample_rate: f64) -> Self {
+        let sample_rate = sample_rate as f32;
         let mut n = Self {
             color,
             state: 1,
@@ -76,7 +77,7 @@ impl Noise {
             y1: [[0.0; MAX_SECTIONS]; 2],
             gain: [0.0; 3],
         };
-        n.set_sample_rate(sample_rate);
+        n.set_sample_rate(f64::from(sample_rate));
         n
     }
 
@@ -96,7 +97,8 @@ impl Noise {
     }
 
     /// Redesigns the pink and brown filters. Doesn't allocate.
-    pub fn set_sample_rate(&mut self, sample_rate: f32) {
+    pub fn set_sample_rate(&mut self, sample_rate: f64) {
+        let sample_rate = sample_rate as f32;
         let fs = f64::from(sample_rate.max(1000.0));
         self.sample_rate = fs;
         let pole = |hz: f64| (-TAU * hz / fs).exp();
@@ -232,7 +234,7 @@ mod tests {
     fn pink_filter_holds_minus_3_db_per_octave() {
         // (brown is this squared: twice the deviation)
         for sr in [44_100.0f32, 48_000.0, 96_000.0, 192_000.0] {
-            let noise = Noise::new(NoiseColor::Pink, sr);
+            let noise = Noise::new(NoiseColor::Pink, f64::from(sr));
             let hi = (0.4 * f64::from(sr)).min(20_000.0);
             let dev: Vec<f64> = (0..=2000)
                 .map(|i| 10.0 * (hi / 10.0f64).powf(f64::from(i) / 2000.0))
@@ -277,7 +279,7 @@ mod tests {
     fn every_colour_has_the_same_level() {
         for sr in [44_100.0f32, 96_000.0] {
             for color in [NoiseColor::White, NoiseColor::Pink, NoiseColor::Brown] {
-                let mut noise = Noise::new(color, sr);
+                let mut noise = Noise::new(color, f64::from(sr));
                 let n = 2_000_000;
                 for _ in 0..n / 4 {
                     noise.next_sample();

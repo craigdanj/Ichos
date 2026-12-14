@@ -50,7 +50,8 @@ impl Svf {
     }
 
     /// Sets the cutoff (Hz) and resonance (Q, 0.5 is gentle, 10+ rings).
-    pub fn set(&mut self, cutoff_hz: f32, q: f32, sample_rate: f32) {
+    pub fn set(&mut self, cutoff_hz: f32, q: f32, sample_rate: f64) {
+        let sample_rate = sample_rate as f32;
         let cutoff = cutoff_hz.clamp(10.0, sample_rate * 0.49);
         let g = (PI * cutoff / sample_rate).tan();
         self.k = 1.0 / q.max(0.05);
@@ -205,13 +206,14 @@ impl SteepFilter {
     /// and notch it is ignored and the bandwidth is `cutoff / q`, given by
     /// [`set_band`](Self::set_band). One `tan`: fine every sample.
     #[inline]
-    pub fn set(&mut self, cutoff_hz: f32, resonance: f32, sample_rate: f32) {
+    pub fn set(&mut self, cutoff_hz: f32, resonance: f32, sample_rate: f64) {
         self.set_band(cutoff_hz, resonance, std::f32::consts::FRAC_1_SQRT_2, sample_rate);
     }
 
     /// Like [`set`](Self::set), with the band-pass/notch Q as well.
     #[inline]
-    pub fn set_band(&mut self, cutoff_hz: f32, resonance: f32, q: f32, sample_rate: f32) {
+    pub fn set_band(&mut self, cutoff_hz: f32, resonance: f32, q: f32, sample_rate: f64) {
+        let sample_rate = sample_rate as f32;
         let sr = f64::from(sample_rate.max(1.0));
         let fc = f64::from(cutoff_hz).clamp(10.0, 0.49 * sr);
         let g = (std::f64::consts::PI * fc / sr).tan();
@@ -294,19 +296,20 @@ pub struct DcBlocker {
 
 impl DcBlocker {
     /// A 5 Hz blocker.
-    pub fn new(sample_rate: f32) -> Self {
+    pub fn new(sample_rate: f64) -> Self {
         let mut d = Self { section: Section::default(), cutoff: 5.0 };
         d.set_sample_rate(sample_rate);
         d
     }
 
     /// Moves the corner (1 to 200 Hz).
-    pub fn set_cutoff(&mut self, hz: f32, sample_rate: f32) {
+    pub fn set_cutoff(&mut self, hz: f32, sample_rate: f64) {
         self.cutoff = hz.clamp(1.0, 200.0);
         self.set_sample_rate(sample_rate);
     }
 
-    pub fn set_sample_rate(&mut self, sample_rate: f32) {
+    pub fn set_sample_rate(&mut self, sample_rate: f64) {
+        let sample_rate = sample_rate as f32;
         let sr = f64::from(sample_rate.max(1000.0));
         let g = (std::f64::consts::PI * f64::from(self.cutoff) / sr).tan();
         self.section.set(g, std::f64::consts::FRAC_1_SQRT_2);

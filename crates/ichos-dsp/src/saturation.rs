@@ -159,7 +159,8 @@ impl Saturator {
     }
 
     /// Only the DC blocker of [`Curve::Tube`] depends on the sample rate.
-    pub fn set_sample_rate(&mut self, sample_rate: f32) {
+    pub fn set_sample_rate(&mut self, sample_rate: f64) {
+        let sample_rate = sample_rate as f32;
         // a 5 Hz one-pole high-pass
         self.dc_pole = (-std::f64::consts::TAU * 5.0 / f64::from(sample_rate.max(1.0))).exp();
     }
@@ -230,7 +231,7 @@ mod tests {
         let mut sat = Saturator::new(curve);
         sat.set_drive(drive);
         sat.set_antialiasing(antialias);
-        sat.set_sample_rate(48_000.0 * factor as f32);
+        sat.set_sample_rate(f64::from(48_000.0 * factor as f32));
         let mut os = Oversampler::new(factor, 8, Phase::Linear);
         let x = |i: usize| (std::f32::consts::TAU * (k * i) as f32 / n as f32).sin();
         // settle (the tube's DC blocker takes a while), then take one periodic stretch

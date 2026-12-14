@@ -204,7 +204,7 @@ impl Plugin for Convolver {
         let changed = self.shared.sample_rate.swap(sr, Ordering::AcqRel) != sr;
         // start on the built-in room right away; the chosen file follows from the loader
         let room = Impulse::new(&built_in_room(sr), 2).expect("the built-in room is stereo");
-        let mut reverb = ConvolutionReverb::new(room, sr as f32);
+        let mut reverb = ConvolutionReverb::new(room, f64::from(sr));
         let _ = reverb.set(self.params.mix.value());
         reverb.reset(); // start at the mix, not gliding to it
         self.reverb = Some(reverb);
@@ -299,8 +299,8 @@ impl Plugin for Convolver {
 
             // output monitoring: levels and spectrum, read at the GUI's frame rate
             let sr = v.shared.sample_rate.load(Ordering::Acquire);
-            if sr > 0 && v.spectrum.sample_rate() != sr as f32 {
-                v.spectrum.set_sample_rate(sr as f32);
+            if sr > 0 && v.spectrum.sample_rate() != f64::from(sr) {
+                v.spectrum.set_sample_rate(f64::from(sr));
             }
             if let Some(tap) = &mut v.tap {
                 let spectrum = &mut v.spectrum;

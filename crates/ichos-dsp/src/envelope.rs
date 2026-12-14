@@ -47,7 +47,8 @@ pub struct Adsr {
 const SILENCE: f32 = 1e-4;
 
 impl Adsr {
-    pub fn new(sample_rate: f32) -> Self {
+    pub fn new(sample_rate: f64) -> Self {
+        let sample_rate = sample_rate as f32;
         let mut env = Self {
             sample_rate,
             ..Self::default()
@@ -56,7 +57,8 @@ impl Adsr {
         env
     }
 
-    pub fn set_sample_rate(&mut self, sample_rate: f32) {
+    pub fn set_sample_rate(&mut self, sample_rate: f64) {
+        let sample_rate = sample_rate as f32;
         self.sample_rate = sample_rate;
         self.set(self.settings);
     }

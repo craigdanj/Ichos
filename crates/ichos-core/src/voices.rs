@@ -394,7 +394,8 @@ pub struct Voices<V> {
 impl<V: Voice> Voices<V> {
     /// A pool of `config.polyphony` voices made by `make(index)`. This is the
     /// most the pool will ever hold; [`set_config`](Self::set_config) can use fewer.
-    pub fn new(config: VoiceConfig, sample_rate: f32, mut make: impl FnMut(usize) -> V) -> Self {
+    pub fn new(config: VoiceConfig, sample_rate: f64, mut make: impl FnMut(usize) -> V) -> Self {
+        let sample_rate = sample_rate as f32;
         let size = config.polyphony.max(1);
         Self {
             slots: (0..size)
@@ -456,7 +457,8 @@ impl<V: Voice> Voices<V> {
         &self.tuning
     }
 
-    pub fn set_sample_rate(&mut self, sample_rate: f32) {
+    pub fn set_sample_rate(&mut self, sample_rate: f64) {
+        let sample_rate = sample_rate as f32;
         self.sample_rate = sample_rate;
     }
 

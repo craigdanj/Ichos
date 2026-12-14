@@ -109,7 +109,7 @@ au-manufacturer = "Exmp"
         ProcessStatus::Normal"#
     };
     let fields = if instrument {
-        "    osc: ichos::dsp::Oscillator,\n    note: Option<u8>,\n    sample_rate: f32,\n"
+        "    osc: ichos::dsp::Oscillator,\n    note: Option<u8>,\n    sample_rate: f64,\n"
     } else {
         ""
     };
@@ -119,7 +119,7 @@ au-manufacturer = "Exmp"
         ""
     };
     let prepare_extra = if instrument {
-        "        self.sample_rate = config.sample_rate as f32;\n"
+        "        self.sample_rate = config.sample_rate;\n"
     } else {
         ""
     };

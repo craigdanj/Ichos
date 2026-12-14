@@ -118,7 +118,8 @@ pub struct Lfo {
 }
 
 impl Lfo {
-    pub fn new(sample_rate: f32) -> Self {
+    pub fn new(sample_rate: f64) -> Self {
+        let sample_rate = sample_rate as f32;
         let mut lfo = Self {
             settings: LfoSettings::default(),
             sample_rate: f64::from(sample_rate.max(1.0)),
@@ -158,7 +159,8 @@ impl Lfo {
         self.smooth_coef = if settings.smoothing > 0.0 { (-1.0 / (f64::from(settings.smoothing) * self.sample_rate)).exp() as f32 } else { 0.0 };
     }
 
-    pub fn set_sample_rate(&mut self, sample_rate: f32) {
+    pub fn set_sample_rate(&mut self, sample_rate: f64) {
+        let sample_rate = sample_rate as f32;
         self.sample_rate = f64::from(sample_rate.max(1.0));
         self.set(self.settings);
     }
@@ -369,7 +371,8 @@ pub struct ModEnvelope {
 }
 
 impl ModEnvelope {
-    pub fn new(sample_rate: f32) -> Self {
+    pub fn new(sample_rate: f64) -> Self {
+        let sample_rate = sample_rate as f32;
         Self { settings: EnvelopeSettings::default(), sample_rate: sample_rate.max(1.0), stage: Stage::Idle, segment: Segment::default(), level: 0.0 }
     }
 
@@ -382,7 +385,8 @@ impl ModEnvelope {
         self.settings = EnvelopeSettings { sustain: settings.sustain.clamp(0.0, 1.0), ..settings };
     }
 
-    pub fn set_sample_rate(&mut self, sample_rate: f32) {
+    pub fn set_sample_rate(&mut self, sample_rate: f64) {
+        let sample_rate = sample_rate as f32;
         self.sample_rate = sample_rate.max(1.0);
     }
 
@@ -496,7 +500,7 @@ mod tests {
     const SR: f32 = 48_000.0;
 
     fn lfo(settings: LfoSettings) -> Lfo {
-        let mut l = Lfo::new(SR);
+        let mut l = Lfo::new(f64::from(SR));
         l.set(settings);
         l
     }
@@ -616,7 +620,7 @@ mod tests {
     }
 
     fn envelope(settings: EnvelopeSettings) -> ModEnvelope {
-        let mut e = ModEnvelope::new(SR);
+        let mut e = ModEnvelope::new(f64::from(SR));
         e.set(settings);
         e
     }

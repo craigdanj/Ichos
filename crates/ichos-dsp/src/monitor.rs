@@ -392,7 +392,8 @@ impl fmt::Debug for Spectrum {
 impl Spectrum {
     /// An analyser with `size`-point FFTs (a power of two, 64..=32768;
     /// 2048–8192 suits most displays).
-    pub fn new(size: usize, sample_rate: f32) -> Self {
+    pub fn new(size: usize, sample_rate: f64) -> Self {
+        let sample_rate = sample_rate as f32;
         let size = size.clamp(64, 32768).next_power_of_two();
         let fft = RealFftPlanner::<f32>::new().plan_fft_forward(size);
         let window: Vec<f32> = (0..size)
@@ -420,12 +421,13 @@ impl Spectrum {
         self.size
     }
 
-    pub fn set_sample_rate(&mut self, sample_rate: f32) {
+    pub fn set_sample_rate(&mut self, sample_rate: f64) {
+        let sample_rate = sample_rate as f32;
         self.sample_rate = sample_rate;
     }
 
-    pub fn sample_rate(&self) -> f32 {
-        self.sample_rate
+    pub fn sample_rate(&self) -> f64 {
+        f64::from(self.sample_rate)
     }
 
     /// Adds a (mono) sample; runs an FFT every `size / 4` samples.
@@ -559,8 +561,8 @@ mod tests {
 
     #[test]
     fn spectrum_finds_a_sine_at_its_level() {
-        let sr = 48_000.0;
-        let mut s = Spectrum::new(4096, sr);
+        let sr = 48_000.0f32;
+        let mut s = Spectrum::new(4096, f64::from(sr));
         let hz = 1000.0;
         // 3 s, so the start-up transient has fallen out of the smoothed display
         for i in 0..144_000 {
