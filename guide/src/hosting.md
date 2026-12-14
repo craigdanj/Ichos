@@ -1,0 +1,99 @@
+# Loading CLAP and VST3 plugins
+
+`ichos::host` loads and runs other people's CLAP and VST3 plugins, for
+building a DAW, an effect rack, a batch processor or a test tool. One trait,
+`HostedPlugin`, covers both formats.
+
+## Finding and loading plugins
+
+```rust,no_run
+use ichos::host::{load, scan, ProcessBuffers};
+use ichos::Transport;
+
+fn main() {
+    for found in scan() {
+        println!("{} by {} ({:?})", found.name, found.vendor, found.format);
+    }
+
+    let found = scan().into_iter().find(|p| !p.instrument).expect("no effects installed");
+    let mut plugin = load(&found).expect("load");
+    plugin.activate(48_000.0, 512).expect("activate");
+
+    let (inputs, _, outputs) = plugin.channels();
+    let input = vec![vec![0.0f32; 512]; inputs];
+    let mut output = vec![vec![0.0f32; 512]; outputs];
+    let ins: Vec<&[f32]> = input.iter().map(Vec::as_slice).collect();
+    let mut outs: Vec<&mut [f32]> = output.iter_mut().map(Vec::as_mut_slice).collect();
+
+    plugin
+        .process(ProcessBuffers { frames: 512, inputs: &ins, sidechain: &[], outputs: &mut outs }, &[], Transport::default())
+        .expect("process");
+}
+```
+
+`scan()` looks in each format's standard folders (`standard_paths()`), and
+`describe(path)` reads one file, which can hold several plugins. Each comes
+back as a `PluginDescription`: format, path, ID, name, vendor, version and
+whether it's an instrument. Save these to skip scanning next time.
+
+## Scanning safely
+
+Some plugins crash or hang when loaded. In a host that's your crash, not
+theirs. `IsolatedScan` reads each plugin file in a short-lived helper process,
+several at a time, and reports the ones that crashed or hung instead of
+going down with them:
+
+```rust,ignore
+fn main() {
+    // First thing: returns at once unless this process is a scan helper.
+    ichos::host::scan_helper_main();
+
+    let report = ichos::host::IsolatedScan::new().scan(&ichos::host::standard_paths());
+    for (path, why) in &report.failures {
+        eprintln!("skipped {}: {why}", path.display());
+    }
+}
+```
+
+Keep the failures list to skip or flag those files next time.
+
+## Running a plugin
+
+- `activate(sample_rate, max_frames)` before processing and `deactivate()`
+  after.
+- `process(buffers, events, transport)` for each block. Events are timed
+  within the block, in order. Afterwards, `output_events()` holds what the
+  plugin sent (MIDI out, note ends) and `take_param_changes()` the
+  parameter changes it made itself, for recording automation.
+- `params()` lists the parameters, and `param`, `set_param` and
+  `param_text` read, set and format them.
+- `save_state()` and `load_state(bytes)` save and restore everything, for
+  projects.
+- `latency()` reports the plugin's delay, for compensating it.
+
+## Threads
+
+A `HostedPlugin` is `Send` but not `Sync`. Call `process` from one audio
+thread and everything else from the main thread, never at the same time.
+Plugins run in your process, so once loaded a crashing plugin crashes the
+host; that's what scanning in helpers guards against.
+
+## Editors
+
+`has_editor()`, then `open_editor(parent)` with a `ParentWindow` (an
+`NSView`, `HWND` or X11 window) opens the plugin's own interface inside your
+window, and returns its size. While it's open, call `idle()` on the main
+thread about 30 times a second. `can_resize_editor` and `resize_editor`
+handle resizable editors; `close_editor` closes it.
+
+## Try it
+
+`cargo run -p ichos-host --example inspect -- <plugin>` loads any CLAP or
+VST3 plugin and puts it through its paces: parameters, processing, state and
+its editor.
+
+## Limitations
+
+Separate-controller VST3 plugins (where the processor and controller are
+different components) aren't supported yet. Hosting is tested on Linux;
+macOS and Windows testing is still to come.

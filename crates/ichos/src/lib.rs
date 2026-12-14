@@ -60,3 +60,23 @@ pub mod prelude {
     };
     pub use std::sync::Arc;
 }
+
+/// The guide's code examples, compiled and run as doctests so they keep up
+/// with the API. (The guide lives in `guide/`, outside this crate, so this is
+/// only built by `cargo test` in the repository.)
+#[cfg(all(doctest, feature = "standalone", feature = "egui"))]
+mod guide {
+    #[doc = include_str!("../../../guide/src/first-plugin.md")]
+    mod first_plugin {}
+    #[doc = include_str!("../../../guide/src/parameters.md")]
+    mod parameters {}
+    #[doc = include_str!("../../../guide/src/processing.md")]
+    mod processing {}
+    #[doc = include_str!("../../../guide/src/editors.md")]
+    mod editors {}
+    #[doc = include_str!("../../../guide/src/instruments.md")]
+    mod instruments {}
+    #[cfg(feature = "host")]
+    #[doc = include_str!("../../../guide/src/hosting.md")]
+    mod hosting {}
+}

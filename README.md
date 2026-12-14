@@ -16,6 +16,9 @@ the DSP and the interface, using egui or any egui widget library (crug included)
 > **Status: 0.2.** Every format is implemented, but verification so far is
 > Linux-only. Expect breaking changes before 1.0.
 
+**[Read the guide](https://craigdanj.github.io/Ichos/)** ·
+[API reference](https://craigdanj.github.io/Ichos/api/ichos/)
+
 ## How well each part is tested
 
 | Part | Verified on Linux | Not yet verified |
@@ -336,7 +339,7 @@ let cutoff = routes.apply(&sources).modulate_note(note, &params.cutoff, cutoff_n
 `ichos::gui::mod_matrix(ui, &matrix, &ModSource::BUILT_IN, &[&params.cutoff])`
 edits it.
 
-`ichos::modulators` has sources to feed it. `Lfo` runs in Hz or synced to
+`ichos::modulation` also has sources to feed it. `Lfo` runs in Hz or synced to
 the host's tempo (in phase with the song when free-running), free or
 restarted with each note or once per note, with a delay, a fade-in and
 smoothing for its steps. `ModEnvelope` is a delay-attack-hold-decay-sustain-release

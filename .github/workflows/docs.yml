@@ -1,0 +1,67 @@
+name: Docs
+
+# Builds the guide (mdBook) and the API reference (rustdoc) and publishes
+# them to GitHub Pages: the guide at the site's root, the API under /api/.
+# Enable it once in the repository's Settings → Pages → Source: GitHub Actions.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths: [guide/**, crates/**, .github/workflows/docs.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  MDBOOK_VERSION: 0.5.4
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Linux packages
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libx11-dev libxkbcommon-dev libgl1-mesa-dev
+      - name: Install mdBook
+        run: |
+          curl -sSL "https://github.com/rust-lang/mdBook/releases/download/v${MDBOOK_VERSION}/mdbook-v${MDBOOK_VERSION}-x86_64-unknown-linux-gnu.tar.gz" | tar -xz -C "$HOME/.cargo/bin"
+      - name: Check the guide's examples compile and run
+        run: cargo test -p ichos --features host --doc
+      - name: Build the guide
+        run: mdbook build guide
+      - name: Build the API reference
+        run: cargo doc --workspace --no-deps --features ichos/host --exclude cargo-ichos --exclude poly-synth --exclude sampler --exclude delay --exclude convolver --exclude gain
+        env:
+          RUSTDOCFLAGS: -D warnings
+      - name: Assemble the site
+        run: |
+          mkdir -p site
+          cp -r guide/book/. site/
+          cp -r target/doc site/api
+          touch site/.nojekyll
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

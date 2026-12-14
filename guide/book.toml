@@ -1,0 +1,14 @@
+[book]
+title = "The Ichos Guide"
+description = "Writing audio plugins and apps in Rust with Ichos"
+authors = ["The Ichos contributors"]
+language = "en"
+src = "src"
+
+[build]
+build-dir = "book"
+
+[output.html]
+git-repository-url = "https://github.com/craigdanj/Ichos"
+edit-url-template = "https://github.com/craigdanj/Ichos/edit/main/guide/{path}"
+site-url = "/Ichos/"
