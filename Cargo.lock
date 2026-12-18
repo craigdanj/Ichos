@@ -1855,6 +1855,7 @@ dependencies = [
  "ichos-io",
  "ichos-lv2",
  "ichos-params",
+ "ichos-sampler",
  "ichos-standalone",
  "ichos-vst3",
 ]
@@ -1960,6 +1961,17 @@ name = "ichos-params"
 version = "0.2.0"
 dependencies = [
  "ichos-derive",
+]
+
+[[package]]
+name = "ichos-sampler"
+version = "0.2.0"
+dependencies = [
+ "ichos-core",
+ "ichos-dsp",
+ "ichos-io",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

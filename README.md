@@ -416,6 +416,26 @@ if let Some(path) = file_slot(ui, &mut v.dialog, &v.loader.status(), "No sample"
 }
 ```
 
+## Multi-sample instruments
+
+The `sampler` feature (`ichos::sampler`) is for instruments recorded note by
+note, such as pianos, drums and orchestral libraries:
+
+- `sfz::read` reads an SFZ instrument's regions in its default state:
+  `#define`/`#include`, header inheritance, controller defaults and curves,
+  keyswitches, round robins and release triggers.
+- `prep::build` turns source recordings (WAV, AIFF or FLAC) into a library
+  once. It trims silence and inaudible tails, thins velocity layers, applies
+  fixed filters, matches levels, and writes 24-bit FLAC plus an
+  `instrument.json`.
+- `library::load` reads a library on several threads into 16-bit samples and
+  a key × velocity map. Plugin instances in one process share it. Call it in
+  a `loader` job.
+- `SampleData::frame(pos)` plays a sample at any pitch with 4-point
+  interpolation, and `playback_step` gives the step for a note.
+
+See the guide's *Sampled instruments* chapter.
+
 ## Tempo sync
 
 `ichos::tempo` keeps time with the host. `NoteValue` is a note length such as
@@ -472,7 +492,8 @@ Sidechain input stays `f32`.
 | `ichos-egui` | egui editors (standalone and embedded), parameter widgets with automation gestures, generic editor, on-screen keyboard |
 | `ichos-egui-baseview` | egui 0.38 backend for plugin windows (fork of egui-baseview) |
 | `ichos-clap`, `ichos-vst3`, `ichos-lv2` | Plugin format wrappers |
-| `ichos-io` | WAV/FLAC read and write, resampling, impulse-response loading, disk recording, file playback |
+| `ichos-io` | WAV/AIFF/FLAC reading, WAV/FLAC writing, resampling, impulse-response loading, disk recording, file playback |
+| `ichos-sampler` | Multi-sample instruments: SFZ reader, sample-library format and shared loader, interpolated playback, sample preparation (feature `sampler`) |
 | `ichos-host` | Scan (crash-safe, in helper processes), load and run CLAP and VST3 plugins |
 | `cargo-ichos` | `new`, `bundle`, `install`, `validate`, `sign` |
 

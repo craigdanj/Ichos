@@ -17,7 +17,8 @@
 //! | `vst3` | VST3 plugin export (feature `vst3`) |
 //! | `lv2` | LV2 plugin export (feature `lv2`) |
 //! | `host` | Load and run CLAP/VST3 plugins (feature `host`) |
-//! | `io` | Audio files, resampling, recording, playback (feature `io`) |
+//! | `io` | Audio files (WAV, AIFF, FLAC), resampling, recording, playback (feature `io`) |
+//! | `sampler` | Multi-sample instruments: SFZ, sample libraries, interpolated playback, sample prep (feature `sampler`) |
 
 pub use ichos_core::*;
 
@@ -50,6 +51,9 @@ pub use ichos_lv2 as lv2;
 #[cfg(feature = "host")]
 pub use ichos_host as host;
 
+#[cfg(feature = "sampler")]
+pub use ichos_sampler as sampler;
+
 /// Everything a typical plugin needs: `use ichos::prelude::*;`
 pub mod prelude {
     pub use crate::params::{
@@ -80,4 +84,7 @@ mod guide {
     #[cfg(feature = "host")]
     #[doc = include_str!("../../../guide/src/hosting.md")]
     mod hosting {}
+    #[cfg(feature = "sampler")]
+    #[doc = include_str!("../../../guide/src/sampled-instruments.md")]
+    mod sampled_instruments {}
 }

@@ -1,0 +1,18 @@
+[package]
+name = "ichos-sampler"
+description = "Multi-sample instruments for the Ichos audio framework: SFZ reading, sample libraries, interpolated playback and sample preparation"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[dependencies]
+ichos-core.workspace = true
+ichos-dsp.workspace = true
+ichos-io = { workspace = true, features = ["flac"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[lints]
+workspace = true
