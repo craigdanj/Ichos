@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    name: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Linux packages
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libx11-dev libxkbcommon-dev libgl1-mesa-dev
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+      - name: Bundle the plugins
+        run: |
+          cargo install cargo-ichos --locked
+          cargo ichos bundle __NAME__ --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: __NAME__-${{ runner.os }}
+          path: target/bundled

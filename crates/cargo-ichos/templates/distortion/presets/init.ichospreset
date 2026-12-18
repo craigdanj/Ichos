@@ -1,0 +1,11 @@
+ichos-preset 1
+name = Init
+category = Basic
+author = Example
+comment = Warm, gentle saturation.
+ichos-state 1
+drive = 12
+character = 0
+tone = 12000
+output = -6
+mix = 1

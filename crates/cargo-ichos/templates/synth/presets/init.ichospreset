@@ -1,0 +1,14 @@
+ichos-preset 1
+name = Init
+category = Basic
+author = Example
+comment = A plain saw through an open filter: start here.
+ichos-state 1
+wave = 0
+cutoff = 2000
+resonance = 0.7
+attack = 0.005
+decay = 0.3
+sustain = 0.7
+release = 0.3
+gain = -12

@@ -1,0 +1,9 @@
+ichos-preset 1
+name = Init
+category = Basic
+author = Example
+comment = Leaves the sound as it is.
+ichos-state 1
+tone = 20000
+gain = 0
+mix = 1

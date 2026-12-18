@@ -42,6 +42,9 @@ pub struct Rendered {
     /// How long `process` took against the audio it made (meaningful in
     /// release builds).
     pub load: crate::LoadStats,
+    /// The latency the plugin reported at the end, in samples at the job's
+    /// rate, oversampling filters included: how far its output lags.
+    pub latency: u32,
 }
 
 /// Runs a plugin offline. Useful in tests and for bouncing without a device.
@@ -75,6 +78,7 @@ pub fn render_offline<P: Plugin>(plugin: &mut P, job: &OfflineRender<'_>) -> Ren
         audio: vec![Vec::with_capacity(job.frames); channels],
         events: Vec::new(),
         load: crate::LoadStats::default(),
+        latency: 0,
     };
     let load = crate::ProcessLoad::new();
     let mut scratch = OwnedBuffer::new(channels, job.block_frames);
@@ -139,6 +143,7 @@ pub fn render_offline<P: Plugin>(plugin: &mut P, job: &OfflineRender<'_>) -> Ren
         start += frames;
     }
     rendered.load = load.stats();
+    rendered.latency = runner.latency(plugin.latency_samples());
     rendered
 }
 

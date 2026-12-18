@@ -1,0 +1,9 @@
+ichos-preset 1
+name = Dark
+category = Tone
+author = Example
+comment = Rolls off the highs, with a little level back.
+ichos-state 1
+tone = 1500
+gain = 2
+mix = 1

@@ -36,14 +36,21 @@ bundles, installs them and runs validators. Install it once:
 cargo install --path crates/cargo-ichos
 ```
 
-Then make a project. The default is an instrument; `--effect` makes an
-effect:
+Then make a project from one of the templates:
 
 ```sh
-cargo ichos new my-synth
+cargo ichos new my-synth                          # a polyphonic synth
+cargo ichos new my-filter --template effect       # a stereo effect
+cargo ichos new my-drive --template distortion    # an oversampled saturator
+cargo ichos new my-arp --template midi-effect     # an arpeggiator
 cd my-synth
 cargo run
+cargo test
 ```
+
+Each is a small working plugin with factory presets in `presets/`, tests in
+`tests/plugin.rs`, and a GitHub Actions workflow in `.github/workflows` that
+tests and bundles it on Linux, macOS and Windows. Change it into your own.
 
 `cargo run` starts the standalone app. The project is an ordinary crate with
 two targets: a library holding the plugin (built as a `cdylib` for the plugin

@@ -1,0 +1,10 @@
+ichos-preset 1
+name = Init
+category = Basic
+author = Example
+comment = Sixteenths, upwards, over one octave.
+ichos-state 1
+rate = 2
+direction = 0
+octaves = 1
+gate = 0.5

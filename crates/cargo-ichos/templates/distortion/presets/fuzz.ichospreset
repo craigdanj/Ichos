@@ -1,0 +1,11 @@
+ichos-preset 1
+name = Fuzz
+category = Heavy
+author = Example
+comment = Hard clipping, driven hard and darkened.
+ichos-state 1
+drive = 34
+character = 2
+tone = 4500
+output = -14
+mix = 1

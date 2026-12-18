@@ -1,0 +1,19 @@
+[package]
+name = "__NAME__"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+__DEPENDENCY__
+
+[package.metadata.ichos]
+name = "__DISPLAY__"
+id = "com.example.__CRATE__"
+vendor = "Example"
+# Audio Unit codes (four ASCII characters each), used by `cargo ichos bundle --format au` on macOS.
+au-type = "__AU_TYPE__"
+au-subtype = "__AU_SUBTYPE__"
+au-manufacturer = "Exmp"

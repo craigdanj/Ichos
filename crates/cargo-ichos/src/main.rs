@@ -1,7 +1,7 @@
 //! `cargo ichos`: build, bundle, install, validate and sign Ichos plugins.
 //!
 //! ```text
-//! cargo ichos new <name> [--instrument | --effect] [--ichos-path <path>]
+//! cargo ichos new <name> [--template synth|effect|distortion|midi-effect] [--ichos-path <path>]
 //! cargo ichos bundle <package> [--format clap,vst3,lv2,au | all] [--release] [--universal]
 //! cargo ichos install <package> [--format ...] [--release] [--universal]
 //! cargo ichos validate <package> [--format ...] [--release] [--universal]
@@ -73,7 +73,7 @@ pub(crate) struct Options {
 pub(crate) type Result<T> = std::result::Result<T, String>;
 
 const USAGE: &str = "\
-cargo ichos new <name> [--instrument | --effect] [--ichos-path <path>]
+cargo ichos new <name> [--template synth|effect|distortion|midi-effect] [--ichos-path <path>]
 cargo ichos bundle <package> [--format clap,vst3,lv2,au | all] [--release] [--universal]
 cargo ichos install <package> [--format ...] [--release] [--universal]
 cargo ichos validate <package> [--format ...] [--release] [--universal]
@@ -152,11 +152,18 @@ fn run(mut args: Vec<String>) -> Result<()> {
     };
     match command.as_str() {
         "new" => {
-            let instrument = !take_flag(&mut args, "--effect");
+            // --instrument and --effect are the older spellings
+            let mut template = new::Template::Synth;
+            if take_flag(&mut args, "--effect") {
+                template = new::Template::Effect;
+            }
             take_flag(&mut args, "--instrument");
+            if let Some(name) = take_value(&mut args, "--template")? {
+                template = new::Template::parse(&name)?;
+            }
             let ichos_path = take_value(&mut args, "--ichos-path")?.map(PathBuf::from);
             let name = args.first().ok_or("missing project name")?;
-            new::create(name, instrument, ichos_path.as_deref())
+            new::create(name, template, ichos_path.as_deref())
         }
         "bundle" => {
             let (opts, _) = options(args)?;

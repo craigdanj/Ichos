@@ -1,8 +1,82 @@
 //! `cargo ichos new`: a plugin project that builds as a standalone app,
-//! CLAP, VST3 and LV2 from the start.
+//! CLAP, VST3 and LV2 from the start, with tests, presets and CI.
+//!
+//! The templates are in `templates/`, as files with `__PLACEHOLDERS__`.
 
 use crate::Result;
 use std::path::Path;
+
+/// What kind of plugin to start from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Template {
+    /// A polyphonic synth: oscillator, filter and envelope per voice.
+    Synth,
+    /// A stereo effect: a tone filter with smoothed gain and a dry/wet mix.
+    Effect,
+    /// A saturator, oversampled 4× so its harmonics don't alias.
+    Distortion,
+    /// A MIDI effect: a tempo-synced arpeggiator.
+    MidiEffect,
+}
+
+impl Template {
+    pub(crate) const NAMES: &'static str = "synth, effect, distortion, midi-effect";
+
+    pub(crate) fn parse(name: &str) -> Result<Self> {
+        Ok(match name {
+            "synth" | "instrument" => Self::Synth,
+            "effect" => Self::Effect,
+            "distortion" => Self::Distortion,
+            "midi-effect" | "arpeggiator" => Self::MidiEffect,
+            other => return Err(format!("no template {other:?}; there are {}", Self::NAMES)),
+        })
+    }
+
+    fn files(self) -> &'static [(&'static str, &'static str)] {
+        macro_rules! files {
+            ($dir:literal: $($path:literal),*) => {
+                &[$(($path, include_str!(concat!("../templates/", $dir, "/", $path)))),*]
+            };
+        }
+        match self {
+            Self::Synth => {
+                files!("synth": "lib.rs", "tests/plugin.rs", "presets/init.ichospreset", "presets/soft-pad.ichospreset")
+            }
+            Self::Effect => {
+                files!("effect": "lib.rs", "tests/plugin.rs", "presets/init.ichospreset", "presets/dark.ichospreset")
+            }
+            Self::Distortion => {
+                files!("distortion": "lib.rs", "tests/plugin.rs", "presets/init.ichospreset", "presets/fuzz.ichospreset")
+            }
+            Self::MidiEffect => {
+                files!("midi-effect": "lib.rs", "tests/plugin.rs", "presets/init.ichospreset", "presets/fast-up-down.ichospreset")
+            }
+        }
+    }
+
+    fn au_type(self) -> &'static str {
+        match self {
+            Self::Synth => "aumu",
+            Self::Effect | Self::Distortion => "aufx",
+            Self::MidiEffect => "aumi",
+        }
+    }
+
+    fn blurb(self) -> &'static str {
+        match self {
+            Self::Synth => {
+                "A polyphonic synth: each voice is an oscillator through a resonant filter, shaped by an envelope."
+            }
+            Self::Effect => "A stereo effect: a tone filter with smoothed gain and a dry/wet mix.",
+            Self::Distortion => {
+                "A saturator with drive, tone and mix, run at 4× the host's sample rate so its harmonics don't alias."
+            }
+            Self::MidiEffect => {
+                "A MIDI effect: an arpeggiator that plays the held notes in turn, in time with the host."
+            }
+        }
+    }
+}
 
 fn pascal(name: &str) -> String {
     name.split(['-', '_', ' '])
@@ -16,192 +90,112 @@ fn pascal(name: &str) -> String {
         .collect()
 }
 
-pub(crate) fn create(name: &str, instrument: bool, ichos_path: Option<&Path>) -> Result<()> {
+/// Every file of a new project, as (path, contents).
+fn render(name: &str, template: Template, dependency: &str) -> Result<Vec<(String, String)>> {
     if name.is_empty()
         || !name
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        || name.starts_with(|c: char| c.is_ascii_digit())
     {
-        return Err("use letters, digits, - and _ in the name".into());
-    }
-    let dir = Path::new(name);
-    if dir.exists() {
-        return Err(format!("{name} already exists"));
+        return Err("use letters, digits, - and _ in the name, starting with a letter".into());
     }
     let ty = pascal(name);
-    let display = ty.clone();
     let crate_name = name.replace('-', "_");
-    let dependency = match ichos_path {
-        Some(p) => format!(
-            "ichos = {{ path = {:?}, features = [\"clap\", \"vst3\", \"lv2\"] }}",
-            std::fs::canonicalize(p)
-                .map_err(|e| format!("{}: {e}", p.display()))?
-                .join("crates/ichos")
-        ),
-        None => {
-            "ichos = { version = \"0.2\", features = [\"clap\", \"vst3\", \"lv2\"] }".to_string()
-        }
-    };
-    let (kind, au_type) = if instrument {
-        ("instrument", "aumu")
-    } else {
-        ("effect", "aufx")
-    };
     let subtype: String = crate_name
         .chars()
         .filter(char::is_ascii_alphanumeric)
         .chain("xxxx".chars())
         .take(4)
         .collect();
+    let fill = |text: &str| {
+        text.replace("__DEPENDENCY__", dependency)
+            .replace("__AU_SUBTYPE__", &subtype)
+            .replace("__AU_TYPE__", template.au_type())
+            .replace("__BLURB__", template.blurb())
+            .replace("__DISPLAY__", &ty)
+            .replace("__CRATE__", &crate_name)
+            .replace("__TYPE__", &ty)
+            .replace("__NAME__", name)
+    };
+    let common: [(&str, &str); 5] = [
+        ("Cargo.toml", include_str!("../templates/common/Cargo.toml")),
+        ("src/main.rs", include_str!("../templates/common/main.rs")),
+        ("README.md", include_str!("../templates/common/README.md")),
+        (".gitignore", include_str!("../templates/common/gitignore")),
+        (
+            ".github/workflows/ci.yml",
+            include_str!("../templates/common/ci.yml"),
+        ),
+    ];
+    Ok(common
+        .iter()
+        .copied()
+        .chain(
+            template
+                .files()
+                .iter()
+                .map(|&(path, text)| (if path == "lib.rs" { "src/lib.rs" } else { path }, text)),
+        )
+        .map(|(path, text)| (path.to_string(), fill(text)))
+        .collect())
+}
 
-    let cargo_toml = format!(
-        r#"[package]
-name = "{name}"
-version = "0.1.0"
-edition = "2024"
-
-[lib]
-crate-type = ["cdylib", "rlib"]
-
-[dependencies]
-{dependency}
-
-[package.metadata.ichos]
-name = "{display}"
-id = "com.example.{crate_name}"
-vendor = "Example"
-# Audio Unit codes (four ASCII characters each), used by `cargo ichos bundle --format au` on macOS.
-au-type = "{au_type}"
-au-subtype = "{subtype}"
-au-manufacturer = "Exmp"
-"#
-    );
-
-    let process = if instrument {
-        r#"        // A simple sine voice: replace with your synth.
-        let gain = ichos::dsp::db_to_gain(self.params.gain.value());
-        let mut events = context.events.iter().peekable();
-        for (i, sample) in buffer.channel_mut(0).iter_mut().enumerate() {
-            while let Some(e) = events.next_if(|e| e.time as usize <= i) {
-                match e.kind {
-                    EventKind::NoteOn { key, .. } => {
-                        self.note = Some(key);
-                        self.osc.set_frequency(ichos::dsp::note_to_hz(key as f32), self.sample_rate);
-                    }
-                    EventKind::NoteOff { key, .. } if self.note == Some(key) => self.note = None,
-                    _ => {}
-                }
-            }
-            let target = if self.note.is_some() { gain } else { 0.0 };
-            self.level.set_target(target);
-            *sample = self.osc.next_sample() * self.level.next_sample();
+pub(crate) fn create(name: &str, template: Template, ichos_path: Option<&Path>) -> Result<()> {
+    let dir = Path::new(name);
+    if dir.exists() {
+        return Err(format!("{name} already exists"));
+    }
+    let features = "features = [\"clap\", \"vst3\", \"lv2\"]";
+    let dependency = match ichos_path {
+        Some(p) => format!(
+            "ichos = {{ path = {:?}, {features} }}",
+            std::fs::canonicalize(p)
+                .map_err(|e| format!("{}: {e}", p.display()))?
+                .join("crates/ichos")
+        ),
+        None => format!(
+            "ichos = {{ version = \"{}\", {features} }}",
+            env!("CARGO_PKG_VERSION")
+        ),
+    };
+    for (path, text) in render(name, template, &dependency)? {
+        let path = dir.join(path);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
         }
-        buffer.copy_to_all(0);
-        ProcessStatus::Normal"#
-    } else {
-        r#"        self.level.set_target(ichos::dsp::db_to_gain(self.params.gain.value()));
-        for i in 0..buffer.frames() {
-            let g = self.level.next_sample();
-            for c in buffer.channels_mut() {
-                c[i] *= g;
-            }
-        }
-        ProcessStatus::Normal"#
-    };
-    let fields = if instrument {
-        "    osc: ichos::dsp::Oscillator,\n    note: Option<u8>,\n    sample_rate: f64,\n"
-    } else {
-        ""
-    };
-    let field_init = if instrument {
-        "            osc: ichos::dsp::Oscillator::new(ichos::dsp::Waveform::Saw),\n            note: None,\n            sample_rate: 48_000.0,\n"
-    } else {
-        ""
-    };
-    let prepare_extra = if instrument {
-        "        self.sample_rate = config.sample_rate;\n"
-    } else {
-        ""
-    };
-    let lib_rs = format!(
-        r#"use ichos::prelude::*;
-
-#[derive(Params)]
-pub struct {ty}Params {{
-    pub gain: FloatParam,
-}}
-
-pub struct {ty} {{
-    params: Arc<{ty}Params>,
-    level: ichos::dsp::Smoother,
-{fields}}}
-
-impl Default for {ty} {{
-    fn default() -> Self {{
-        let gain = FloatParam::new("gain", "Gain", -6.0, FloatRange::Linear {{ min: -60.0, max: 6.0 }}).with_unit(" dB");
-        Self {{
-            params: Arc::new({ty}Params {{ gain }}),
-            level: ichos::dsp::Smoother::new(10.0),
-{field_init}        }}
-    }}
-}}
-
-impl Plugin for {ty} {{
-    const INFO: PluginInfo = PluginInfo {{
-        name: "{display}",
-        vendor: "Example",
-        id: "com.example.{crate_name}",
-        version: env!("CARGO_PKG_VERSION"),
-        ..PluginInfo::{kind}()
-    }};
-    type Params = {ty}Params;
-
-    fn params(&self) -> Arc<{ty}Params> {{
-        self.params.clone()
-    }}
-
-    fn prepare(&mut self, config: &ProcessConfig) -> bool {{
-        self.level.set_sample_rate(config.sample_rate);
-{prepare_extra}        true
-    }}
-
-    fn process(&mut self, buffer: &mut Buffer, context: &mut ProcessContext) -> ProcessStatus {{
-        let _ = &context;
-{process}
-    }}
-
-    fn editor(&mut self) -> Option<Box<dyn Editor>> {{
-        Some(ichos::gui::create_editor((360, 140), self.params.clone(), |ui, params| {{
-            ui.heading("{display}");
-            ichos::gui::generic_ui(ui, &**params);
-        }}))
-    }}
-}}
-
-ichos::clap::export_clap!({ty});
-ichos::vst3::export_vst3!({ty});
-ichos::lv2::export_lv2!({ty});
-"#
-    );
-    let main_rs = format!(
-        "fn main() {{\n    if let Err(e) = ichos::standalone::run::<{crate_name}::{ty}>() {{\n        eprintln!(\"error: {{e}}\");\n        std::process::exit(1);\n    }}\n}}\n"
-    );
-
-    std::fs::create_dir_all(dir.join("src")).map_err(|e| e.to_string())?;
-    std::fs::write(dir.join("Cargo.toml"), cargo_toml).map_err(|e| e.to_string())?;
-    std::fs::write(dir.join("src/lib.rs"), lib_rs).map_err(|e| e.to_string())?;
-    std::fs::write(dir.join("src/main.rs"), main_rs).map_err(|e| e.to_string())?;
-    std::fs::write(dir.join(".gitignore"), "/target\n").map_err(|e| e.to_string())?;
-    println!(
-        "created {name}: `cargo run` for the standalone app, `cargo ichos bundle {name}` for plugins"
-    );
+        std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
+    }
+    println!("created {name} from the {template:?} template:");
+    println!("  cd {name}");
+    println!("  cargo run                      # the standalone app");
+    println!("  cargo test                     # its tests");
+    println!("  cargo ichos bundle {name}  # CLAP, VST3 and LV2 plugins");
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
     fn names() {
-        assert_eq!(super::pascal("my-cool_synth"), "MyCoolSynth");
+        assert_eq!(pascal("my-cool_synth"), "MyCoolSynth");
+        assert!(render("9lives", Template::Synth, "").is_err());
+        assert!(render("has space", Template::Synth, "").is_err());
+    }
+
+    #[test]
+    fn every_placeholder_is_filled() {
+        for t in ["synth", "effect", "distortion", "midi-effect"] {
+            let files = render("my-plugin", Template::parse(t).unwrap(), "ichos = \"0\"").unwrap();
+            assert!(files.iter().any(|(p, _)| p == "src/lib.rs"));
+            for (path, text) in files {
+                assert!(
+                    !text.contains("__"),
+                    "{t}: {path} has an unfilled placeholder"
+                );
+            }
+        }
     }
 }

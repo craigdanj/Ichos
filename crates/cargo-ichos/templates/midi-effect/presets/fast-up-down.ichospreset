@@ -1,0 +1,10 @@
+ichos-preset 1
+name = Fast Up Down
+category = Runs
+author = Example
+comment = Short thirty-second notes up and down over two octaves.
+ichos-state 1
+rate = 3
+direction = 2
+octaves = 2
+gate = 0.3

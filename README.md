@@ -62,7 +62,7 @@ defaults, and `--no-state` neither restores nor saves. Apps built on
 
 ```sh
 cargo install --path crates/cargo-ichos     # once
-cargo ichos new my-synth                    # or --effect
+cargo ichos new my-synth                    # --template synth, effect, distortion or midi-effect
 cd my-synth
 cargo run                                   # standalone app
 cargo ichos bundle my-synth --release       # .clap, .vst3 (+ .lv2 on Linux, .component on macOS)
@@ -71,6 +71,22 @@ cargo ichos install my-synth                # copies bundles to your plugin fold
 cargo ichos sign my-synth --identity "Developer ID Application: …" --notarize my-profile   # macOS
 cargo ichos bundle my-synth --release --universal   # macOS: arm64 + x86_64 in one binary
 ```
+
+Each template is a working plugin to change, not an empty shell:
+
+| Template | What it makes |
+|---|---|
+| `synth` (the default) | a 16-voice synth: oscillator, resonant filter and envelope per voice |
+| `effect` | a stereo tone filter with smoothed gain and a dry/wet mix |
+| `distortion` | a saturator with four curves, oversampled 4× against aliasing |
+| `midi-effect` | an arpeggiator at the host's tempo: rate, direction, octaves, gate |
+
+Every project comes with factory presets, tests in `tests/plugin.rs`
+(offline renders that check the sound and, in debug builds, that `process`
+never allocates), a README, and a GitHub Actions workflow that runs clippy
+and the tests and bundles the plugins on Linux, macOS and Windows. The
+generated code passes clippy with `-D warnings` and `cargo fmt --check`, and
+the distortion and arpeggiator pass Steinberg's VST3 validator (47/47).
 
 `--universal` needs both Rust targets (`rustup target add aarch64-apple-darwin x86_64-apple-darwin`).
 On macOS the AU (`.component`) is built with CMake (`brew install cmake`). Without it,
