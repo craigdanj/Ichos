@@ -100,6 +100,8 @@ impl<P: Plugin> Session<P> {
             vec![notes_rx, midi_rx],
             None,
             Taps::default(),
+            // prepared with the engine, below
+            ichos_core::wrapper::OversampledRunner::new(),
         );
         let failed = engine.failed_flag();
         Self {

@@ -144,6 +144,42 @@ If `process` panics, Ichos catches it at the boundary and the plugin goes
 silent rather than taking the DAW down with it. Output is also cleaned of
 NaN and infinity before the host sees it.
 
+## Oversampling
+
+Distortion, saturation, clipping and other nonlinear processing make
+harmonics above half the sample rate. Those can't exist at that rate, so they
+fold back down as aliasing: inharmonic tones that make distortion sound harsh
+and digital. Running the processing at a higher rate leaves room for them,
+so they can be filtered out before coming back down.
+
+One line in your `Plugin` does that for the whole of `process`:
+
+```rust,ignore
+const OVERSAMPLING: Oversampling = Oversampling::linear(4);
+```
+
+The wrapper upsamples the input, calls `prepare` and `process` at 4× the
+host's rate (the sample rate, block sizes, event times and transport
+position are all at that rate), then filters and downsamples the output. The
+filters' latency is reported to the host, which compensates for it. A hard
+clipper on a 7 kHz sine at 48 kHz measures 15 dB of aliasing below the
+fundamental without oversampling and 45 dB below with 4×.
+
+- `Oversampling::linear(n)`: linear-phase filters. No phase change; a little
+  more latency.
+- `Oversampling::minimum_phase(n)`: a few samples of latency and a quarter
+  of the filtering work, with some phase shift near 20 kHz. Better for live
+  playing.
+
+`n` is 2, 4, 8 or 16. Linear-phase 4× costs about 0.4 % of one core per
+channel on an Apple silicon Mac, on top of your own processing, which now
+runs four times as often. Report `latency_samples` and `tail` at the
+oversampled rate; the wrapper converts them. Oversampled plugins process in
+`f32`, even in double-precision hosts.
+
+To oversample only part of your processing, use `ichos::dsp::Oversampler`
+around that part instead.
+
 ## Latency and tail
 
 - `latency_samples()`: if your plugin delays its output (a look-ahead

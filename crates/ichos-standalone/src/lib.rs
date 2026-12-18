@@ -135,7 +135,8 @@ pub fn run_with<P: Plugin>(mut plugin: P, options: Options) -> Result<(), Standa
         output_channels: P::INFO.output_channels as usize,
         realtime: true,
     };
-    if !plugin.prepare(&process_config) {
+    let mut runner = ichos_core::wrapper::OversampledRunner::new();
+    if !plugin.prepare(&runner.prepare::<P>(&process_config)) {
         return Err(fail(format!(
             "{} doesn't support {process_config:?}",
             P::INFO.name
@@ -197,6 +198,7 @@ pub fn run_with<P: Plugin>(mut plugin: P, options: Options) -> Result<(), Standa
         midi_receivers,
         input_audio,
         taps,
+        runner,
     );
     let _midi_out = if P::INFO.produces_midi && options.midi {
         match midi::open_output(P::INFO.name, options.midi_output.as_deref()) {

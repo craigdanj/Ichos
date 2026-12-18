@@ -22,6 +22,7 @@ pub mod modulation;
 mod modulators;
 pub mod mts;
 mod offline;
+pub mod oversampling;
 mod plugin;
 pub mod preset;
 pub mod tempo;
@@ -46,6 +47,7 @@ pub use loader::{LoadReceiver, LoadStatus, Loader, loader};
 pub use midi_map::{CcMapping, MidiMap};
 pub use modulation::{ModMatrix, ModRoute, ModSource, ModSources};
 pub use offline::{OfflineRender, Rendered, render, render_offline};
+pub use oversampling::Oversampling;
 pub use plugin::{
     BYPASS_ID, Plugin, PluginInfo, PluginKind, PluginState, ProcessConfig, ProcessContext,
     ProcessStatus, Tail,

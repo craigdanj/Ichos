@@ -59,7 +59,12 @@ pub fn render_offline<P: Plugin>(plugin: &mut P, job: &OfflineRender<'_>) -> Ren
         output_channels: channels,
         realtime: false,
     };
-    assert!(plugin.prepare(&config), "plugin rejected {config:?}");
+    let mut runner = crate::wrapper::OversampledRunner::new();
+    let plugin_config = runner.prepare::<P>(&config);
+    assert!(
+        plugin.prepare(&plugin_config),
+        "plugin rejected {plugin_config:?}"
+    );
     plugin.reset();
 
     let mut sorted = job.events.to_vec();
@@ -118,7 +123,7 @@ pub fn render_offline<P: Plugin>(plugin: &mut P, job: &OfflineRender<'_>) -> Ren
             {
                 let _audio_thread = crate::audio_thread::enter();
                 load.measure(frames, job.sample_rate, || {
-                    plugin.process(buffer, &mut context)
+                    runner.process(plugin, buffer, &mut context)
                 });
             }
             for (dst, src) in rendered.audio.iter_mut().zip(buffer.channels()) {

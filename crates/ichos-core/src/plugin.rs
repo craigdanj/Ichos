@@ -199,6 +199,21 @@ pub trait Plugin: Default + Send + 'static {
     const INFO: PluginInfo;
     type Params: Params;
 
+    /// Runs [`process`](Plugin::process) at a multiple of the host's sample
+    /// rate, for distortion and other processing that would otherwise alias.
+    /// The wrapper upsamples the input, calls `process` (and `prepare`) at
+    /// the higher rate, filters and downsamples the output, scales event
+    /// times and transport positions to match, and reports the added latency
+    /// to the host. [`latency_samples`](Plugin::latency_samples) and
+    /// [`tail`](Plugin::tail) are at the plugin's (oversampled) rate.
+    ///
+    /// ```ignore
+    /// const OVERSAMPLING: Oversampling = Oversampling::linear(4);
+    /// ```
+    ///
+    /// Oversampled plugins process in `f32`, even in double-precision hosts.
+    const OVERSAMPLING: crate::Oversampling = crate::Oversampling::NONE;
+
     /// The shared parameter object. Return the same `Arc` every time.
     fn params(&self) -> Arc<Self::Params>;
 

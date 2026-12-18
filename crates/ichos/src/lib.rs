@@ -60,8 +60,8 @@ pub mod prelude {
         BoolParam, EnumParam, FloatParam, FloatRange, IntParam, Param, ParamEnum, Params,
     };
     pub use crate::{
-        Buffer, Editor, Event, EventKind, EventOutput, NoteExpression, Plugin, PluginInfo,
-        PluginKind, ProcessConfig, ProcessContext, ProcessStatus, Tail, Transport,
+        Buffer, Editor, Event, EventKind, EventOutput, NoteExpression, Oversampling, Plugin,
+        PluginInfo, PluginKind, ProcessConfig, ProcessContext, ProcessStatus, Tail, Transport,
     };
     pub use std::sync::Arc;
 }

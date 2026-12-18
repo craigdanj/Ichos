@@ -61,6 +61,8 @@ pub struct Shell<P: Plugin> {
     latency: u32,
     tail: Tail,
     failed: bool,
+    /// Runs `process` at [`Plugin::OVERSAMPLING`].
+    runner: super::OversampledRunner,
 }
 
 impl<P: Plugin> std::fmt::Debug for Shell<P> {
@@ -92,6 +94,7 @@ impl<P: Plugin> Shell<P> {
             latency: 0,
             tail: Tail::None,
             failed: false,
+            runner: super::OversampledRunner::new(),
         }
     }
 
@@ -113,8 +116,9 @@ impl<P: Plugin> Shell<P> {
             output_channels: P::INFO.output_channels as usize,
             realtime,
         };
+        let plugin_config = self.runner.prepare::<P>(&config);
         let ok = catch_unwind(AssertUnwindSafe(|| {
-            let ok = self.plugin.prepare(&config);
+            let ok = self.plugin.prepare(&plugin_config);
             if ok {
                 self.plugin.reset();
             }
@@ -128,10 +132,12 @@ impl<P: Plugin> Shell<P> {
             .max(P::INFO.input_channels as usize)
             .min(MAX_CHANNELS);
         self.main = OwnedBuffer::new(channels, max);
-        self.main64 = OwnedBuffer::zeroed(if P::DOUBLE_PRECISION { channels } else { 0 }, max);
+        // oversampled plugins run in f32 (the filters are f32)
+        let double = P::DOUBLE_PRECISION && self.runner.factor() == 1;
+        self.main64 = OwnedBuffer::zeroed(if double { channels } else { 0 }, max);
         self.side = OwnedBuffer::new((P::INFO.sidechain_channels as usize).min(MAX_CHANNELS), max);
-        self.latency = self.plugin.latency_samples();
-        self.tail = self.plugin.tail();
+        self.latency = self.runner.latency(self.plugin.latency_samples());
+        self.tail = self.runner.tail(self.plugin.tail());
         self.config = Some(config);
         true
     }
@@ -150,6 +156,7 @@ impl<P: Plugin> Shell<P> {
 
     pub fn reset(&mut self) {
         if !self.failed {
+            self.runner.reset();
             let plugin = &mut self.plugin;
             if catch_unwind(AssertUnwindSafe(|| plugin.reset())).is_err() {
                 self.failed = true;
@@ -389,6 +396,7 @@ impl<P: Plugin> Shell<P> {
             segment_output,
             failed,
             output,
+            runner,
             ..
         } = self;
         let segment = Segment {
@@ -405,7 +413,9 @@ impl<P: Plugin> Shell<P> {
         if *double {
             segment.run(plugin, main64, range, P::process_f64)
         } else {
-            segment.run(plugin, main, range, P::process)
+            segment.run(plugin, main, range, |plugin, buffer, context| {
+                runner.process(plugin, buffer, context)
+            })
         }
     }
 
@@ -469,15 +479,17 @@ struct Segment<'a> {
     bypassed: bool,
 }
 
-type Process<P, T> = fn(&mut P, &mut Buffer<'_, '_, T>, &mut ProcessContext<'_>) -> ProcessStatus;
-
 impl Segment<'_> {
     fn run<P: Plugin, T: Sample>(
         self,
         plugin: &mut P,
         main: &mut OwnedBuffer<T>,
         range: std::ops::Range<usize>,
-        process: Process<P, T>,
+        mut process: impl FnMut(
+            &mut P,
+            &mut Buffer<'_, '_, T>,
+            &mut ProcessContext<'_>,
+        ) -> ProcessStatus,
     ) -> ProcessStatus {
         let Self {
             events,

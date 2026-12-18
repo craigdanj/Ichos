@@ -1880,6 +1880,7 @@ dependencies = [
 name = "ichos-core"
 version = "0.2.0"
 dependencies = [
+ "ichos-dsp",
  "ichos-params",
  "libloading",
  "rtrb",

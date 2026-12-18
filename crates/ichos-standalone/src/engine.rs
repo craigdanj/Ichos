@@ -3,7 +3,7 @@
 use crate::MAX_BLOCK_FRAMES;
 use crate::devices::InputAudio;
 use cpal::{FromSample, SizedSample};
-use ichos_core::wrapper::ParamTable;
+use ichos_core::wrapper::{OversampledRunner, ParamTable};
 use ichos_core::{
     Event, EventKind, EventOutput, EventReceiver, EventSender, MidiMap, OwnedBuffer, Plugin,
     ProcessConfig, ProcessContext, ProcessStatus, Transport,
@@ -35,6 +35,8 @@ pub(crate) struct Engine<P: Plugin> {
     failed: Arc<AtomicBool>,
     /// Finds parameters by hash for MIDI-mapped controllers.
     table: Arc<ParamTable>,
+    /// Runs `process` at the plugin's oversampling rate.
+    runner: OversampledRunner,
 }
 
 impl<P: Plugin> Engine<P> {
@@ -47,11 +49,13 @@ impl<P: Plugin> Engine<P> {
         taps: Taps,
     ) -> Self {
         let table = Arc::new(ParamTable::new(plugin.params()));
-        Self::with_table(plugin, table, config, midi, input, taps)
+        let mut runner = OversampledRunner::new();
+        runner.prepare::<P>(&config);
+        Self::with_table(plugin, table, config, midi, input, taps, runner)
     }
 
     /// As [`Engine::new`], with the plugin's parameters already in `table`
-    /// (shared with saved state, say).
+    /// (shared with saved state, say), and `runner` prepared for `config`.
     pub fn with_table(
         plugin: P,
         table: Arc<ParamTable>,
@@ -59,6 +63,7 @@ impl<P: Plugin> Engine<P> {
         midi: Vec<EventReceiver>,
         input: Option<InputAudio>,
         taps: Taps,
+        runner: OversampledRunner,
     ) -> Self {
         let input_channels = input
             .as_ref()
@@ -79,6 +84,7 @@ impl<P: Plugin> Engine<P> {
             sample_rate: config.sample_rate,
             position: 0,
             failed: Arc::new(AtomicBool::new(false)),
+            runner,
         }
     }
 
@@ -91,8 +97,9 @@ impl<P: Plugin> Engine<P> {
             output_channels: P::INFO.output_channels as usize,
             realtime: true,
         };
+        let plugin_config = self.runner.prepare::<P>(&config);
         let ok = catch_unwind(AssertUnwindSafe(|| {
-            let ok = self.plugin.prepare(&config);
+            let ok = self.plugin.prepare(&plugin_config);
             self.plugin.reset();
             ok
         }))
@@ -160,6 +167,7 @@ impl<P: Plugin> Engine<P> {
             sample_rate,
             position,
             failed,
+            runner,
             ..
         } = self;
         let mut done = 0;
@@ -201,7 +209,7 @@ impl<P: Plugin> Engine<P> {
                             .with_sidechain(&side[..side_count]);
                     match catch_unwind(AssertUnwindSafe(|| {
                         let _audio_thread = ichos_core::audio_thread::enter();
-                        plugin.process(buffer, &mut context)
+                        runner.process(plugin, buffer, &mut context)
                     })) {
                         Ok(ProcessStatus::Error(_)) => buffer.clear(),
                         Ok(_) => {
