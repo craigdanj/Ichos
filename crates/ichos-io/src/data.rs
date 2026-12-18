@@ -51,7 +51,7 @@ pub enum FileFormat {
     },
 }
 
-/// Reads a WAV or FLAC file (detected from its contents, not its name).
+/// Reads a WAV, AIFF or FLAC file (detected from its contents, not its name).
 pub fn read_file(path: impl AsRef<Path>) -> Result<AudioData> {
     let bytes = std::fs::read(path.as_ref())?;
     if bytes.starts_with(b"RIFF") {
@@ -60,6 +60,9 @@ pub fn read_file(path: impl AsRef<Path>) -> Result<AudioData> {
             sample_rate: spec.sample_rate,
             channels,
         });
+    }
+    if bytes.starts_with(b"FORM") {
+        return crate::aiff::decode(&bytes);
     }
     if bytes.starts_with(b"fLaC") {
         #[cfg(feature = "flac")]
@@ -70,7 +73,7 @@ pub fn read_file(path: impl AsRef<Path>) -> Result<AudioData> {
         ));
     }
     Err(IoError::Unsupported(format!(
-        "{}: not WAV or FLAC",
+        "{}: not WAV, AIFF or FLAC",
         path.as_ref().display()
     )))
 }
