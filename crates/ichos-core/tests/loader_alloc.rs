@@ -61,3 +61,17 @@ fn receiving_and_retiring_do_not_allocate_or_free() {
         "the audio thread allocated or freed"
     );
 }
+
+/// Polling before anything has loaded is what plugins do from their first
+/// block: that must not allocate either (a lazily boxed mutex would).
+#[test]
+fn polling_a_fresh_loader_does_not_allocate() {
+    let (_loader, mut rx) = loader::<Vec<f32>>();
+    let mut sample = vec![0.0f32; 16];
+    TRACKING.with(|t| t.set(true));
+    let got = rx.try_recv().is_some();
+    let swapped = rx.update(&mut sample);
+    TRACKING.with(|t| t.set(false));
+    assert!(!got && !swapped);
+    assert_eq!(CALLS.with(Cell::get), 0, "polling a fresh loader allocated");
+}

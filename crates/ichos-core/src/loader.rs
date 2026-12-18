@@ -107,6 +107,10 @@ impl Shared {
 pub fn loader<T: Send + 'static>() -> (Loader<T>, LoadReceiver<T>) {
     let (jobs, job_rx) = mpsc::channel::<Job<T>>();
     let mailbox: Arc<Mailbox<T>> = Arc::new(Mutex::new(None));
+    // Some platforms (macOS) allocate a std mutex the first time it's locked.
+    // Lock it once here so that happens now and not in the audio thread's
+    // first `try_recv`, which usually comes before any load has finished.
+    drop(mailbox.lock());
     let (retired_tx, mut retired_rx) = rtrb::RingBuffer::<T>::new(RETIRED_SLOTS);
     let shared = Arc::new(Shared {
         latest: AtomicU64::new(0),
