@@ -25,6 +25,63 @@ struct Module {
     /// Released in `Drop`, before the exit function and before `lib` unloads.
     factory: Option<ComPtr<IPluginFactory>>,
     lib: libloading::Library,
+    /// The `CFBundleRef` given to `bundleEntry`; held, and released after
+    /// `bundleExit` and the unload (fields drop after `Drop::drop`).
+    #[cfg(target_os = "macos")]
+    _bundle: cf::Bundle,
+}
+
+/// The few CoreFoundation calls `bundleEntry` needs: plugins (VSTGUI ones
+/// especially) find their resources through the bundle the host passes, and
+/// crash opening their editor without it.
+#[cfg(target_os = "macos")]
+mod cf {
+    use std::ffi::c_void;
+    use std::os::unix::ffi::OsStrExt;
+    use std::path::Path;
+
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        fn CFURLCreateFromFileSystemRepresentation(
+            allocator: *const c_void,
+            path: *const u8,
+            length: isize,
+            is_directory: u8,
+        ) -> *const c_void;
+        fn CFBundleCreate(allocator: *const c_void, url: *const c_void) -> *mut c_void;
+        fn CFRelease(cf: *const c_void);
+    }
+
+    /// An owned `CFBundleRef` (null if the bundle couldn't be opened).
+    pub(super) struct Bundle(pub(super) *mut c_void);
+
+    impl Bundle {
+        pub(super) fn open(path: &Path) -> Self {
+            let bytes = path.as_os_str().as_bytes();
+            unsafe {
+                let url = CFURLCreateFromFileSystemRepresentation(
+                    std::ptr::null(),
+                    bytes.as_ptr(),
+                    bytes.len() as isize,
+                    1,
+                );
+                if url.is_null() {
+                    return Bundle(std::ptr::null_mut());
+                }
+                let bundle = CFBundleCreate(std::ptr::null(), url);
+                CFRelease(url);
+                Bundle(bundle)
+            }
+        }
+    }
+
+    impl Drop for Bundle {
+        fn drop(&mut self) {
+            if !self.0.is_null() {
+                unsafe { CFRelease(self.0) };
+            }
+        }
+    }
 }
 
 impl Module {
@@ -99,15 +156,23 @@ fn open(path: &Path) -> Result<Arc<Module>, HostError> {
     let binary = binary_path(path);
     let lib = unsafe { libloading::Library::new(&binary) }
         .map_err(|e| err(format!("{}: {e}", binary.display())))?;
+    #[cfg(target_os = "macos")]
+    let bundle = cf::Bundle::open(path);
     unsafe {
+        // Linux plugins get their own dlopen handle, to find their bundle.
         #[cfg(target_os = "linux")]
-        let entered = lib
-            .get::<extern "system" fn(*mut c_void) -> bool>(b"ModuleEntry\0")
-            .map(|f| f(std::ptr::null_mut()));
+        let (lib, entered) = {
+            let raw = libloading::os::unix::Library::from(lib).into_raw();
+            let lib = libloading::Library::from(libloading::os::unix::Library::from_raw(raw));
+            let entered = lib
+                .get::<extern "system" fn(*mut c_void) -> bool>(b"ModuleEntry\0")
+                .map(|f| f(raw));
+            (lib, entered)
+        };
         #[cfg(target_os = "macos")]
         let entered = lib
             .get::<extern "system" fn(*mut c_void) -> bool>(b"bundleEntry\0")
-            .map(|f| f(std::ptr::null_mut()));
+            .map(|f| f(bundle.0));
         #[cfg(target_os = "windows")]
         let entered = lib
             .get::<extern "system" fn() -> bool>(b"InitDll\0")
@@ -123,6 +188,8 @@ fn open(path: &Path) -> Result<Arc<Module>, HostError> {
         let module = Arc::new(Module {
             factory: Some(factory),
             lib,
+            #[cfg(target_os = "macos")]
+            _bundle: bundle,
         });
         cache.insert(path.to_path_buf(), Arc::downgrade(&module));
         Ok(module)

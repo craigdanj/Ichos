@@ -92,8 +92,29 @@ handle resizable editors; `close_editor` closes it.
 VST3 plugin and puts it through its paces: parameters, processing, state and
 its editor.
 
+`--all` inspects every plugin in a file that holds several, like a shell
+plugin collection.
+
+## VST3 plugins with separate controllers
+
+Most VST3 plugins (every JUCE-made one, and most commercial ones) split into
+two objects: a processor that makes the sound, and an edit controller that
+owns the parameters and the editor. Ichos hosts both layouts the same way.
+It creates the controller from the class the processor names, connects the
+two so they can message each other, and keeps them in step:
+
+- parameter changes go to the controller, and to the processor in the next
+  block;
+- changes the processor reports go back to the controller, so the editor
+  follows automation;
+- state is saved from both halves, and on loading, the processor's state is
+  given to the controller as well (`setComponentState`), as the VST3
+  specification asks.
+
+`tests/vst3_separate_controller.rs` checks this against Steinberg's own
+example plugins (AGain, ADelay, and all 34 mda plugins), which you build
+from the VST3 SDK; the file says how.
+
 ## Limitations
 
-Separate-controller VST3 plugins (where the processor and controller are
-different components) aren't supported yet. Hosting is tested on Linux;
-macOS and Windows testing is still to come.
+Hosting is tested on Linux and macOS; Windows testing is still to come.

@@ -1,6 +1,8 @@
 //! Loads a plugin and puts it through its paces.
 //!
-//! `cargo run -p ichos-host --example inspect -- <plugin.clap|plugin.vst3> [--editor <x11-window-id>]`
+//! `cargo run -p ichos-host --example inspect -- <plugin.clap|plugin.vst3> [--all] [--editor <x11-window-id>]`
+//!
+//! A file can hold several plugins; `--all` inspects each, not just the first.
 
 use ichos_core::{Event, EventKind, ParentWindow, Transport};
 use ichos_host::{ProcessBuffers, describe, load};
@@ -9,9 +11,37 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().collect();
     let path = args
         .get(1)
-        .ok_or("usage: inspect <plugin> [--editor <x11-window-id>]")?;
+        .ok_or("usage: inspect <plugin> [--all] [--editor <x11-window-id>]")?;
     let found = describe(path)?;
-    let desc = found.first().ok_or("no plugins in that file")?;
+    let count = if args.iter().any(|a| a == "--all") {
+        found.len()
+    } else {
+        1
+    };
+    if found.is_empty() {
+        return Err("no plugins in that file".into());
+    }
+    let mut failed = 0;
+    for desc in &found[..count] {
+        if let Err(e) = inspect(desc, &args) {
+            println!("FAILED: {e}");
+            failed += 1;
+        }
+    }
+    if count > 1 {
+        println!("{} of {count} plugins passed", count - failed);
+    }
+    if failed > 0 {
+        Err(format!("{failed} failed").into())
+    } else {
+        Ok(())
+    }
+}
+
+fn inspect(
+    desc: &ichos_host::PluginDescription,
+    args: &[String],
+) -> Result<(), Box<dyn std::error::Error>> {
     println!(
         "{} by {} ({:?}, instrument: {}, id {})",
         desc.name, desc.vendor, desc.format, desc.instrument, desc.id
@@ -83,7 +113,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         out.iter().flatten().all(|s| s.is_finite())
     );
 
-    if let Some(p) = params.iter().find(|p| !p.bypass && p.steps == 0) {
+    if let Some(p) = params
+        .iter()
+        .find(|p| !p.bypass && p.steps == 0 && p.automatable)
+    {
         plugin.set_param(p.id, 0.123);
         // Changes made while active reach the processor in the next block.
         let mut outs: Vec<&mut [f32]> = out.iter_mut().map(Vec::as_mut_slice).collect();

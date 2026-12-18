@@ -28,7 +28,7 @@ the DSP and the interface, using egui or any egui widget library (crug included)
 | LV2 export | lilv (`lv2ls`, `lv2info`, `lv2apply`) processes audio correctly | lv2lint; the LV2 UI in a Linux DAW |
 | AU (Logic) | — | built with clap-wrapper via `cargo ichos bundle --format au`; needs macOS to test |
 | Editors in plugins | CLAP and VST3 editors embed in X11 windows | macOS (NSView), Windows (HWND) |
-| Hosting | CLAP and VST3 (single-component) load, render, save state, show editors | separate-controller VST3s; macOS/Windows |
+| Hosting | CLAP and VST3 load, render, save state, show editors; separate-controller VST3s tested against Steinberg's SDK examples (AGain, ADelay, Note Expression Synth, 34 mda plugins) and their VSTGUI editors on macOS | Windows; commercial plugins |
 | Standalone apps | runs, renders the editor, records, routes input | real audio hardware (tested on a null device) |
 
 ## Try it
