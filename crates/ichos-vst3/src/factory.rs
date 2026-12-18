@@ -27,6 +27,8 @@ fn sub_categories<P: Plugin>() -> &'static str {
     match P::INFO.kind {
         PluginKind::Instrument => "Instrument|Synth",
         PluginKind::Effect => "Fx",
+        // VST3 has no MIDI effect category; hosts that take them list them as Fx.
+        PluginKind::MidiEffect => "Fx",
         _ => "Fx",
     }
 }

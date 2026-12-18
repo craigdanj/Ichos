@@ -130,6 +130,7 @@ impl<P: Plugin> Factory<P> {
         let features: &[&CStr] = match info.kind {
             PluginKind::Instrument => &[c"instrument", c"synthesizer", c"stereo"],
             PluginKind::Effect => &[c"audio-effect", c"stereo"],
+            PluginKind::MidiEffect => &[c"note-effect"],
             _ => &[c"audio-effect", c"stereo"],
         };
         let mut feature_ptrs: Vec<*const c_char> = features.iter().map(|f| f.as_ptr()).collect();

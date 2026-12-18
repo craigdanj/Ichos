@@ -17,6 +17,7 @@
     - [Tuning](tuning.md)
     - [Modulation](modulation.md)
     - [Sampled instruments](sampled-instruments.md)
+- [MIDI effects and MIDI 2.0](midi-effects.md)
 - [MIDI learn](midi-learn.md)
 - [Loading files](loading-files.md)
 - [Tempo sync](tempo.md)

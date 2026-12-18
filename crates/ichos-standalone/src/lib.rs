@@ -88,6 +88,13 @@ pub fn run_with<P: Plugin>(mut plugin: P, options: Options) -> Result<(), Standa
     let host = cpal::default_host();
     if options.list_devices {
         devices::print_devices(&host);
+        let outputs = midi::output_names(P::INFO.name);
+        if !outputs.is_empty() {
+            println!("MIDI outputs:");
+            for name in outputs {
+                println!("  {name}");
+            }
+        }
         return Ok(());
     }
 
@@ -183,7 +190,7 @@ pub fn run_with<P: Plugin>(mut plugin: P, options: Options) -> Result<(), Standa
         recordings.push(recording);
     }
 
-    let engine = engine::Engine::with_table(
+    let mut engine = engine::Engine::with_table(
         plugin,
         table,
         process_config,
@@ -191,6 +198,20 @@ pub fn run_with<P: Plugin>(mut plugin: P, options: Options) -> Result<(), Standa
         input_audio,
         taps,
     );
+    let _midi_out = if P::INFO.produces_midi && options.midi {
+        match midi::open_output(P::INFO.name, options.midi_output.as_deref()) {
+            Ok((out, sender)) => {
+                engine.set_midi_output(sender);
+                Some(out)
+            }
+            Err(e) => {
+                eprintln!("warning: no MIDI output: {e}");
+                None
+            }
+        }
+    } else {
+        None
+    };
     let autosave = saved.as_ref().map(|s| s.autosave(AUTOSAVE_EVERY));
     let failed = engine.failed_flag();
     let load = engine.process_load();

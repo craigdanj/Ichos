@@ -428,7 +428,8 @@ impl<P: Plugin> Instance<P> {
         }
         let info = unsafe { &mut *info };
         info.id = 0;
-        info.supported_dialects = CLAP_NOTE_DIALECT_CLAP | CLAP_NOTE_DIALECT_MIDI;
+        info.supported_dialects =
+            CLAP_NOTE_DIALECT_CLAP | CLAP_NOTE_DIALECT_MIDI | CLAP_NOTE_DIALECT_MIDI2;
         info.preferred_dialect = CLAP_NOTE_DIALECT_CLAP;
         crate::util::write_cstr(
             &mut info.name,

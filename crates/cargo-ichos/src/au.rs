@@ -3,7 +3,7 @@
 //!
 //! Needs macOS with Xcode command-line tools, CMake and git. The AU's
 //! four-character codes come from `[package.metadata.ichos]`:
-//! `au-type` ("aumu" instrument / "aufx" effect), `au-subtype` and
+//! `au-type` ("aumu" instrument / "aufx" effect / "aumi" MIDI effect), `au-subtype` and
 //! `au-manufacturer` (each exactly four ASCII characters).
 
 use crate::Result;

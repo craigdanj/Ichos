@@ -91,6 +91,28 @@ pub enum EventKind {
         expression: NoteExpression,
         value: f32,
     },
+    /// A MIDI 2.0 per-note controller: one of 256 controllers for one note,
+    /// at 32-bit resolution. `registered` ones have meanings set by the MIDI
+    /// standard (modulation, breath, timbre…), assignable ones are the
+    /// plugin's to define. `value` is `0..=1`. No MIDI 1.0 form; it arrives
+    /// through MIDI 2.0 (see [`crate::ump`]).
+    PerNoteController {
+        channel: u8,
+        key: u8,
+        controller: u8,
+        registered: bool,
+        value: f32,
+    },
+    /// A registered (RPN) or assignable (NRPN) parameter number set to a
+    /// value, in one message: MIDI 2.0's form of the four MIDI 1.0 controller
+    /// messages. `number` is 14 bits, `bank << 7 | index` (pitch bend range is
+    /// registered number 0). `value` is `0..=1`, at 32-bit resolution.
+    ParameterNumber {
+        channel: u8,
+        registered: bool,
+        number: u16,
+        value: f32,
+    },
 }
 
 /// The kinds of per-note expression.
@@ -258,9 +280,11 @@ impl EventKind {
                     3,
                 )
             }
-            Self::NoteExpression { .. } | Self::NoteEnd { .. } | Self::ParamMod { .. } => {
-                ([0; 3], 0)
-            }
+            Self::NoteExpression { .. }
+            | Self::NoteEnd { .. }
+            | Self::ParamMod { .. }
+            | Self::PerNoteController { .. }
+            | Self::ParameterNumber { .. } => ([0; 3], 0),
         }
     }
 }

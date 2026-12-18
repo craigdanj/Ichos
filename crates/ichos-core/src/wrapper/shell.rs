@@ -496,6 +496,15 @@ impl Segment<'_> {
                 if *failed || P::INFO.kind == PluginKind::Instrument {
                     buffer.clear();
                 }
+                // A bypassed MIDI effect passes its events through.
+                if !*failed && P::INFO.kind == PluginKind::MidiEffect {
+                    for e in events.iter() {
+                        output.push(Event {
+                            time: e.time + offset as u32,
+                            kind: e.kind,
+                        });
+                    }
+                }
                 return ProcessStatus::Sleep;
             }
             segment_output.clear();
@@ -728,6 +737,85 @@ mod tests {
         assert_eq!(
             s.output_events(),
             &[Event::new(1, note), Event::new(5, note)]
+        );
+    }
+
+    /// A MIDI effect: transposes notes up an octave.
+    #[derive(Default)]
+    struct Octave;
+
+    impl Plugin for Octave {
+        const INFO: PluginInfo = PluginInfo {
+            name: "Octave",
+            vendor: "t",
+            id: "t.octave",
+            ..PluginInfo::midi_effect()
+        };
+        type Params = ichos_params::NoParams;
+        fn params(&self) -> Arc<ichos_params::NoParams> {
+            Arc::default()
+        }
+        fn process(
+            &mut self,
+            buffer: &mut Buffer<'_, '_>,
+            ctx: &mut ProcessContext<'_>,
+        ) -> ProcessStatus {
+            assert_eq!(buffer.channel_count(), 0, "no audio");
+            for e in ctx.events {
+                let kind = match e.kind {
+                    EventKind::NoteOn {
+                        channel,
+                        key,
+                        velocity,
+                        note_id,
+                    } => EventKind::NoteOn {
+                        channel,
+                        key: key + 12,
+                        velocity,
+                        note_id,
+                    },
+                    other => other,
+                };
+                ctx.output_events.push(Event::new(e.time, kind));
+            }
+            ProcessStatus::Normal
+        }
+    }
+
+    #[test]
+    fn midi_effects_have_no_audio_and_pass_events_through_when_bypassed() {
+        let plugin = Octave;
+        let (table, _) = ParamTable::for_plugin(plugin.params());
+        let mut s = Shell::new(plugin, Arc::new(table));
+        assert!(s.prepare(48_000.0, 64, true));
+        let note = |key| EventKind::NoteOn {
+            channel: 0,
+            key,
+            velocity: 1.0,
+            note_id: -1,
+        };
+        let bend = EventKind::PitchBend {
+            channel: 0,
+            value: 0.5,
+        };
+        let run = |s: &mut Shell<Octave>| {
+            s.begin(32);
+            s.push_event(Event::new(3, note(60)));
+            s.push_event(Event::new(9, bend));
+            s.run(Transport::default());
+            s.output_events().to_vec()
+        };
+        assert_eq!(run(&mut s), [Event::new(3, note(72)), Event::new(9, bend)]);
+        assert!(s.output(0).is_empty());
+        s.table()
+            .params()
+            .find(crate::BYPASS_ID)
+            .unwrap()
+            .set_normalized(1.0);
+        assert_eq!(
+            run(&mut s),
+            [Event::new(3, note(60)), Event::new(9, bend)],
+            "untouched"
         );
     }
 

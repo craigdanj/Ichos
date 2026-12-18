@@ -727,6 +727,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "chords"
+version = "0.2.0"
+dependencies = [
+ "ichos",
+]
+
+[[package]]
 name = "clap-sys"
 version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

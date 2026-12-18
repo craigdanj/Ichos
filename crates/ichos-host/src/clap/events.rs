@@ -11,6 +11,7 @@ union Slot {
     header: clap_event_header,
     note: clap_event_note,
     midi: clap_event_midi,
+    midi2: clap_event_midi2,
     param: clap_event_param_value,
     expression: clap_event_note_expression,
 }
@@ -134,16 +135,24 @@ impl InputEvents {
                     value: value as f64,
                 },
             },
-            other => {
-                let (data, _) = other.to_midi();
-                Slot {
+            other => match (other.to_midi(), ichos_core::ump::encode(&other, 0)) {
+                ((data, len), _) if len > 0 => Slot {
                     midi: clap_event_midi {
                         header: header::<clap_event_midi>(CLAP_EVENT_MIDI, e.time),
                         port_index: 0,
                         data,
                     },
-                }
-            }
+                },
+                // MIDI 2.0 only (per-note controllers, RPN/NRPN)
+                (_, Some([w0, w1])) => Slot {
+                    midi2: clap_event_midi2 {
+                        header: header::<clap_event_midi2>(CLAP_EVENT_MIDI2, e.time),
+                        port_index: 0,
+                        data: [w0, w1, 0, 0],
+                    },
+                },
+                _ => return, // no CLAP form
+            },
         };
         self.slots.push(slot);
     }
@@ -227,6 +236,11 @@ unsafe extern "C" fn try_push(
             if let Some(kind) = EventKind::from_midi(&m.data) {
                 c.events.push(Event::new(h.time, kind));
             }
+        }
+        CLAP_EVENT_MIDI2 => {
+            let m = unsafe { &*(event as *const clap_event_midi2) };
+            ichos_core::ump::UmpDecoder::default()
+                .decode(&m.data, |kind| c.events.push(Event::new(h.time, kind)));
         }
         CLAP_EVENT_NOTE_EXPRESSION => {
             let n = unsafe { &*(event as *const clap_event_note_expression) };

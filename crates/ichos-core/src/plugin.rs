@@ -2,12 +2,18 @@ use crate::{Buffer, Editor, Event, EventOutput, Preset, Transport};
 use ichos_params::Params;
 use std::sync::Arc;
 
-/// Whether a plugin makes sound from notes or changes incoming audio.
+/// What a plugin does, which decides where DAWs offer it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum PluginKind {
+    /// Makes sound from notes.
     Instrument,
+    /// Changes incoming audio.
     Effect,
+    /// Changes incoming notes and MIDI, with no audio: an arpeggiator, a
+    /// chord generator, a transposer. When bypassed, its input events pass
+    /// through unchanged.
+    MidiEffect,
 }
 
 /// Static description of a plugin. Hosts read this before creating it.
@@ -53,6 +59,19 @@ impl PluginInfo {
             wants_midi: false,
             produces_midi: false,
             note_expressions: false,
+        }
+    }
+
+    /// Like [`PluginInfo::effect`], for a MIDI effect: notes and MIDI in and
+    /// out, no audio.
+    pub const fn midi_effect() -> Self {
+        Self {
+            kind: PluginKind::MidiEffect,
+            input_channels: 0,
+            output_channels: 0,
+            wants_midi: true,
+            produces_midi: true,
+            ..Self::effect()
         }
     }
 

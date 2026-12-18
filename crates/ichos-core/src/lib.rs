@@ -27,6 +27,7 @@ pub mod preset;
 pub mod tempo;
 mod transport;
 pub mod tuning;
+pub mod ump;
 pub mod undo;
 pub mod voices;
 #[doc(hidden)]

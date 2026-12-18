@@ -81,6 +81,12 @@ pub(crate) unsafe fn read_input_events<P: Plugin>(
                     shell.push_event(Event::new(h.time, kind));
                 }
             }
+            CLAP_EVENT_MIDI2 => {
+                let midi = unsafe { &*(header as *const clap_event_midi2) };
+                ichos_core::ump::UmpDecoder::default().decode(&midi.data, |kind| {
+                    shell.push_event(Event::new(h.time, kind));
+                });
+            }
             CLAP_EVENT_PARAM_MOD => {
                 let pm = unsafe { &*(header as *const clap_event_param_mod) };
                 if let Some(param) = shell
@@ -265,15 +271,26 @@ pub(crate) unsafe fn write_output_events<P: Plugin>(
                 };
                 unsafe { push(list, &note) }
             }
-            other => {
-                let (data, _) = other.to_midi();
-                let midi = clap_event_midi {
-                    header: header::<clap_event_midi>(CLAP_EVENT_MIDI, e.time),
-                    port_index: 0,
-                    data,
-                };
-                unsafe { push(list, &midi) }
-            }
+            other => match (other.to_midi(), ichos_core::ump::encode(&other, 0)) {
+                ((data, len), _) if len > 0 => {
+                    let midi = clap_event_midi {
+                        header: header::<clap_event_midi>(CLAP_EVENT_MIDI, e.time),
+                        port_index: 0,
+                        data,
+                    };
+                    unsafe { push(list, &midi) }
+                }
+                // MIDI 2.0 only: per-note controllers, RPN/NRPN in one message
+                (_, Some([w0, w1])) => {
+                    let midi = clap_event_midi2 {
+                        header: header::<clap_event_midi2>(CLAP_EVENT_MIDI2, e.time),
+                        port_index: 0,
+                        data: [w0, w1, 0, 0],
+                    };
+                    unsafe { push(list, &midi) }
+                }
+                _ => true, // no CLAP form (host modulation is input only)
+            },
         };
         if !sent {
             break; // host queue full

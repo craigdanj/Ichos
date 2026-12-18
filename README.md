@@ -355,6 +355,22 @@ sources.set(ModSource::custom(1), voice.mod_env.next_block(range.len()));
 The poly-synth gives each voice an LFO and a mod envelope, and routes
 aftertouch to its filter by default.
 
+## MIDI effects and MIDI 2.0
+
+`PluginInfo::midi_effect()` makes a plugin with notes and MIDI in and out and
+no audio: an arpeggiator, a chord generator, a transposer. DAWs list it with
+their MIDI effects (CLAP `note-effect`, AU `aumi`, LV2 `MIDIPlugin`; VST3 has
+no such category, so it's an Fx there). When bypassed, its input passes
+through. As a standalone app it sends its output to a virtual MIDI port named
+after it, or the port `--midi-output` names. `examples/chords` turns notes
+into chords.
+
+Hosts that speak MIDI 2.0 (CLAP's MIDI 2 dialect) keep its resolution: 16-bit
+velocities and 32-bit controllers arrive as the same `f32` events, and
+per-note controllers (`EventKind::PerNoteController`), RPN/NRPN
+(`EventKind::ParameterNumber`), per-note pitch bend and exact note pitches
+arrive too. `ichos::ump` converts Universal MIDI Packets both ways.
+
 ## MIDI learn
 
 Every plugin that takes MIDI input can have hardware controllers linked to its
@@ -499,7 +515,7 @@ Sidechain input stays `f32`.
 
 Examples: `poly-synth` (16-voice synth with presets and an on-screen keyboard), `sampler`
 (plays a WAV or FLAC file across the keyboard and shows its waveform), `delay`
-(stereo ping-pong delay), `convolver` (convolution reverb loading IR files), `gain` (the plugin below). `cargo run -p ichos-host
+(stereo ping-pong delay), `convolver` (convolution reverb loading IR files), `chords` (a MIDI effect), `gain` (the plugin below). `cargo run -p ichos-host
 --example inspect -- <plugin>` loads any CLAP or VST3 and puts it through its paces.
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how it fits together.

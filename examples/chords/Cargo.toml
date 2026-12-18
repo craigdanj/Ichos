@@ -1,0 +1,25 @@
+[package]
+name = "chords"
+description = "Ichos example: a MIDI effect that turns single notes into chords"
+publish = false
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+ichos = { workspace = true, features = ["clap", "vst3", "lv2"] }
+
+[package.metadata.ichos]
+name = "Ichos Chords"
+id = "dev.ichos.chords"
+vendor = "Ichos"
+au-type = "aumi"
+au-subtype = "Chrd"
+au-manufacturer = "Ichs"
+
+[lints]
+workspace = true

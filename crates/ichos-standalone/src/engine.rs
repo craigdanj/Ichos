@@ -5,8 +5,8 @@ use crate::devices::InputAudio;
 use cpal::{FromSample, SizedSample};
 use ichos_core::wrapper::ParamTable;
 use ichos_core::{
-    Event, EventKind, EventOutput, EventReceiver, MidiMap, OwnedBuffer, Plugin, ProcessConfig,
-    ProcessContext, ProcessStatus, Transport,
+    Event, EventKind, EventOutput, EventReceiver, EventSender, MidiMap, OwnedBuffer, Plugin,
+    ProcessConfig, ProcessContext, ProcessStatus, Transport,
 };
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
@@ -22,6 +22,8 @@ pub(crate) struct Engine<P: Plugin> {
     events: Vec<Event>,
     output_events: EventOutput,
     midi: Vec<EventReceiver>,
+    /// Where the plugin's output events go (to a MIDI output port).
+    midi_out: Option<EventSender>,
     input: Option<InputAudio>,
     plugin_inputs: usize,
     sidechain: OwnedBuffer,
@@ -68,6 +70,7 @@ impl<P: Plugin> Engine<P> {
             events: Vec::with_capacity(MAX_EVENTS),
             output_events: EventOutput::with_capacity(MAX_EVENTS),
             midi,
+            midi_out: None,
             input,
             plugin_inputs: config.input_channels.min(config.output_channels),
             sidechain: OwnedBuffer::new(P::INFO.sidechain_channels as usize, MAX_BLOCK_FRAMES),
@@ -96,6 +99,11 @@ impl<P: Plugin> Engine<P> {
         .unwrap_or(false);
         self.sample_rate = sample_rate;
         ok
+    }
+
+    /// Sends the plugin's output events here. Off the audio thread.
+    pub fn set_midi_output(&mut self, sender: EventSender) {
+        self.midi_out = Some(sender);
     }
 
     /// Replaces the device input. Off the audio thread.
@@ -143,6 +151,7 @@ impl<P: Plugin> Engine<P> {
             scratch,
             events,
             output_events,
+            midi_out,
             input,
             plugin_inputs,
             sidechain,
@@ -195,7 +204,13 @@ impl<P: Plugin> Engine<P> {
                         plugin.process(buffer, &mut context)
                     })) {
                         Ok(ProcessStatus::Error(_)) => buffer.clear(),
-                        Ok(_) => {}
+                        Ok(_) => {
+                            if let Some(tx) = midi_out.as_mut() {
+                                for e in output_events.events() {
+                                    tx.send(e.kind);
+                                }
+                            }
+                        }
                         Err(_) => {
                             failed.store(true, Ordering::Relaxed);
                             buffer.clear();

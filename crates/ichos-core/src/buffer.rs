@@ -111,7 +111,21 @@ impl<'a, 'b, T: Sample> Buffer<'a, 'b, T> {
         Self { channels, frames }
     }
 
-    /// Samples per channel.
+    /// Wraps per-channel slices of `frames` samples each. Unlike
+    /// [`Buffer::new`], works with no channels: a MIDI effect's buffer has
+    /// none, but its blocks still have a length.
+    ///
+    /// # Panics
+    /// If a channel isn't `frames` long.
+    pub fn with_frames(channels: &'a mut [&'b mut [T]], frames: usize) -> Self {
+        assert!(
+            channels.iter().all(|c| c.len() == frames),
+            "all channels in a Buffer must have the same length"
+        );
+        Self { channels, frames }
+    }
+
+    /// Samples per channel: the block's length.
     #[inline]
     pub fn frames(&self) -> usize {
         self.frames
@@ -175,6 +189,7 @@ impl<'a, 'b, T: Sample> Buffer<'a, 'b, T> {
 #[derive(Debug, Clone)]
 pub struct OwnedBuffer<T: Sample = f32> {
     data: Vec<Vec<T>>,
+    max_frames: usize,
 }
 
 impl OwnedBuffer<f32> {
@@ -196,6 +211,7 @@ impl<T: Sample> OwnedBuffer<T> {
         assert!(channels <= MAX_CHANNELS, "at most {MAX_CHANNELS} channels");
         Self {
             data: vec![vec![T::ZERO; max_frames]; channels],
+            max_frames,
         }
     }
 
@@ -204,7 +220,7 @@ impl<T: Sample> OwnedBuffer<T> {
     }
 
     pub fn max_frames(&self) -> usize {
-        self.data.first().map_or(0, Vec::len)
+        self.max_frames
     }
 
     pub fn channel(&self, index: usize) -> &[T] {
@@ -246,7 +262,7 @@ impl<T: Sample> OwnedBuffer<T> {
         for (slot, channel) in table.iter_mut().zip(self.data.iter_mut()) {
             *slot = &mut channel[range.clone()];
         }
-        f(&mut Buffer::new(&mut table[..count]))
+        f(&mut Buffer::with_frames(&mut table[..count], range.len()))
     }
 }
 

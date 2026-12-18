@@ -97,6 +97,7 @@ pub fn ttl<P: Plugin>(binary: &str) -> (String, String) {
     let class = match info.kind {
         PluginKind::Instrument => "lv2:InstrumentPlugin",
         PluginKind::Effect => "lv2:Plugin",
+        PluginKind::MidiEffect => "lv2:MIDIPlugin",
         _ => "lv2:Plugin",
     };
 

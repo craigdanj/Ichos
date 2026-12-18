@@ -7,6 +7,9 @@ Options:
   --input <name>      Audio input device, for effects (default: system default)
   --buffer <frames>   Ask the device for a fixed buffer size
   --no-midi           Don't connect MIDI inputs
+  --midi-output <name>
+                      Send the plugin's MIDI output to this port (default, for
+                      plugins that make MIDI: a virtual port named after it)
   --record <file>     Record the plugin's output to a WAV file
   --record-input <file>
                       Record the audio input (before the plugin) to a WAV file
@@ -36,6 +39,10 @@ pub struct Options {
     pub input_device: Option<String>,
     pub buffer_frames: Option<u32>,
     pub midi: bool,
+    /// Where plugins that make MIDI send it: an output port whose name
+    /// contains this. `None` opens a virtual port named after the plugin
+    /// (macOS and Linux).
+    pub midi_output: Option<String>,
     pub list_devices: bool,
     /// Record the plugin's output here.
     pub record: Option<std::path::PathBuf>,
@@ -56,6 +63,7 @@ impl Default for Options {
             input_device: None,
             buffer_frames: None,
             midi: true,
+            midi_output: None,
             list_devices: false,
             record: None,
             record_input: None,
@@ -90,6 +98,7 @@ impl Options {
                         Some(frames.ok_or_else(|| fail("--buffer must be 16 to 8192"))?);
                 }
                 "--no-midi" => options.midi = false,
+                "--midi-output" => options.midi_output = Some(value("--midi-output")?),
                 "--record" => options.record = Some(value("--record")?.into()),
                 "--record-input" => options.record_input = Some(value("--record-input")?.into()),
                 "--record-format" => {
