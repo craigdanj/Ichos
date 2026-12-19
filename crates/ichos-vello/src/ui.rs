@@ -1,12 +1,13 @@
 //! The [`Ui`] a [`VelloEditor`](crate::VelloEditor) draws with each frame.
 
 use crate::input::Input;
+use crate::text::{Align, Fonts, TextStyle};
 use ichos_core::GuiHost;
 use ichos_params::Param;
 use ichos_wgpu_baseview::baseview::MouseCursor;
 use std::hash::{Hash, Hasher};
 use vello::Scene;
-use vello::kurbo::Rect;
+use vello::kurbo::{Point, Rect, Size};
 
 /// Identifies a widget from one frame to the next, so a drag that started on
 /// it keeps going to it. Parameter widgets use [`Id::param`].
@@ -33,8 +34,9 @@ impl Id {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Drag {
     pub(crate) id: Id,
-    /// The pointer's height when last seen, in logical pixels.
-    pub(crate) last_y: f64,
+    /// The pointer's position along the drag's axis when last seen, in
+    /// logical pixels, increasing in the direction that turns the value up.
+    pub(crate) last: f64,
     /// The value being dragged, before any snapping to steps, in `0..=1`.
     pub(crate) raw: f32,
     /// The host gesture has begun: it starts at the first change, so a
@@ -59,6 +61,8 @@ pub struct Response {
     pub dragged: bool,
     /// It changed its parameter this frame.
     pub changed: bool,
+    /// A mouse button went down on it this frame.
+    pub clicked: bool,
 }
 
 /// A frame to draw: the scene, the editor's size, the mouse, and the host
@@ -70,6 +74,7 @@ pub struct Ui<'a> {
     scene: &'a mut Scene,
     input: &'a Input,
     memory: &'a mut Memory,
+    fonts: &'a mut Fonts,
     host: &'a dyn GuiHost,
     width: f64,
     height: f64,
@@ -93,6 +98,7 @@ impl<'a> Ui<'a> {
         scene: &'a mut Scene,
         input: &'a Input,
         memory: &'a mut Memory,
+        fonts: &'a mut Fonts,
         host: &'a dyn GuiHost,
         (width, height): (f64, f64),
         scale: f64,
@@ -101,6 +107,7 @@ impl<'a> Ui<'a> {
             scene,
             input,
             memory,
+            fonts,
             host,
             width,
             height,
@@ -159,6 +166,36 @@ impl<'a> Ui<'a> {
     /// several at once.
     pub(crate) fn parts(&mut self) -> (&mut Scene, &Input, &mut Memory, &dyn GuiHost) {
         (self.scene, self.input, self.memory, self.host)
+    }
+
+    /// Draws `text` with its top at `at.y`; `align` says whether `at.x` is
+    /// its left edge, centre or right edge. Returns the rectangle it covers.
+    pub fn text(
+        &mut self,
+        text: &str,
+        at: impl Into<Point>,
+        align: Align,
+        style: &TextStyle,
+    ) -> Rect {
+        self.fonts.draw(self.scene, text, at.into(), align, style)
+    }
+
+    /// Draws `text` centred vertically in `rect`, and at its left edge,
+    /// centre or right edge as `align` says.
+    pub fn text_in(&mut self, text: &str, rect: Rect, align: Align, style: &TextStyle) -> Rect {
+        let size = self.fonts.measure(text, style);
+        let x = match align {
+            Align::Left => rect.x0,
+            Align::Center => rect.center().x,
+            Align::Right => rect.x1,
+        };
+        let top = rect.center().y - size.height / 2.0;
+        self.text(text, (x, top), align, style)
+    }
+
+    /// The size `text` takes in `style`, in logical pixels.
+    pub fn text_size(&mut self, text: &str, style: &TextStyle) -> Size {
+        self.fonts.measure(text, style)
     }
 
     /// Whether any widget is being dragged.

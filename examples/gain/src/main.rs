@@ -59,16 +59,17 @@ impl Plugin for Gain {
         ))
     }
 
-    /// A Vello editor: a knob drawn as vectors on the GPU. Drag it, scroll
-    /// over it, or double-click to reset.
+    /// A Vello editor: a knob drawn as vectors on the GPU, with its name and
+    /// value. Drag it, scroll over it, or double-click to reset.
     #[cfg(feature = "vello")]
     fn editor(&mut self) -> Option<Box<dyn Editor>> {
         use ichos::vello::kurbo::{Affine, RoundedRect};
         use ichos::vello::peniko::{Color, Fill, Gradient};
+        use ichos::vello::{Knob, layout};
 
         let params = self.params.clone();
         Some(
-            ichos::vello::VelloEditor::new((240, 200), params, |ui, params| {
+            ichos::vello::VelloEditor::new((240, 220), params, |ui, params| {
                 let (w, h) = (ui.width(), ui.height());
                 let panel = RoundedRect::new(12.0, 12.0, w - 12.0, h - 12.0, 14.0);
                 let shade = Gradient::new_linear((0.0, 12.0), (0.0, h - 12.0)).with_stops([
@@ -77,7 +78,7 @@ impl Plugin for Gain {
                 ]);
                 ui.scene()
                     .fill(Fill::NonZero, Affine::IDENTITY, &shade, None, &panel);
-                ui.knob(&params.gain, (w / 2.0, h / 2.0), 60.0);
+                Knob::new(&params.gain).show_labelled(ui, layout::inset(ui.rect(), 30.0));
             })
             .boxed(),
         )

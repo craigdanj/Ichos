@@ -6,6 +6,7 @@
 
 use crate::Inner;
 use crate::input::InputCollector;
+use crate::text::Fonts;
 use crate::ui::{Memory, Ui};
 use ichos_core::UndoHost;
 use ichos_wgpu_baseview::baseview::{Event, EventStatus, MouseCursor, WindowContext};
@@ -28,6 +29,7 @@ pub(crate) struct VelloApp<S> {
     host: Arc<UndoHost>,
     input: InputCollector,
     memory: Memory,
+    fonts: Fonts,
     /// The cursor last set, so it's only changed when a widget asks.
     cursor: MouseCursor,
     /// Physical pixels per logical pixel, as of the last frame, for
@@ -44,12 +46,18 @@ pub(crate) struct VelloApp<S> {
 }
 
 impl<S> VelloApp<S> {
-    pub(crate) fn new(inner: Arc<Mutex<Inner<S>>>, host: Arc<UndoHost>, background: Color) -> Self {
+    pub(crate) fn new(
+        inner: Arc<Mutex<Inner<S>>>,
+        host: Arc<UndoHost>,
+        background: Color,
+        fonts: &[&'static [u8]],
+    ) -> Self {
         Self {
             inner,
             host,
             input: InputCollector::default(),
             memory: Memory::default(),
+            fonts: Fonts::new(fonts),
             cursor: MouseCursor::Default,
             scale: 1.0,
             background,
@@ -120,6 +128,7 @@ impl<S: Send + 'static> App for VelloApp<S> {
                 &mut self.user_scene,
                 &input,
                 &mut self.memory,
+                &mut self.fonts,
                 &*self.host,
                 logical,
                 frame.scale,

@@ -2,12 +2,17 @@
 //!
 //! Shows what effects typically need: memory allocated in `prepare`, smoothed
 //! parameters (the delay time glides instead of clicking), a declared tail so
-//! hosts keep processing while echoes ring out, and a generic editor. With
-//! Sync on, the time is a note length (1/8 dotted, say) at the host's tempo.
+//! hosts keep processing while echoes ring out, an output level meter, and an
+//! editor. With Sync on, the time is a note length (1/8 dotted, say) at the
+//! host's tempo.
+//!
+//! The editor is egui by default; build with `--features vello` for one drawn
+//! with Vello.
 
 use ichos::dsp::Smoother;
+use ichos::dsp::monitor::{LevelMeter, MeterBallistics};
 #[cfg(not(feature = "vello"))]
-use ichos::gui::{create_editor, generic_ui, undo_buttons};
+use ichos::gui::{create_editor, generic_ui, level_meter, undo_buttons};
 use ichos::prelude::*;
 use ichos::tempo::{BeatClock, NoteValue};
 
@@ -72,6 +77,8 @@ pub struct Delay {
     time: Smoother,
     feedback: Smoother,
     mix: Smoother,
+    /// Output levels, for the editor's meter.
+    meter: Arc<LevelMeter>,
     /// Set by `reset`: the next block starts at the parameter values instead of
     /// gliding to them (hosts often set parameters just before playback).
     snap: bool,
@@ -88,6 +95,7 @@ impl Default for Delay {
             time: Smoother::new(80.0),
             feedback: Smoother::new(20.0),
             mix: Smoother::new(20.0),
+            meter: Arc::new(LevelMeter::new(2)),
             snap: true,
         }
     }
@@ -186,6 +194,7 @@ impl Plugin for Delay {
             }
             self.write = (self.write + 1) % len;
         }
+        self.meter.write(&[buffer.channel(0), buffer.channel(1)]);
         ProcessStatus::Normal
     }
 
@@ -198,31 +207,41 @@ impl Plugin for Delay {
 
     #[cfg(not(feature = "vello"))]
     fn editor(&mut self) -> Option<Box<dyn Editor>> {
-        Some(create_editor(
-            (380, 250),
-            self.params.clone(),
-            |ui, params| {
-                ui.horizontal(|ui| {
-                    ui.heading("Ichos Delay");
-                    undo_buttons(ui, &**params);
-                });
-                generic_ui(ui, &**params);
-            },
-        ))
+        let state = EditorState::new(self);
+        Some(create_editor((420, 260), state, |ui, state| {
+            ui.horizontal(|ui| {
+                ui.heading("Ichos Delay");
+                undo_buttons(ui, &*state.params);
+            });
+            let dt = ui.input(|i| i.unstable_dt);
+            state.update_meter(dt);
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| generic_ui(ui, &*state.params));
+                if level_meter(ui, state.ballistics.readings(), 150.0).clicked() {
+                    state.ballistics.reset_clip();
+                }
+            });
+        }))
     }
 
-    /// A Vello editor (build with `--features vello`): knobs for time,
-    /// feedback, mix and the synced note length. Labels and switches for
-    /// ping-pong and sync come with the next widgets.
+    /// A Vello editor (build with `--features vello`): labelled knobs, the
+    /// time knob turning into a note-length knob with Sync on, switches for
+    /// ping-pong and sync, and the output meter.
     #[cfg(feature = "vello")]
     fn editor(&mut self) -> Option<Box<dyn Editor>> {
         use ichos::vello::kurbo::{Affine, RoundedRect};
         use ichos::vello::peniko::{Color, Fill, Gradient};
-        use ichos::vello::{Knob, KnobStyle, VelloEditor};
+        use ichos::vello::{Align, Knob, KnobStyle, TextStyle, VelloEditor, layout};
 
-        let params = self.params.clone();
+        let state = EditorState::new(self);
+        let mut last_frame = std::time::Instant::now();
         Some(
-            VelloEditor::new((460, 180), params, |ui, params| {
+            VelloEditor::new((520, 230), state, move |ui, state| {
+                let now = std::time::Instant::now();
+                state.update_meter(now.duration_since(last_frame).as_secs_f32());
+                last_frame = now;
+                let params = &*state.params;
+
                 let (w, h) = (ui.width(), ui.height());
                 let panel = RoundedRect::new(10.0, 10.0, w - 10.0, h - 10.0, 14.0);
                 let shade = Gradient::new_linear((0.0, 10.0), (0.0, h - 10.0)).with_stops([
@@ -232,24 +251,60 @@ impl Plugin for Delay {
                 ui.scene()
                     .fill(Fill::NonZero, Affine::IDENTITY, &shade, None, &panel);
 
-                let y = h / 2.0;
+                let area = layout::inset(ui.rect(), 26.0);
+                let (header, body) = layout::split_top(area, 22.0, 14.0);
+                let title = TextStyle::default().size(15.0).weight(700.0);
+                ui.text_in("Ichos Delay", header, Align::Left, &title);
+                let switches = layout::split_right(header, 200.0, 0.0).1;
+                ui.toggle(&params.ping_pong, (switches.x0, switches.y0 + 2.0));
+                ui.toggle(&params.sync, (switches.x0 + 120.0, switches.y0 + 2.0));
+
+                let (knobs, meter) = layout::split_right(body, 22.0, 22.0);
+                if ui.meter(state.ballistics.readings(), meter).clicked {
+                    state.ballistics.reset_clip();
+                }
+                let cells = layout::columns(knobs, 3, 16.0);
                 let teal = KnobStyle {
                     fill: Color::from_rgb8(0x2c, 0xc4, 0xb0),
                     ..Default::default()
                 };
-                Knob::new(&params.time)
-                    .radius(44.0)
-                    .style(teal)
-                    .show(ui, (w * 0.16, y));
-                ui.knob(&params.feedback, (w * 0.39, y), 38.0);
-                ui.knob(&params.mix, (w * 0.61, y), 38.0);
-                Knob::new(&params.note)
-                    .radius(26.0)
-                    .style(teal)
-                    .show(ui, (w * 0.84, y));
+                // With Sync on, the time is a note length.
+                if params.sync.value() {
+                    Knob::new(&params.note)
+                        .style(teal)
+                        .show_labelled(ui, cells[0]);
+                } else {
+                    Knob::new(&params.time)
+                        .style(teal)
+                        .show_labelled(ui, cells[0]);
+                }
+                Knob::new(&params.feedback).show_labelled(ui, cells[1]);
+                Knob::new(&params.mix).show_labelled(ui, cells[2]);
             })
             .boxed(),
         )
+    }
+}
+
+/// What the editor keeps: the parameters, and the meter's readings.
+struct EditorState {
+    params: Arc<DelayParams>,
+    meter: Arc<LevelMeter>,
+    ballistics: MeterBallistics,
+}
+
+impl EditorState {
+    fn new(delay: &Delay) -> Self {
+        Self {
+            params: delay.params.clone(),
+            meter: delay.meter.clone(),
+            ballistics: MeterBallistics::new(2),
+        }
+    }
+
+    /// Takes the levels measured since the last frame, `dt` seconds ago.
+    fn update_meter(&mut self, dt: f32) {
+        self.ballistics.update(&self.meter.take(), dt);
     }
 }
 

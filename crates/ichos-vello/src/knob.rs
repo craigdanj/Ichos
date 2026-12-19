@@ -1,23 +1,25 @@
 //! A rotary knob bound to a parameter.
 
-use crate::ui::{Drag, Id, Response, Ui};
+use crate::drag::{Axis, drag_value};
+use crate::svg::Svg;
+use crate::text::{Align, TextStyle};
+use crate::ui::{Id, Response, Ui};
 use ichos_params::Param;
-use ichos_wgpu_baseview::baseview::MouseCursor;
 use std::f64::consts::PI;
 use vello::kurbo::{Affine, Arc, Cap, Circle, Line, Point, Rect, Stroke, Vec2};
 use vello::peniko::{Color, Fill, Gradient};
 
 /// Logical pixels of vertical drag that sweep the whole range.
 const DRAG_PIXELS: f32 = 200.0;
-/// How much slower a drag or scroll goes with Shift held.
-const FINE: f32 = 0.1;
-/// How much of the range one line of scrolling moves, for continuous values.
-const SCROLL_STEP: f32 = 0.02;
 
 /// Where the knob's range starts: 135 degrees anticlockwise from straight up.
 const START: f64 = 0.75 * PI;
 /// How far the range sweeps, clockwise: 270 degrees.
 const SWEEP: f64 = 1.5 * PI;
+/// Straight up, the angle an SVG pointer is drawn at.
+const UP: f64 = 1.5 * PI;
+/// The space between a knob and its labels.
+const LABEL_GAP: f64 = 4.0;
 
 /// The colours and proportions of a [`Knob`].
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -34,8 +36,13 @@ pub struct KnobStyle {
     pub outline: Color,
     /// The pointer line.
     pub pointer: Color,
-    /// The arc's width as a fraction of the knob's radius.
+    /// The arc's width as a fraction of the knob's radius. 0 leaves the arc
+    /// out (for an SVG skin with its own).
     pub arc_width: f64,
+    /// The parameter's name, above the knob, in [`Knob::show_labelled`].
+    pub label: TextStyle,
+    /// The parameter's value, below the knob, in [`Knob::show_labelled`].
+    pub value: TextStyle,
 }
 
 impl Default for KnobStyle {
@@ -48,6 +55,18 @@ impl Default for KnobStyle {
             outline: Color::from_rgb8(0x12, 0x13, 0x16),
             pointer: Color::from_rgb8(0xec, 0xec, 0xec),
             arc_width: 0.12,
+            label: TextStyle {
+                size: 11.0,
+                weight: 600.0,
+                color: Color::from_rgb8(0x9a, 0xa1, 0xac),
+                ..TextStyle::default()
+            },
+            value: TextStyle {
+                size: 12.0,
+                weight: 500.0,
+                color: Color::from_rgb8(0xe2, 0xe5, 0xe9),
+                ..TextStyle::default()
+            },
         }
     }
 }
@@ -59,14 +78,19 @@ impl Default for KnobStyle {
 /// automation gesture and one undo step. Stepped parameters snap to their
 /// steps.
 ///
+/// It's drawn in code in a [`KnobStyle`], or from SVG artwork with
+/// [`svg`](Self::svg).
+///
 /// ```no_run
 /// # fn draw(ui: &mut ichos_vello::Ui, gain: &ichos_params::FloatParam) {
-/// use ichos_vello::{Knob, KnobStyle};
+/// use ichos_vello::{Knob, KnobStyle, kurbo::Rect};
 /// ui.knob(gain, (80.0, 80.0), 40.0);
 /// Knob::new(gain)
 ///     .radius(24.0)
 ///     .style(KnobStyle { fill: ichos_vello::peniko::Color::from_rgb8(0x40, 0xa0, 0xf0), ..Default::default() })
 ///     .show(ui, (200.0, 80.0));
+/// // With its name above and value below, as big as fits the rectangle.
+/// Knob::new(gain).show_labelled(ui, Rect::new(260.0, 20.0, 340.0, 140.0));
 /// # }
 /// ```
 #[derive(Clone, Copy)]
@@ -75,6 +99,7 @@ pub struct Knob<'p> {
     radius: f64,
     style: KnobStyle,
     id: Option<Id>,
+    skin: Option<(&'p Svg, &'p Svg)>,
 }
 
 impl std::fmt::Debug for Knob<'_> {
@@ -94,6 +119,7 @@ impl<'p> Knob<'p> {
             radius: 32.0,
             style: KnobStyle::default(),
             id: None,
+            skin: None,
         }
     }
 
@@ -109,6 +135,16 @@ impl<'p> Knob<'p> {
         self
     }
 
+    /// Draws the knob from SVG artwork instead: `body`, which stays still,
+    /// and `pointer`, drawn pointing straight up and turned to the value.
+    /// Both are fitted to the same square inside the value arc (leave the
+    /// arc out with a [`KnobStyle::arc_width`] of 0), so draw them at the
+    /// same size, centred on the point they turn about.
+    pub fn svg(mut self, body: &'p Svg, pointer: &'p Svg) -> Self {
+        self.skin = Some((body, pointer));
+        self
+    }
+
     /// Its id, needed only for a second widget on the same parameter.
     pub fn id(mut self, id: Id) -> Self {
         self.id = Some(id);
@@ -118,94 +154,64 @@ impl<'p> Knob<'p> {
     /// Handles the mouse and draws the knob centred on `center`.
     pub fn show(self, ui: &mut Ui<'_>, center: impl Into<Point>) -> Response {
         let center = center.into();
-        let param = self.param;
-        let radius = self.radius;
+        let (param, radius) = (self.param, self.radius);
         let id = self.id.unwrap_or_else(|| Id::param(param));
-        let (scene, input, memory, host) = ui.parts();
-
-        let hovered = input.pointer.is_some_and(|p| p.distance(center) <= radius);
-        let steps = param.step_count().filter(|&n| n > 0);
-        let snap = |v: f32| match steps {
-            Some(n) => (v * n as f32).round() / n as f32,
-            None => v,
-        };
-        let edit_once = |value: f32| {
-            host.begin_edit(param);
-            host.set_param(param, value);
-            host.end_edit(param);
-        };
-        let mut changed = false;
-
-        let free = memory.drag.is_none_or(|d| d.id == id);
-        if let Some(at) = input
-            .pressed
-            .filter(|at| at.distance(center) <= radius && free)
-        {
-            if input.double_clicked || input.alt {
-                memory.drag = None;
-                edit_once(param.default_normalized());
-                changed = true;
-            } else {
-                memory.drag = Some(Drag {
-                    id,
-                    last_y: at.y,
-                    raw: param.normalized(),
-                    begun: false,
-                });
+        let hit = |p: Point| p.distance(center) <= radius;
+        let act = drag_value(ui, param, id, hit, Axis::Vertical, DRAG_PIXELS);
+        let lit = act.hovered || act.dragged;
+        let value = param.normalized() as f64;
+        match self.skin {
+            None => draw(ui.scene(), center, radius, value, &self.style, lit),
+            Some((body, pointer)) => {
+                let inner = draw_arc(ui.scene(), center, radius, value, &self.style, lit);
+                let square = Rect::from_center_size(center, (inner * 2.0, inner * 2.0));
+                ui.svg(body, square);
+                let turn = Affine::rotate_about(START + SWEEP * value - UP, center);
+                ui.svg_with(pointer, turn * pointer.fit(square));
             }
-        }
-
-        if let Some(drag) = memory.drag.as_mut().filter(|d| d.id == id) {
-            if let Some(pointer) = input.pointer {
-                let speed = if input.shift { FINE } else { 1.0 } / DRAG_PIXELS;
-                drag.raw = (drag.raw - (pointer.y - drag.last_y) as f32 * speed).clamp(0.0, 1.0);
-                drag.last_y = pointer.y;
-                let value = snap(drag.raw);
-                if value != param.normalized() {
-                    if !drag.begun {
-                        host.begin_edit(param);
-                        drag.begun = true;
-                    }
-                    host.set_param(param, value);
-                    changed = true;
-                }
-            }
-            if input.released {
-                if drag.begun {
-                    host.end_edit(param);
-                }
-                memory.drag = None;
-            }
-        } else if hovered && input.scroll != 0.0 && memory.drag.is_none() {
-            let lines = input.scroll as f32;
-            let delta = match steps {
-                Some(n) => lines.signum() / n as f32,
-                None => lines * SCROLL_STEP * if input.shift { FINE } else { 1.0 },
-            };
-            let value = snap((param.normalized() + delta).clamp(0.0, 1.0));
-            if value != param.normalized() {
-                edit_once(value);
-                changed = true;
-            }
-        }
-
-        let dragged = memory.drag.is_some_and(|d| d.id == id);
-        draw(
-            scene,
-            center,
-            radius,
-            param.normalized() as f64,
-            &self.style,
-            hovered || dragged,
-        );
-        if hovered || dragged {
-            ui.set_cursor(MouseCursor::NsResize);
         }
         Response {
             rect: Rect::from_center_size(center, (radius * 2.0, radius * 2.0)),
-            hovered,
-            dragged,
-            changed,
+            hovered: act.hovered,
+            dragged: act.dragged,
+            changed: act.changed,
+            clicked: act.clicked,
+        }
+    }
+
+    /// Shows the knob as big as fits in `cell` with the parameter's name
+    /// above it and its value (with unit) below, centred. The knob's
+    /// [`radius`](Self::radius) is ignored.
+    pub fn show_labelled(self, ui: &mut Ui<'_>, cell: Rect) -> Response {
+        let style = self.style;
+        let name_height = ui.text_size("Ag", &style.label).height;
+        let value_height = ui.text_size("Ag", &style.value).height;
+        let room = cell.height() - name_height - value_height - 2.0 * LABEL_GAP;
+        let radius = (cell.width() / 2.0).min(room / 2.0).max(4.0);
+        let center = Point::new(
+            cell.center().x,
+            cell.y0 + name_height + LABEL_GAP + room / 2.0,
+        );
+        let response = self.radius(radius).show(ui, center);
+
+        let top = center.y - radius - LABEL_GAP - name_height;
+        let name = ui.text(
+            self.param.name(),
+            (center.x, top),
+            Align::Center,
+            &style.label,
+        );
+        let value_style = if response.hovered || response.dragged {
+            style.value.color(lighten(style.value.color, 0.6))
+        } else {
+            style.value
+        };
+        let text = crate::value_text(self.param);
+        let below = center.y + radius + LABEL_GAP;
+        let value = ui.text(&text, (center.x, below), Align::Center, &value_style);
+        Response {
+            rect: response.rect.union(name).union(value),
+            ..response
         }
     }
 }
@@ -219,7 +225,7 @@ impl Ui<'_> {
 }
 
 /// Lightens a colour towards white by `amount` (0 to 1).
-fn lighten(color: Color, amount: f32) -> Color {
+pub(crate) fn lighten(color: Color, amount: f32) -> Color {
     let [r, g, b, a] = color.components;
     Color::new([
         r + (1.0 - r) * amount,
@@ -229,14 +235,19 @@ fn lighten(color: Color, amount: f32) -> Color {
     ])
 }
 
-fn draw(
+/// Draws the track and value arc. Returns the radius left inside them for
+/// the body.
+fn draw_arc(
     scene: &mut vello::Scene,
     center: Point,
     radius: f64,
     value: f64,
     style: &KnobStyle,
     lit: bool,
-) {
+) -> f64 {
+    if style.arc_width <= 0.0 {
+        return radius;
+    }
     let arc_width = (radius * style.arc_width).max(1.5);
     let arc_radius = radius - arc_width / 2.0;
     let arc_stroke = Stroke::new(arc_width).with_caps(Cap::Round);
@@ -251,8 +262,18 @@ fn draw(
         let arc = Arc::new(center, (arc_radius, arc_radius), START, SWEEP * value, 0.0);
         scene.stroke(&arc_stroke, Affine::IDENTITY, fill, None, &arc);
     }
+    radius - arc_width - (radius * 0.08).max(2.0)
+}
 
-    let body_radius = radius - arc_width - (radius * 0.08).max(2.0);
+fn draw(
+    scene: &mut vello::Scene,
+    center: Point,
+    radius: f64,
+    value: f64,
+    style: &KnobStyle,
+    lit: bool,
+) {
+    let body_radius = draw_arc(scene, center, radius, value, style, lit);
     let body = Circle::new(center, body_radius);
     let light = if lit {
         lighten(style.body_light, 0.08)
@@ -292,231 +313,177 @@ fn draw(
 mod tests {
     use super::*;
     use crate::input::Input;
-    use crate::ui::Memory;
-    use ichos_core::GuiHost;
-    use ichos_params::{FloatParam, FloatRange, IntParam};
-    use std::sync::Mutex;
-
-    /// Records the edits a widget sends, and applies them.
-    #[derive(Default)]
-    struct Recorder(Mutex<Vec<String>>);
-
-    impl Recorder {
-        fn take(&self) -> Vec<String> {
-            std::mem::take(&mut self.0.lock().unwrap())
-        }
-    }
-
-    impl GuiHost for Recorder {
-        fn begin_edit(&self, _: &dyn Param) {
-            self.0.lock().unwrap().push("begin".into());
-        }
-        fn set_param(&self, param: &dyn Param, normalized: f32) {
-            param.set_normalized(normalized);
-            self.0.lock().unwrap().push(format!("set {normalized:.3}"));
-        }
-        fn end_edit(&self, _: &dyn Param) {
-            self.0.lock().unwrap().push("end".into());
-        }
-    }
+    use crate::testing::{Bench, at, bipolar, drag_to, press, release};
+    use ichos_params::IntParam;
 
     const CENTRE: Point = Point::new(100.0, 100.0);
 
-    fn gain() -> FloatParam {
-        FloatParam::new(
-            "gain",
-            "Gain",
-            0.0,
-            FloatRange::Linear {
-                min: -1.0,
-                max: 1.0,
-            },
-        )
-    }
-
     /// Runs one frame with `input` and returns the knob's response.
-    fn frame(param: &dyn Param, host: &Recorder, memory: &mut Memory, input: Input) -> Response {
-        let mut scene = vello::Scene::new();
-        let mut ui = Ui::new(&mut scene, &input, memory, host, (200.0, 200.0), 1.0);
-        ui.knob(param, CENTRE, 40.0)
-    }
-
-    fn at(x: f64, y: f64) -> Input {
-        Input {
-            pointer: Some(Point::new(x, y)),
-            ..Default::default()
-        }
-    }
-
-    fn press(x: f64, y: f64) -> Input {
-        Input {
-            pressed: Some(Point::new(x, y)),
-            primary_down: true,
-            ..at(x, y)
-        }
-    }
-
-    fn drag_to(x: f64, y: f64) -> Input {
-        Input {
-            primary_down: true,
-            ..at(x, y)
-        }
-    }
-
-    fn release(x: f64, y: f64) -> Input {
-        Input {
-            released: true,
-            ..at(x, y)
-        }
+    fn frame(bench: &mut Bench, param: &dyn Param, input: Input) -> Response {
+        bench.frame(input, |ui| ui.knob(param, CENTRE, 40.0))
     }
 
     #[test]
     fn dragging_up_turns_it_up_in_one_gesture() {
-        let (param, host, mut memory) = (gain(), Recorder::default(), Memory::default());
+        let (param, mut b) = (bipolar("gain"), Bench::new());
         assert_eq!(param.normalized(), 0.5);
 
-        let r = frame(&param, &host, &mut memory, press(100.0, 100.0));
-        assert!(r.dragged && !r.changed);
-        let r = frame(&param, &host, &mut memory, drag_to(100.0, 60.0));
-        assert!(r.changed);
+        let r = frame(&mut b, &param, press(100.0, 100.0));
+        assert!(r.dragged && r.clicked && !r.changed);
+        let r = frame(&mut b, &param, drag_to(100.0, 60.0));
+        assert!(r.changed && !r.clicked);
         // 40 px of a 200 px sweep.
         assert!((param.normalized() - 0.7).abs() < 1e-5);
-        let r = frame(&param, &host, &mut memory, release(100.0, 60.0));
+        let r = frame(&mut b, &param, release(100.0, 60.0));
         assert!(!r.dragged);
-        assert_eq!(host.take(), ["begin", "set 0.700", "end"]);
+        assert_eq!(b.host.take(), ["begin", "set 0.700", "end"]);
     }
 
     #[test]
     fn shift_drags_finely_and_the_range_clamps() {
-        let (param, host, mut memory) = (gain(), Recorder::default(), Memory::default());
-        frame(&param, &host, &mut memory, press(100.0, 100.0));
+        let (param, mut b) = (bipolar("gain"), Bench::new());
+        frame(&mut b, &param, press(100.0, 100.0));
         let fine = Input {
             shift: true,
             ..drag_to(100.0, 60.0)
         };
-        frame(&param, &host, &mut memory, fine);
+        frame(&mut b, &param, fine);
         assert!((param.normalized() - 0.52).abs() < 1e-5);
-        frame(&param, &host, &mut memory, drag_to(100.0, -1000.0));
+        frame(&mut b, &param, drag_to(100.0, -1000.0));
         assert_eq!(param.normalized(), 1.0);
-        frame(&param, &host, &mut memory, release(100.0, -1000.0));
-        assert_eq!(host.take(), ["begin", "set 0.520", "set 1.000", "end"]);
+        frame(&mut b, &param, release(100.0, -1000.0));
+        assert_eq!(b.host.take(), ["begin", "set 0.520", "set 1.000", "end"]);
     }
 
     #[test]
     fn a_click_that_moves_nothing_sends_nothing() {
-        let (param, host, mut memory) = (gain(), Recorder::default(), Memory::default());
-        let r = frame(&param, &host, &mut memory, press(100.0, 100.0));
+        let (param, mut b) = (bipolar("gain"), Bench::new());
+        let r = frame(&mut b, &param, press(100.0, 100.0));
         assert!(r.dragged);
-        frame(&param, &host, &mut memory, release(100.0, 100.0));
-        assert!(host.take().is_empty());
+        frame(&mut b, &param, release(100.0, 100.0));
+        assert!(b.host.take().is_empty());
     }
 
     #[test]
     fn a_press_outside_does_nothing() {
-        let (param, host, mut memory) = (gain(), Recorder::default(), Memory::default());
-        frame(&param, &host, &mut memory, press(10.0, 10.0));
-        frame(&param, &host, &mut memory, drag_to(10.0, -100.0));
-        frame(&param, &host, &mut memory, release(10.0, -100.0));
+        let (param, mut b) = (bipolar("gain"), Bench::new());
+        let r = frame(&mut b, &param, press(10.0, 10.0));
+        assert!(!r.clicked);
+        frame(&mut b, &param, drag_to(10.0, -100.0));
+        frame(&mut b, &param, release(10.0, -100.0));
         assert_eq!(param.normalized(), 0.5);
-        assert!(host.take().is_empty());
+        assert!(b.host.take().is_empty());
     }
 
     #[test]
     fn double_click_and_alt_click_reset() {
-        let (param, host, mut memory) = (gain(), Recorder::default(), Memory::default());
+        let (param, mut b) = (bipolar("gain"), Bench::new());
         param.set_normalized(0.9);
         let double = Input {
             double_clicked: true,
             ..press(100.0, 100.0)
         };
-        let r = frame(&param, &host, &mut memory, double);
+        let r = frame(&mut b, &param, double);
         assert!(r.changed && !r.dragged);
         assert_eq!(param.normalized(), 0.5);
-        frame(&param, &host, &mut memory, release(100.0, 100.0));
-        assert_eq!(host.take(), ["begin", "set 0.500", "end"]);
+        frame(&mut b, &param, release(100.0, 100.0));
+        assert_eq!(b.host.take(), ["begin", "set 0.500", "end"]);
 
         param.set_normalized(0.1);
         let alt = Input {
             alt: true,
             ..press(100.0, 100.0)
         };
-        frame(&param, &host, &mut memory, alt);
+        frame(&mut b, &param, alt);
         assert_eq!(param.normalized(), 0.5);
-        assert_eq!(host.take(), ["begin", "set 0.500", "end"]);
+        assert_eq!(b.host.take(), ["begin", "set 0.500", "end"]);
+        // Resetting what's already the default sends nothing.
+        let alt = Input {
+            alt: true,
+            ..press(100.0, 100.0)
+        };
+        frame(&mut b, &param, alt);
+        assert!(b.host.take().is_empty());
     }
 
     #[test]
     fn scrolling_over_it_nudges_the_value() {
-        let (param, host, mut memory) = (gain(), Recorder::default(), Memory::default());
+        let (param, mut b) = (bipolar("gain"), Bench::new());
         let scroll = Input {
             scroll: 2.0,
             ..at(100.0, 100.0)
         };
-        let r = frame(&param, &host, &mut memory, scroll.clone());
+        let r = frame(&mut b, &param, scroll.clone());
         assert!(r.hovered && r.changed);
         assert!((param.normalized() - 0.54).abs() < 1e-5);
         // Not when the pointer is elsewhere.
-        frame(
-            &param,
-            &host,
-            &mut memory,
-            Input {
-                pointer: Some(Point::ORIGIN),
-                ..scroll
-            },
-        );
-        assert_eq!(host.take(), ["begin", "set 0.540", "end"]);
+        let elsewhere = Input {
+            pointer: Some(Point::ORIGIN),
+            ..scroll
+        };
+        frame(&mut b, &param, elsewhere);
+        assert_eq!(b.host.take(), ["begin", "set 0.540", "end"]);
     }
 
     #[test]
     fn stepped_parameters_snap() {
-        let (host, mut memory) = (Recorder::default(), Memory::default());
+        let mut b = Bench::new();
         let param = IntParam::new("voices", "Voices", 1, 1..=5);
         assert_eq!(param.normalized(), 0.0);
-        frame(&param, &host, &mut memory, press(100.0, 100.0));
+        frame(&mut b, &param, press(100.0, 100.0));
         // 20 px is 0.1 of the range, 0.4 of a step: still the first value.
-        frame(&param, &host, &mut memory, drag_to(100.0, 80.0));
+        frame(&mut b, &param, drag_to(100.0, 80.0));
         assert_eq!(param.normalized(), 0.0);
         // 60 px is 0.3, 1.2 steps: rounds to the second value.
-        frame(&param, &host, &mut memory, drag_to(100.0, 40.0));
+        frame(&mut b, &param, drag_to(100.0, 40.0));
         assert_eq!(param.normalized(), 0.25);
-        frame(&param, &host, &mut memory, release(100.0, 40.0));
-        assert_eq!(host.take(), ["begin", "set 0.250", "end"]);
+        frame(&mut b, &param, release(100.0, 40.0));
+        assert_eq!(b.host.take(), ["begin", "set 0.250", "end"]);
 
         let scroll = Input {
             scroll: -1.0,
             ..at(100.0, 100.0)
         };
-        frame(&param, &host, &mut memory, scroll);
+        frame(&mut b, &param, scroll);
         assert_eq!(param.normalized(), 0.0);
     }
 
     #[test]
     fn a_drag_stays_with_its_knob() {
-        let (host, mut memory) = (Recorder::default(), Memory::default());
-        let (a, b) = (
-            gain(),
-            FloatParam::new(
-                "pan",
-                "Pan",
-                0.0,
-                FloatRange::Linear {
-                    min: -1.0,
-                    max: 1.0,
-                },
-            ),
-        );
-        let both = |memory: &mut Memory, input: Input| {
-            let mut scene = vello::Scene::new();
-            let mut ui = Ui::new(&mut scene, &input, memory, &host, (400.0, 200.0), 1.0);
-            ui.knob(&a, CENTRE, 40.0);
-            // The second knob sits where the drag passes over.
-            ui.knob(&b, (100.0, 40.0), 40.0);
+        let mut b = Bench::new();
+        let (gain, pan) = (bipolar("gain"), bipolar("pan"));
+        let mut both = |input: Input| {
+            b.frame(input, |ui| {
+                ui.knob(&gain, CENTRE, 40.0);
+                // The second knob sits where the drag passes over.
+                ui.knob(&pan, (100.0, 40.0), 40.0);
+            })
         };
-        both(&mut memory, press(100.0, 100.0));
-        both(&mut memory, drag_to(100.0, 40.0));
-        both(&mut memory, release(100.0, 40.0));
-        assert!((a.normalized() - 0.8).abs() < 1e-5);
-        assert_eq!(b.normalized(), 0.5);
+        both(press(100.0, 100.0));
+        both(drag_to(100.0, 40.0));
+        both(release(100.0, 40.0));
+        assert!((gain.normalized() - 0.8).abs() < 1e-5);
+        assert_eq!(pan.normalized(), 0.5);
+    }
+
+    #[test]
+    fn a_labelled_knob_fits_its_cell_and_drags_like_any_other() {
+        let (param, mut b) = (bipolar("gain"), Bench::new());
+        let cell = Rect::new(20.0, 20.0, 120.0, 180.0);
+        let r = b.frame(at(0.0, 0.0), |ui| Knob::new(&param).show_labelled(ui, cell));
+        assert!(
+            cell.contains(r.rect.origin()) && r.rect.x1 <= cell.x1 && r.rect.y1 <= cell.y1 + 1.0
+        );
+        // Its name is above the knob and its value below: the response
+        // covers more height than width.
+        assert!(r.rect.height() > r.rect.width());
+        let centre = cell.center();
+        b.frame(press(centre.x, centre.y), |ui| {
+            Knob::new(&param).show_labelled(ui, cell)
+        });
+        b.frame(drag_to(centre.x, centre.y - 20.0), |ui| {
+            Knob::new(&param).show_labelled(ui, cell)
+        });
+        assert!(param.normalized() > 0.5);
     }
 }
