@@ -90,9 +90,13 @@ fn library_file(pkg: &Package, release: bool, triple: Option<&str>) -> PathBuf {
 }
 
 /// Builds the plugin library, for the host or for one `--target` triple.
-fn build_library(pkg: &Package, release: bool, triple: Option<&str>) -> Result<PathBuf> {
+fn build_library(pkg: &Package, opts: &crate::Options, triple: Option<&str>) -> Result<PathBuf> {
+    let release = opts.release;
     let mut build = Command::new(cargo());
     build.args(["build", "-p", &pkg.name, "--lib"]);
+    if let Some(features) = &opts.features {
+        build.args(["--features", features]);
+    }
     if let Some(t) = triple {
         build.args(["--target", t]);
     }
@@ -113,7 +117,8 @@ fn build_library(pkg: &Package, release: bool, triple: Option<&str>) -> Result<P
 }
 
 /// Builds for Apple silicon and Intel and merges the two with `lipo`.
-fn universal_library(pkg: &Package, release: bool) -> Result<PathBuf> {
+fn universal_library(pkg: &Package, opts: &crate::Options) -> Result<PathBuf> {
+    let release = opts.release;
     let missing = missing_targets()?;
     if !missing.is_empty() {
         return Err(format!(
@@ -124,7 +129,7 @@ fn universal_library(pkg: &Package, release: bool) -> Result<PathBuf> {
     }
     let halves = MAC_TARGETS
         .iter()
-        .map(|t| build_library(pkg, release, Some(t)))
+        .map(|t| build_library(pkg, opts, Some(t)))
         .collect::<Result<Vec<_>>>()?;
     let lib = library_file(pkg, release, Some("universal-apple-darwin"));
     std::fs::create_dir_all(lib.parent().unwrap()).map_err(|e| e.to_string())?;
@@ -171,9 +176,9 @@ pub(crate) fn bundle(opts: &Options) -> Result<Vec<Bundle>> {
         }
     }
     let lib = if opts.universal {
-        universal_library(&pkg, opts.release)?
+        universal_library(&pkg, opts)?
     } else {
-        build_library(&pkg, opts.release, None)?
+        build_library(&pkg, opts, None)?
     };
     let out = pkg.target_dir.join("bundled");
     std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;

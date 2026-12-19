@@ -2,9 +2,9 @@
 //!
 //! ```text
 //! cargo ichos new <name> [--template synth|effect|distortion|midi-effect] [--ichos-path <path>]
-//! cargo ichos bundle <package> [--format clap,vst3,lv2,au | all] [--release] [--universal]
-//! cargo ichos install <package> [--format ...] [--release] [--universal]
-//! cargo ichos validate <package> [--format ...] [--release] [--universal]
+//! cargo ichos bundle <package> [--format clap,vst3,lv2,au | all] [--release] [--universal] [--features <list>]
+//! cargo ichos install <package> [--format ...] [--release] [--universal] [--features <list>]
+//! cargo ichos validate <package> [--format ...] [--release] [--universal] [--features <list>]
 //! cargo ichos sign <package> --identity <id> [--notarize <keychain-profile>]   (macOS)
 //! ```
 //!
@@ -68,15 +68,17 @@ pub(crate) struct Options {
     pub release: bool,
     /// macOS: build arm64 and x86_64 and merge them into one binary.
     pub universal: bool,
+    /// Cargo features to build the plugin with, as `--features` takes them.
+    pub features: Option<String>,
 }
 
 pub(crate) type Result<T> = std::result::Result<T, String>;
 
 const USAGE: &str = "\
 cargo ichos new <name> [--template synth|effect|distortion|midi-effect] [--ichos-path <path>]
-cargo ichos bundle <package> [--format clap,vst3,lv2,au | all] [--release] [--universal]
-cargo ichos install <package> [--format ...] [--release] [--universal]
-cargo ichos validate <package> [--format ...] [--release] [--universal]
+cargo ichos bundle <package> [--format clap,vst3,lv2,au | all] [--release] [--universal] [--features <list>]
+cargo ichos install <package> [--format ...] [--release] [--universal] [--features <list>]
+cargo ichos validate <package> [--format ...] [--release] [--universal] [--features <list>]
 cargo ichos sign <package> --identity <codesign identity> [--notarize <keychain profile>] [--universal]";
 
 fn main() -> ExitCode {
@@ -125,6 +127,7 @@ fn options(mut args: Vec<String>) -> Result<(Options, Vec<String>)> {
     };
     let release = take_flag(&mut args, "--release");
     let universal = take_flag(&mut args, "--universal");
+    let features = take_value(&mut args, "--features")?;
     if universal && !cfg!(target_os = "macos") {
         return Err("--universal builds macOS binaries, so it only works on macOS".into());
     }
@@ -139,6 +142,7 @@ fn options(mut args: Vec<String>) -> Result<(Options, Vec<String>)> {
             formats_given,
             release,
             universal,
+            features,
         },
         args,
     ))

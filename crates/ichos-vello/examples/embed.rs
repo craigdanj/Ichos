@@ -5,58 +5,76 @@
 //! the editor as its own top-level window instead).
 
 use ichos_core::{DirectHost, Editor, EditorWindow, ParentWindow};
-use ichos_vello::kurbo::{Affine, Circle, Line, Point, RoundedRect, Stroke};
+use ichos_params::{FloatParam, FloatRange, IntParam};
+use ichos_vello::kurbo::{Affine, RoundedRect};
 use ichos_vello::peniko::{Color, Fill, Gradient};
-use ichos_vello::{DrawContext, Scene, VelloEditor};
+use ichos_vello::{Knob, KnobStyle, Ui, VelloEditor};
 use ichos_wgpu_baseview::baseview::{
     self, Event, EventStatus, HandlerError, Window, WindowContext, WindowHandler, WindowSettings,
     WindowSize, dpi::LogicalSize,
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::sync::Arc;
-use std::time::Instant;
 
-/// A knob that sweeps on its own, so redraws are visible.
-fn draw(scene: &mut Scene, cx: &DrawContext, start: &mut Instant) {
-    let panel = RoundedRect::new(12.0, 12.0, cx.width - 12.0, cx.height - 12.0, 14.0);
-    let shade = Gradient::new_linear((0.0, 12.0), (0.0, cx.height - 12.0)).with_stops([
+struct Params {
+    gain: FloatParam,
+    mix: FloatParam,
+    mode: IntParam,
+}
+
+/// A panel with three knobs: drag them, scroll over them, double-click to
+/// reset. The last one has five steps.
+fn draw(ui: &mut Ui<'_>, params: &mut Arc<Params>) {
+    let (w, h) = (ui.width(), ui.height());
+    let panel = RoundedRect::new(12.0, 12.0, w - 12.0, h - 12.0, 14.0);
+    let shade = Gradient::new_linear((0.0, 12.0), (0.0, h - 12.0)).with_stops([
         Color::from_rgb8(0x3a, 0x3f, 0x48),
         Color::from_rgb8(0x24, 0x27, 0x2d),
     ]);
-    scene.fill(Fill::NonZero, Affine::IDENTITY, &shade, None, &panel);
+    ui.scene()
+        .fill(Fill::NonZero, Affine::IDENTITY, &shade, None, &panel);
 
-    let centre = Point::new(cx.width / 2.0, cx.height / 2.0);
-    let radius = 56.0;
-    let body = Gradient::new_radial(centre - (16.0, 20.0), radius as f32 * 1.4).with_stops([
-        Color::from_rgb8(0x5c, 0x63, 0x70),
-        Color::from_rgb8(0x1b, 0x1d, 0x22),
-    ]);
-    scene.fill(
-        Fill::NonZero,
-        Affine::IDENTITY,
-        &body,
-        None,
-        &Circle::new(centre, radius),
-    );
-
-    let value = (start.elapsed().as_secs_f64() * 0.5).sin() * 0.5 + 0.5;
-    let angle = (-135.0 + 270.0 * value).to_radians();
-    let tip = centre
-        + (
-            angle.sin() * (radius - 10.0),
-            -angle.cos() * (radius - 10.0),
-        );
-    scene.stroke(
-        &Stroke::new(5.0).with_caps(ichos_vello::kurbo::Cap::Round),
-        Affine::IDENTITY,
-        Color::from_rgb8(0xf0, 0x8a, 0x2c),
-        None,
-        &Line::new(centre, tip),
-    );
+    let y = h / 2.0;
+    ui.knob(&params.gain, (w * 0.22, y), 44.0);
+    Knob::new(&params.mix)
+        .radius(44.0)
+        .style(KnobStyle {
+            fill: Color::from_rgb8(0x3c, 0xa8, 0xf0),
+            ..Default::default()
+        })
+        .show(ui, (w * 0.5, y));
+    Knob::new(&params.mode)
+        .radius(30.0)
+        .style(KnobStyle {
+            fill: Color::from_rgb8(0x8c, 0xd0, 0x5a),
+            ..Default::default()
+        })
+        .show(ui, (w * 0.78, y));
 }
 
-fn editor() -> VelloEditor<Instant> {
-    VelloEditor::new((320, 200), Instant::now(), draw).with_resizing((200, 150))
+fn editor() -> VelloEditor<Arc<Params>> {
+    let params = Arc::new(Params {
+        gain: FloatParam::new(
+            "gain",
+            "Gain",
+            0.0,
+            FloatRange::Linear {
+                min: -60.0,
+                max: 12.0,
+            },
+        ),
+        mix: FloatParam::new(
+            "mix",
+            "Mix",
+            50.0,
+            FloatRange::Linear {
+                min: 0.0,
+                max: 100.0,
+            },
+        ),
+        mode: IntParam::new("mode", "Mode", 1, 1..=5),
+    });
+    VelloEditor::new((420, 180), params, draw).with_resizing((300, 140))
 }
 
 /// The "DAW" window: draws nothing itself, and holds the embedded editor.
@@ -97,7 +115,7 @@ fn main() {
     }
     let settings = WindowSettings::new()
         .with_title("Fake DAW: embedded Ichos Vello editor")
-        .with_size(LogicalSize::new(320.0, 200.0));
+        .with_size(LogicalSize::new(420.0, 180.0));
     let window = Window::create(settings, |window| {
         let editor = editor()
             .attach(parent_of(&window), Arc::new(DirectHost), 1.0)

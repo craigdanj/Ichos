@@ -10,13 +10,17 @@ authors.workspace = true
 
 [dependencies]
 ichos-core.workspace = true
+ichos-params.workspace = true
 ichos-wgpu-baseview = { path = "../ichos-wgpu-baseview", version = "0.2.0" }
 vello = "0.12.1"
+# The version baseview uses for its event modifiers.
+keyboard-types = { version = "0.8.3", default-features = false }
 raw-window-handle = "0.6"
 log = "0.4"
 
 [dev-dependencies]
 env_logger = "0.11"
+ichos-host.workspace = true
 
 [lints]
 workspace = true

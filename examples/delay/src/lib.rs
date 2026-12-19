@@ -6,6 +6,7 @@
 //! Sync on, the time is a note length (1/8 dotted, say) at the host's tempo.
 
 use ichos::dsp::Smoother;
+#[cfg(not(feature = "vello"))]
 use ichos::gui::{create_editor, generic_ui, undo_buttons};
 use ichos::prelude::*;
 use ichos::tempo::{BeatClock, NoteValue};
@@ -195,6 +196,7 @@ impl Plugin for Delay {
         Tail::Samples((MAX_SECONDS * echoes * self.sample_rate) as u32)
     }
 
+    #[cfg(not(feature = "vello"))]
     fn editor(&mut self) -> Option<Box<dyn Editor>> {
         Some(create_editor(
             (380, 250),
@@ -207,6 +209,47 @@ impl Plugin for Delay {
                 generic_ui(ui, &**params);
             },
         ))
+    }
+
+    /// A Vello editor (build with `--features vello`): knobs for time,
+    /// feedback, mix and the synced note length. Labels and switches for
+    /// ping-pong and sync come with the next widgets.
+    #[cfg(feature = "vello")]
+    fn editor(&mut self) -> Option<Box<dyn Editor>> {
+        use ichos::vello::kurbo::{Affine, RoundedRect};
+        use ichos::vello::peniko::{Color, Fill, Gradient};
+        use ichos::vello::{Knob, KnobStyle, VelloEditor};
+
+        let params = self.params.clone();
+        Some(
+            VelloEditor::new((460, 180), params, |ui, params| {
+                let (w, h) = (ui.width(), ui.height());
+                let panel = RoundedRect::new(10.0, 10.0, w - 10.0, h - 10.0, 14.0);
+                let shade = Gradient::new_linear((0.0, 10.0), (0.0, h - 10.0)).with_stops([
+                    Color::from_rgb8(0x2f, 0x3a, 0x44),
+                    Color::from_rgb8(0x1d, 0x23, 0x29),
+                ]);
+                ui.scene()
+                    .fill(Fill::NonZero, Affine::IDENTITY, &shade, None, &panel);
+
+                let y = h / 2.0;
+                let teal = KnobStyle {
+                    fill: Color::from_rgb8(0x2c, 0xc4, 0xb0),
+                    ..Default::default()
+                };
+                Knob::new(&params.time)
+                    .radius(44.0)
+                    .style(teal)
+                    .show(ui, (w * 0.16, y));
+                ui.knob(&params.feedback, (w * 0.39, y), 38.0);
+                ui.knob(&params.mix, (w * 0.61, y), 38.0);
+                Knob::new(&params.note)
+                    .radius(26.0)
+                    .style(teal)
+                    .show(ui, (w * 0.84, y));
+            })
+            .boxed(),
+        )
     }
 }
 

@@ -4,9 +4,11 @@
 //! support, so each frame renders to an intermediate texture and blits that
 //! to the window.
 
-use crate::{DrawContext, Inner};
+use crate::Inner;
+use crate::input::InputCollector;
+use crate::ui::{Memory, Ui};
 use ichos_core::UndoHost;
-use ichos_wgpu_baseview::baseview::WindowContext;
+use ichos_wgpu_baseview::baseview::{Event, EventStatus, MouseCursor, WindowContext};
 use ichos_wgpu_baseview::wgpu;
 use ichos_wgpu_baseview::{App, Frame, Gpu};
 use std::sync::{Arc, Mutex};
@@ -22,10 +24,15 @@ struct Target {
 
 pub(crate) struct VelloApp<S> {
     inner: Arc<Mutex<Inner<S>>>,
-    /// Edits go through this (and are recorded for undo). The widgets that
-    /// use it arrive with the knob in the next phase.
-    #[allow(dead_code)]
+    /// Edits go through this, and are recorded for undo.
     host: Arc<UndoHost>,
+    input: InputCollector,
+    memory: Memory,
+    /// The cursor last set, so it's only changed when a widget asks.
+    cursor: MouseCursor,
+    /// Physical pixels per logical pixel, as of the last frame, for
+    /// converting mouse positions.
+    scale: f64,
     background: Color,
     renderer: Option<Renderer>,
     blitter: Option<wgpu::util::TextureBlitter>,
@@ -41,6 +48,10 @@ impl<S> VelloApp<S> {
         Self {
             inner,
             host,
+            input: InputCollector::default(),
+            memory: Memory::default(),
+            cursor: MouseCursor::Default,
+            scale: 1.0,
             background,
             renderer: None,
             blitter: None,
@@ -99,15 +110,27 @@ impl<S: Send + 'static> App for VelloApp<S> {
 
     fn render(&mut self, frame: &mut Frame<'_>) {
         let (width, height) = (frame.size.width, frame.size.height);
-        let cx = DrawContext {
-            width: width as f64 / frame.scale,
-            height: height as f64 / frame.scale,
-            scale: frame.scale,
-        };
+        self.scale = frame.scale;
+        let logical = (width as f64 / frame.scale, height as f64 / frame.scale);
+        let input = self.input.take();
 
         self.user_scene.reset();
-        if let Ok(mut inner) = self.inner.lock() {
-            inner.draw(&mut self.user_scene, &cx);
+        let cursor = {
+            let mut ui = Ui::new(
+                &mut self.user_scene,
+                &input,
+                &mut self.memory,
+                &*self.host,
+                logical,
+                frame.scale,
+            );
+            if let Ok(mut inner) = self.inner.lock() {
+                inner.draw(&mut ui);
+            }
+            ui.cursor()
+        };
+        if cursor != self.cursor && frame.window.set_mouse_cursor(cursor).is_ok() {
+            self.cursor = cursor;
         }
         self.scene.reset();
         self.scene
@@ -140,6 +163,17 @@ impl<S: Send + 'static> App for VelloApp<S> {
         });
         blitter.copy(device, &mut encoder, &target.view, frame.target);
         queue.submit([encoder.finish()]);
+    }
+
+    fn on_event(&mut self, event: &Event, window: &WindowContext) -> EventStatus {
+        if self.input.event(event, self.scale) {
+            window.request_redraw();
+            // Keep mouse events from the host while over the editor; keys
+            // go on to the DAW (no widget takes them yet).
+            EventStatus::Captured
+        } else {
+            EventStatus::Ignored
+        }
     }
 
     fn poll(&mut self, window: &WindowContext) {

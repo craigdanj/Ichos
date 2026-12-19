@@ -2101,7 +2101,10 @@ version = "0.2.0"
 dependencies = [
  "env_logger",
  "ichos-core",
+ "ichos-host",
+ "ichos-params",
  "ichos-wgpu-baseview",
+ "keyboard-types",
  "log",
  "raw-window-handle",
  "vello",

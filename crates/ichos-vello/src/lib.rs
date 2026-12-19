@@ -1,28 +1,36 @@
 //! Vello support for Ichos: plugin editors drawn as GPU vector graphics.
 //!
-//! A [`VelloEditor`] calls a drawing function each frame with a Vello
-//! [`Scene`] to fill, in logical pixels; the editor scales it for the
-//! display and renders it on the GPU through wgpu. It is the alternative
-//! to `ichos-egui`, which stays available as the fallback.
+//! A [`VelloEditor`] calls a drawing function each frame with a [`Ui`]: a
+//! Vello [`Scene`] to fill in logical pixels, the mouse, and the host that
+//! parameter edits go to. Widgets such as [`Knob`] draw themselves and handle
+//! the mouse; anything else can be drawn straight into the scene. The editor
+//! scales the scene for the display and renders it on the GPU through wgpu.
+//! It is the alternative to `ichos-egui`, which stays available as the
+//! fallback.
 //!
 //! ```no_run
-//! use ichos_vello::{VelloEditor, kurbo::{Affine, Circle}, peniko::Color};
+//! use ichos_vello::VelloEditor;
 //! # use ichos_core::Editor;
-//! let editor: Box<dyn Editor> = VelloEditor::new((300, 200), (), |scene, cx, _| {
-//!     let centre = (cx.width / 2.0, cx.height / 2.0);
-//!     scene.fill(
-//!         vello::peniko::Fill::NonZero,
-//!         Affine::IDENTITY,
-//!         Color::from_rgb8(0xe0, 0x80, 0x30),
-//!         None,
-//!         &Circle::new(centre, 40.0),
-//!     );
+//! # use std::sync::Arc;
+//! # struct MyParams { gain: ichos_params::FloatParam }
+//! # fn make(params: Arc<MyParams>) -> Box<dyn Editor> {
+//! VelloEditor::new((200, 160), params, |ui, params| {
+//!     let centre = (ui.width() / 2.0, ui.height() / 2.0);
+//!     ui.knob(&params.gain, centre, 48.0);
 //! })
-//! .boxed();
+//! .boxed()
+//! # }
 //! ```
 
 mod embed;
+mod input;
+mod knob;
 mod render;
+mod ui;
+
+pub use input::Input;
+pub use knob::{Knob, KnobStyle};
+pub use ui::{Id, Response, Ui};
 
 pub use vello;
 pub use vello::Scene;
@@ -34,20 +42,8 @@ use ichos_wgpu_baseview::{WgpuWindow, WgpuWindowSettings};
 use std::sync::{Arc, Mutex};
 use vello::peniko::Color;
 
-/// What a drawing function knows about the frame it draws.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct DrawContext {
-    /// The editor's width in logical pixels.
-    pub width: f64,
-    /// The editor's height in logical pixels.
-    pub height: f64,
-    /// Physical pixels per logical pixel (2.0 on a Retina display). The
-    /// scene is scaled by this already; it's here for choosing detail.
-    pub scale: f64,
-}
-
 /// The per-frame drawing function of a [`VelloEditor`].
-type DrawFn<S> = Box<dyn FnMut(&mut Scene, &DrawContext, &mut S) + Send>;
+type DrawFn<S> = Box<dyn FnMut(&mut Ui<'_>, &mut S) + Send>;
 
 /// The UI state and drawing function, shared so the editor can be opened,
 /// closed and reopened. Only the GUI thread locks it.
@@ -57,8 +53,8 @@ pub(crate) struct Inner<S> {
 }
 
 impl<S> Inner<S> {
-    pub(crate) fn draw(&mut self, scene: &mut Scene, cx: &DrawContext) {
-        (self.draw)(scene, cx, &mut self.state);
+    pub(crate) fn draw(&mut self, ui: &mut Ui<'_>) {
+        (self.draw)(ui, &mut self.state);
     }
 }
 
@@ -83,11 +79,12 @@ impl<S> std::fmt::Debug for VelloEditor<S> {
 
 impl<S: Send + 'static> VelloEditor<S> {
     /// An editor of `size` (logical pixels) drawing `state` with `draw`
-    /// every frame. Fixed size unless given [`with_resizing`](Self::with_resizing).
+    /// every frame. `state` is whatever the UI needs, usually the plugin's
+    /// `Arc<Params>`. Fixed size unless given [`with_resizing`](Self::with_resizing).
     pub fn new(
         size: (u32, u32),
         state: S,
-        draw: impl FnMut(&mut Scene, &DrawContext, &mut S) + Send + 'static,
+        draw: impl FnMut(&mut Ui<'_>, &mut S) + Send + 'static,
     ) -> Self {
         Self {
             size,

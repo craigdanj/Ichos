@@ -13,6 +13,10 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 ichos = { workspace = true, features = ["clap", "vst3", "lv2"] }
 
+[features]
+## Draw the editor with Vello instead of egui.
+vello = ["ichos/vello"]
+
 [package.metadata.ichos]
 name = "Ichos Delay"
 id = "dev.ichos.delay"
