@@ -1,0 +1,22 @@
+[package]
+name = "ichos-vello"
+description = "Vello (GPU vector) editors and skinned widgets for the Ichos audio framework"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+# Vello 0.12 needs Rust 1.89, above the workspace's 1.85.
+rust-version = "1.89"
+authors.workspace = true
+
+[dependencies]
+ichos-core.workspace = true
+ichos-wgpu-baseview = { path = "../ichos-wgpu-baseview", version = "0.2.0" }
+vello = "0.12.1"
+raw-window-handle = "0.6"
+log = "0.4"
+
+[dev-dependencies]
+env_logger = "0.11"
+
+[lints]
+workspace = true

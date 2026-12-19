@@ -10,5 +10,9 @@ rust-version.workspace = true
 [dependencies]
 ichos.workspace = true
 
+[features]
+## Draw the editor with Vello instead of egui: `cargo run -p gain --features vello`.
+vello = ["ichos/vello"]
+
 [lints]
 workspace = true

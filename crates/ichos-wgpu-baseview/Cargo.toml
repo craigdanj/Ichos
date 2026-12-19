@@ -1,0 +1,18 @@
+[package]
+name = "ichos-wgpu-baseview"
+description = "wgpu surfaces in baseview windows, for GPU-drawn Ichos plugin editors"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[dependencies]
+baseview = "0.4.2"
+wgpu = "30.0.2"
+pollster = "0.4"
+raw-window-handle = "0.6"
+log = "0.4"
+
+[lints]
+workspace = true

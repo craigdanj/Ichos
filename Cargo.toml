@@ -16,6 +16,7 @@ ichos-params = { path = "crates/ichos-params", version = "0.2.0" }
 ichos-derive = { path = "crates/ichos-derive", version = "0.2.0" }
 ichos-dsp = { path = "crates/ichos-dsp", version = "0.2.0" }
 ichos-egui = { path = "crates/ichos-egui", version = "0.2.0" }
+ichos-vello = { path = "crates/ichos-vello", version = "0.2.0" }
 ichos-clap = { path = "crates/ichos-clap", version = "0.2.0" }
 ichos-io = { path = "crates/ichos-io", version = "0.2.0" }
 ichos-sampler = { path = "crates/ichos-sampler", version = "0.2.0" }

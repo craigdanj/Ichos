@@ -20,6 +20,8 @@ audio-thread-guard = []
 standalone = ["dep:ichos-standalone"]
 ## egui editors and parameter widgets.
 egui = ["dep:ichos-egui"]
+## Vello editors: GPU vector graphics through wgpu. Needs Rust 1.89.
+vello = ["dep:ichos-vello"]
 ## Audio files, resampling, disk recording, file playback.
 io = ["dep:ichos-io"]
 ## Export plugins as CLAP.
@@ -40,6 +42,7 @@ ichos-params.workspace = true
 ichos-dsp.workspace = true
 ichos-standalone = { workspace = true, optional = true }
 ichos-egui = { workspace = true, optional = true }
+ichos-vello = { workspace = true, optional = true }
 ichos-clap = { workspace = true, optional = true }
 ichos-io = { workspace = true, optional = true }
 ichos-vst3 = { workspace = true, optional = true }

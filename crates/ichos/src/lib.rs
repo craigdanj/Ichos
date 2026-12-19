@@ -12,6 +12,7 @@
 //! | [`params`] | Thread-safe parameters and preset state |
 //! | [`dsp`] | Oscillators, filters, envelopes, smoothing, FFT, oversampling, convolution, chorus, phaser, reverb |
 //! | `gui` | egui editors and widgets (feature `egui`) |
+//! | `vello` | Vello editors: GPU vector graphics (feature `vello`) |
 //! | `standalone` | Desktop app runner (feature `standalone`) |
 //! | `clap` | CLAP plugin export (feature `clap`) |
 //! | `vst3` | VST3 plugin export (feature `vst3`) |
@@ -32,6 +33,9 @@ pub use ichos_params as params;
 
 #[cfg(feature = "egui")]
 pub use ichos_egui as gui;
+
+#[cfg(feature = "vello")]
+pub use ichos_vello as vello;
 
 #[cfg(feature = "standalone")]
 pub use ichos_standalone as standalone;
