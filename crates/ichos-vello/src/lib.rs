@@ -33,6 +33,8 @@ mod input;
 mod knob;
 pub mod layout;
 mod meter;
+#[cfg(feature = "egui")]
+mod overlay;
 mod render;
 mod segmented;
 mod slider;
@@ -53,6 +55,10 @@ pub use text::{Align, DEFAULT_FAMILY, TextStyle};
 pub use toggle::{Toggle, ToggleStyle};
 pub use ui::{Id, Response, Ui};
 
+#[cfg(feature = "egui")]
+pub use egui;
+#[cfg(feature = "egui")]
+pub use ichos_egui;
 pub use vello;
 pub use vello::Scene;
 pub use vello::kurbo;

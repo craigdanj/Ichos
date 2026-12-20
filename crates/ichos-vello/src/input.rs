@@ -19,6 +19,9 @@ pub struct Input {
     pub pointer: Option<Point>,
     /// Where the primary button went down this frame, if it did.
     pub pressed: Option<Point>,
+    /// Where the secondary (right) button went down this frame, if it did:
+    /// widgets open their menu.
+    pub secondary_pressed: Option<Point>,
     /// The primary button came up this frame.
     pub released: bool,
     /// The press this frame was the second of a double-click.
@@ -77,6 +80,13 @@ impl InputCollector {
                 self.next.double_clicked |= double;
                 self.next.primary_down = true;
             }
+            MouseEvent::ButtonPressed {
+                button: MouseButton::Right,
+                modifiers,
+            } => {
+                self.modifiers(modifiers);
+                self.next.secondary_pressed = self.next.pointer;
+            }
             MouseEvent::ButtonReleased {
                 button: MouseButton::Left,
                 modifiers,
@@ -112,6 +122,7 @@ impl InputCollector {
     pub(crate) fn take(&mut self) -> Input {
         let frame = self.next.clone();
         self.next.pressed = None;
+        self.next.secondary_pressed = None;
         self.next.released = false;
         self.next.double_clicked = false;
         self.next.scroll = 0.0;

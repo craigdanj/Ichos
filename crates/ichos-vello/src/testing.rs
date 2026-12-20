@@ -65,6 +65,61 @@ impl Bench {
     }
 }
 
+impl Bench {
+    /// Runs one frame with egui over it, as the editor does: `input` for the
+    /// Vello widgets, `events` for egui. Returns what `draw` returned and
+    /// the text egui showed.
+    #[cfg(feature = "egui")]
+    pub(crate) fn frame_with_egui<R>(
+        &mut self,
+        ctx: &egui::Context,
+        input: Input,
+        events: Vec<egui::Event>,
+        draw: impl FnOnce(&mut Ui<'_>) -> R,
+    ) -> (R, Vec<String>) {
+        let raw = egui::RawInput {
+            events,
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(400.0, 200.0),
+            )),
+            ..Default::default()
+        };
+        ctx.begin_pass(raw);
+        let mut scene = vello::Scene::new();
+        let result = {
+            let mut ui = Ui::new(
+                &mut scene,
+                &input,
+                &mut self.memory,
+                &mut self.fonts,
+                &self.host,
+                (400.0, 200.0),
+                1.0,
+            );
+            ui.set_egui(ctx);
+            draw(&mut ui)
+        };
+        let mut output = ctx.end_pass();
+        output.textures_delta.clear(); // headless: nothing uploads them
+        let texts = output
+            .shapes
+            .iter()
+            .flat_map(|s| texts_of(&s.shape))
+            .collect();
+        (result, texts)
+    }
+}
+
+#[cfg(feature = "egui")]
+fn texts_of(shape: &egui::Shape) -> Vec<String> {
+    match shape {
+        egui::Shape::Text(t) => vec![t.galley.text().to_string()],
+        egui::Shape::Vec(v) => v.iter().flat_map(texts_of).collect(),
+        _ => Vec::new(),
+    }
+}
+
 /// A continuous parameter from -1 to 1, starting at 0 (0.5 normalized).
 pub(crate) fn bipolar(id: &'static str) -> FloatParam {
     FloatParam::new(

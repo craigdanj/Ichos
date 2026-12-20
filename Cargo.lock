@@ -2151,9 +2151,13 @@ dependencies = [
 name = "ichos-vello"
 version = "0.2.0"
 dependencies = [
+ "egui",
+ "egui-wgpu",
  "env_logger",
  "ichos-core",
  "ichos-dsp",
+ "ichos-egui",
+ "ichos-egui-baseview",
  "ichos-host",
  "ichos-params",
  "ichos-wgpu-baseview",

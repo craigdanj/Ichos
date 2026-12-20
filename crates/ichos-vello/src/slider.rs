@@ -174,6 +174,8 @@ impl<'p> Slider<'p> {
             &handle,
         );
 
+        #[cfg(feature = "egui")]
+        crate::overlay::param_popup(ui, param, id, rect, None);
         Response {
             rect,
             hovered: act.hovered,

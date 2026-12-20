@@ -48,6 +48,9 @@ pub(crate) struct Drag {
 #[derive(Debug, Default)]
 pub(crate) struct Memory {
     pub(crate) drag: Option<Drag>,
+    /// A widget's menu or value entry, open over the scene.
+    #[cfg(feature = "egui")]
+    pub(crate) popup: Option<crate::overlay::Popup>,
 }
 
 /// What a widget did this frame.
@@ -76,6 +79,8 @@ pub struct Ui<'a> {
     memory: &'a mut Memory,
     fonts: &'a mut Fonts,
     host: &'a dyn GuiHost,
+    #[cfg(feature = "egui")]
+    egui: Option<&'a egui::Context>,
     width: f64,
     height: f64,
     scale: f64,
@@ -109,11 +114,37 @@ impl<'a> Ui<'a> {
             memory,
             fonts,
             host,
+            #[cfg(feature = "egui")]
+            egui: None,
             width,
             height,
             scale,
             cursor: MouseCursor::Default,
         }
+    }
+
+    /// Gives the frame egui's context, in the middle of its pass.
+    #[cfg(feature = "egui")]
+    pub(crate) fn set_egui(&mut self, ctx: &'a egui::Context) {
+        self.egui = Some(ctx);
+    }
+
+    /// The egui context drawn over the scene, to add egui panels, windows,
+    /// areas and [`ichos_egui`] widgets such as the preset bar. Its points
+    /// are the scene's logical pixels. [`egui_in`](Self::egui_in) places
+    /// egui widgets in a rectangle of the editor's layout.
+    ///
+    /// Panics outside an editor's frame (in a widget test, say).
+    #[cfg(feature = "egui")]
+    pub fn egui(&self) -> &'a egui::Context {
+        self.egui
+            .expect("the egui overlay runs only inside a VelloEditor's frame")
+    }
+
+    /// The egui context, if this frame has one.
+    #[cfg(feature = "egui")]
+    pub(crate) fn egui_ctx(&self) -> Option<&'a egui::Context> {
+        self.egui
     }
 
     /// The scene to draw into, in logical pixels. It's scaled for the

@@ -134,6 +134,8 @@ impl<'p> Toggle<'p> {
             ui.text_in(param.name(), label_area, Align::Left, &style.label);
         }
 
+        #[cfg(feature = "egui")]
+        crate::overlay::param_popup(ui, param, crate::ui::Id::param(param), rect, None);
         Response {
             rect,
             hovered,

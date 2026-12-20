@@ -49,7 +49,7 @@ pub fn undo_buttons(ui: &mut Ui, params: &dyn Params) {
     let history = host.history();
     ui.horizontal(|ui| {
         let undo = ui
-            .add_enabled(history.can_undo(), egui::Button::new("↶").small())
+            .add_enabled(history.can_undo(), egui::Button::new("Undo").small())
             .on_hover_text(
                 history
                     .undo_label()
@@ -60,7 +60,7 @@ pub fn undo_buttons(ui: &mut Ui, params: &dyn Params) {
             host.undo(params);
         }
         let redo = ui
-            .add_enabled(history.can_redo(), egui::Button::new("↷").small())
+            .add_enabled(history.can_redo(), egui::Button::new("Redo").small())
             .on_hover_text(
                 history
                     .redo_label()

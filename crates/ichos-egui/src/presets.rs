@@ -6,7 +6,7 @@ use ichos_core::preset::PresetSource;
 use ichos_core::{PluginState, PresetLibrary};
 use ichos_params::Params;
 
-/// The editor's preset controls: `◀ ▶`, a menu of every preset by category
+/// The editor's preset controls: `‹ ›`, a menu of every preset by category
 /// (with `*` after the name once the sound has been edited), Save and Delete.
 /// Keep it in the editor's state so it survives between frames.
 #[derive(Debug)]
@@ -55,13 +55,13 @@ impl PresetBar {
         let mut list_changed = false;
         ui.horizontal(|ui| {
             if ui
-                .small_button("◀")
+                .small_button("‹")
                 .on_hover_text("Previous preset")
                 .clicked()
             {
                 result = Some(self.library.step(-1, params, &*host, state));
             }
-            if ui.small_button("▶").on_hover_text("Next preset").clicked() {
+            if ui.small_button("›").on_hover_text("Next preset").clicked() {
                 result = Some(self.library.step(1, params, &*host, state));
             }
             let title = match self.library.current_name() {
@@ -268,8 +268,8 @@ mod tests {
         assert_eq!(shown.as_deref(), Some("B"));
         assert!(find(&out, "B").is_some(), "the bar's title");
 
-        // ▶ in the bar wraps to A, and the DAW hears of it
-        let at = find(&out, "▶").unwrap().center();
+        // › in the bar wraps to A, and the DAW hears of it
+        let at = find(&out, "›").unwrap().center();
         let click = |pressed| egui::Event::PointerButton {
             pos: at,
             button: egui::PointerButton::Primary,

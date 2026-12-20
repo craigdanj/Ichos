@@ -32,7 +32,7 @@ pub use egui;
 pub use file_dialog::{FileDialog, drop_zone, file_slot};
 pub use ichos_core::GuiHost;
 pub use keyboard::Keyboard;
-pub use midi_learn::midi_learn_menu;
+pub use midi_learn::{midi_learn_items, midi_learn_menu};
 pub use mod_matrix::mod_matrix;
 pub use monitor::{level_meter, scope, spectrum};
 pub use presets::PresetBar;
@@ -161,6 +161,14 @@ impl<S> EguiEditor<S> {
 
 #[derive(Clone)]
 struct HostHandle(Arc<UndoHost>);
+
+/// Makes `host` the [`GuiHost`] that this crate's widgets in `ctx` send
+/// parameter edits to, and the undo history they use. Ichos editors do this
+/// every frame; call it only when running egui some other way, such as over
+/// a Vello editor.
+pub fn set_gui_host(ctx: &egui::Context, host: Arc<UndoHost>) {
+    set_host(ctx, host);
+}
 
 fn set_host(ctx: &egui::Context, host: Arc<UndoHost>) {
     ctx.data_mut(|d| d.insert_temp(egui::Id::NULL, HostHandle(host)));

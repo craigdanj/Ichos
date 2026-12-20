@@ -180,6 +180,8 @@ impl<'p> Segmented<'p> {
             ui.text_in(&text, segment(i), Align::Center, text_style);
         }
 
+        #[cfg(feature = "egui")]
+        crate::overlay::param_popup(ui, param, crate::ui::Id::param(param), rect, None);
         Response {
             rect,
             hovered: hovered.is_some(),

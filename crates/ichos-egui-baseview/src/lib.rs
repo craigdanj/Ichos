@@ -5,12 +5,14 @@
 // Vendored code: kept close to upstream rather than restyled.
 #![allow(clippy::all)]
 
+mod input;
 mod renderer;
 mod translate;
 mod window;
 
 pub use baseview;
 use baseview::WindowSize;
+pub use input::{EventTranslator, cursor_for};
 pub use keyboard_types::Key;
 pub use renderer::GraphicsConfig;
 pub use window::{EguiWindow, EguiWindowSettings, Frame, KeyCapture, RepaintNotifier};

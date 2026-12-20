@@ -31,40 +31,58 @@ pub fn midi_learn_menu(ui: &Ui, response: &Response, param: &dyn Param) {
     // sliders only sense drags; a right-click needs click sensing too
     let response = response.interact(egui::Sense::click());
     response.context_menu(|ui| {
-        if learning {
-            if ui.button("Cancel MIDI Learn").clicked() {
-                map.cancel_learn();
-                ui.close();
-            }
-        } else if ui
-            .button("MIDI Learn")
-            .on_hover_text("Then move a knob or fader on your controller")
-            .clicked()
-        {
-            map.learn(hash);
+        if midi_learn_items(ui, param) {
             ui.close();
-        }
-        let links = map.mappings_for(hash);
-        if !links.is_empty() {
-            ui.separator();
-        }
-        for link in &links {
-            if ui
-                .button(format!(
-                    "Forget CC {} (channel {})",
-                    link.cc,
-                    link.channel + 1
-                ))
-                .clicked()
-            {
-                map.unmap(link.channel, link.cc);
-                ui.close();
-            }
         }
     });
     if learning {
         response.on_hover_text("Move a MIDI controller to link it (right-click to cancel)");
     }
+}
+
+/// The MIDI learn entries of a parameter's menu: "MIDI Learn" (or "Cancel
+/// MIDI Learn" while waiting) and "Forget CC…" for each linked controller.
+/// For menus built some other way than [`midi_learn_menu`], such as a Vello
+/// editor's. Returns whether one was chosen, so the menu should close. Adds
+/// nothing where the host has no MIDI input to learn from.
+pub fn midi_learn_items(ui: &mut Ui, param: &dyn Param) -> bool {
+    let host = gui_host(ui.ctx());
+    let Some(map) = host.midi_map() else {
+        return false;
+    };
+    let hash = param.hash();
+    let mut chosen = false;
+    if map.learning() == Some(hash) {
+        if ui.button("Cancel MIDI Learn").clicked() {
+            map.cancel_learn();
+            chosen = true;
+        }
+    } else if ui
+        .button("MIDI Learn")
+        .on_hover_text("Then move a knob or fader on your controller")
+        .clicked()
+    {
+        map.learn(hash);
+        chosen = true;
+    }
+    let links = map.mappings_for(hash);
+    if !links.is_empty() {
+        ui.separator();
+    }
+    for link in &links {
+        if ui
+            .button(format!(
+                "Forget CC {} (channel {})",
+                link.cc,
+                link.channel + 1
+            ))
+            .clicked()
+        {
+            map.unmap(link.channel, link.cc);
+            chosen = true;
+        }
+    }
+    chosen
 }
 
 #[cfg(test)]

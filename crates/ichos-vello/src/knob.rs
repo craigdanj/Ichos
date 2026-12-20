@@ -152,8 +152,15 @@ impl<'p> Knob<'p> {
     }
 
     /// Handles the mouse and draws the knob centred on `center`.
+    ///
+    /// With the `egui` feature, right-clicking it opens its menu: type a
+    /// value, reset, MIDI learn.
     pub fn show(self, ui: &mut Ui<'_>, center: impl Into<Point>) -> Response {
-        let center = center.into();
+        self.show_with(ui, center.into(), None)
+    }
+
+    /// [`show`](Self::show), where a click in `value_rect` types a value in.
+    fn show_with(self, ui: &mut Ui<'_>, center: Point, value_rect: Option<Rect>) -> Response {
         let (param, radius) = (self.param, self.radius);
         let id = self.id.unwrap_or_else(|| Id::param(param));
         let hit = |p: Point| p.distance(center) <= radius;
@@ -170,8 +177,13 @@ impl<'p> Knob<'p> {
                 ui.svg_with(pointer, turn * pointer.fit(square));
             }
         }
+        let rect = Rect::from_center_size(center, (radius * 2.0, radius * 2.0));
+        #[cfg(feature = "egui")]
+        crate::overlay::param_popup(ui, param, id, rect, value_rect);
+        #[cfg(not(feature = "egui"))]
+        let _ = value_rect;
         Response {
-            rect: Rect::from_center_size(center, (radius * 2.0, radius * 2.0)),
+            rect,
             hovered: act.hovered,
             dragged: act.dragged,
             changed: act.changed,
@@ -181,7 +193,8 @@ impl<'p> Knob<'p> {
 
     /// Shows the knob as big as fits in `cell` with the parameter's name
     /// above it and its value (with unit) below, centred. The knob's
-    /// [`radius`](Self::radius) is ignored.
+    /// [`radius`](Self::radius) is ignored. With the `egui` feature, clicking
+    /// the value lets you type one in.
     pub fn show_labelled(self, ui: &mut Ui<'_>, cell: Rect) -> Response {
         let style = self.style;
         let name_height = ui.text_size("Ag", &style.label).height;
@@ -192,7 +205,12 @@ impl<'p> Knob<'p> {
             cell.center().x,
             cell.y0 + name_height + LABEL_GAP + room / 2.0,
         );
-        let response = self.radius(radius).show(ui, center);
+        let text = crate::value_text(self.param);
+        let below = center.y + radius + LABEL_GAP;
+        let value_size = ui.text_size(&text, &style.value);
+        let value_rect =
+            Rect::from_origin_size((center.x - value_size.width / 2.0, below), value_size);
+        let response = self.radius(radius).show_with(ui, center, Some(value_rect));
 
         let top = center.y - radius - LABEL_GAP - name_height;
         let name = ui.text(
@@ -206,8 +224,6 @@ impl<'p> Knob<'p> {
         } else {
             style.value
         };
-        let text = crate::value_text(self.param);
-        let below = center.y + radius + LABEL_GAP;
         let value = ui.text(&text, (center.x, below), Align::Center, &value_style);
         Response {
             rect: response.rect.union(name).union(value),

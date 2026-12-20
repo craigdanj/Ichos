@@ -3,20 +3,19 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use baseview::dpi::{LogicalPosition, LogicalSize, Size};
+use baseview::dpi::{LogicalSize, Size};
 use baseview::{
     Event, EventStatus, HandlerError, ParentWindowHandle, Window, WindowContext, WindowHandler,
     WindowSettings, WindowSize,
 };
-use copypasta::ClipboardProvider;
-use egui::{FullOutput, Pos2, Rect, Rgba, ViewportCommand, pos2, vec2};
-use keyboard_types::Modifiers;
+use egui::{FullOutput, Pos2, Rect, Rgba, ViewportCommand, vec2};
 use raw_window_handle::HasWindowHandle;
 
 use crate::App;
+use crate::input::EventTranslator;
 use crate::{GraphicsConfig, renderer::Renderer};
 
-use log::{error, warn};
+use log::error;
 
 /// A realtime-safe handle to request a update & repaint for an egui app.
 ///
@@ -349,7 +348,6 @@ pub enum KeyCapture {
 struct EguiWindowInner<A: App> {
     user_app: A,
     egui_ctx: egui::Context,
-    clipboard_ctx: Option<copypasta::ClipboardContext>,
     frame: Frame,
 }
 
@@ -361,10 +359,10 @@ pub struct EguiWindow<A: App> {
     start_time: Instant,
     system_scale_factor: Cell<f64>,
     zoom_factor: Cell<f32>,
-    pointer_logical_pos: Cell<Option<egui::Pos2>>,
+    /// baseview events to egui input; the clipboard.
+    translator: RefCell<EventTranslator>,
     current_cursor_icon: Cell<baseview::MouseCursor>,
     repaint_notifier: Option<RepaintNotifier>,
-    modifiers: Cell<egui::Modifiers>,
     poll_repaint_timer_handle: baseview::TimerHandle,
     min_frame_interval: Option<Duration>,
     /// When the pending capped redraw is due. Only one is kept pending, or
@@ -434,19 +432,6 @@ impl<A: App> EguiWindow<A> {
 
         user_app.build(egui_ctx.clone(), &mut frame)?;
 
-        let clipboard_ctx = match copypasta::ClipboardContext::new() {
-            Ok(clipboard_ctx) => Some(clipboard_ctx),
-            Err(e) => {
-                #[cfg(any(feature = "tracing", feature = "log"))]
-                error!("Failed to initialize clipboard: {}", e);
-
-                #[cfg(not(any(feature = "tracing", feature = "log")))]
-                let _ = e;
-
-                None
-            }
-        };
-
         let poll_repaint_timer_handle = window.create_timer(repaint_poll_interval)?;
 
         let start_time = Instant::now();
@@ -455,19 +440,17 @@ impl<A: App> EguiWindow<A> {
             inner: RefCell::new(EguiWindowInner {
                 user_app,
                 egui_ctx,
-                clipboard_ctx,
                 frame,
             }),
             viewport_id,
             start_time,
             egui_input: egui_input.into(),
-            pointer_logical_pos: None.into(),
+            translator: RefCell::new(EventTranslator::new()),
             current_cursor_icon: baseview::MouseCursor::Default.into(),
             system_scale_factor: system_scale_factor.into(),
             zoom_factor: zoom_factor.into(),
             window,
             repaint_notifier,
-            modifiers: Cell::new(egui::Modifiers::default()),
             full_output: RefCell::new(FullOutput::default()),
             poll_repaint_timer_handle,
             min_frame_interval,
@@ -541,35 +524,6 @@ impl<A: App> EguiWindow<A> {
     }
 }
 
-/// Update the pressed key modifiers when a mouse event has sent a new set of modifiers.
-fn update_modifiers(
-    old_modifiers: &Cell<egui::Modifiers>,
-    new_modifiers: &Modifiers,
-    egui_input: &mut egui::RawInput,
-) {
-    let (new_mac_cmd, new_command) = if cfg!(target_os = "macos") {
-        let m = new_modifiers.meta();
-        (m, m)
-    } else {
-        (false, new_modifiers.ctrl())
-    };
-
-    let new_modifiers = egui::Modifiers {
-        alt: new_modifiers.alt(),
-        ctrl: new_modifiers.ctrl(),
-        shift: new_modifiers.shift(),
-        mac_cmd: new_mac_cmd,
-        command: new_command,
-    };
-
-    if old_modifiers.get() != new_modifiers {
-        old_modifiers.set(new_modifiers);
-        egui_input
-            .events
-            .push(egui::Event::ModifiersChanged(new_modifiers));
-    }
-}
-
 impl<A: App> WindowHandler for EguiWindow<A> {
     fn poll(&self) {
         self.poll_repaint_timer();
@@ -605,7 +559,6 @@ impl<A: App> WindowHandler for EguiWindow<A> {
             let EguiWindowInner {
                 user_app,
                 egui_ctx,
-                clipboard_ctx: _,
                 frame,
             } = &mut *inner;
 
@@ -689,7 +642,6 @@ impl<A: App> WindowHandler for EguiWindow<A> {
             let EguiWindowInner {
                 user_app: _,
                 egui_ctx,
-                clipboard_ctx,
                 frame,
             } = &mut *inner;
 
@@ -703,36 +655,9 @@ impl<A: App> WindowHandler for EguiWindow<A> {
                 &mut full_output,
             );
 
-            for command in full_output.platform_output.commands.drain(..) {
-                match command {
-                    egui::OutputCommand::CopyText(text) => {
-                        if let Some(clipboard_ctx) = clipboard_ctx.as_mut()
-                            && let Err(err) = clipboard_ctx.set_contents(text)
-                        {
-                            #[cfg(any(feature = "tracing", feature = "log"))]
-                            error!("Copy/Cut error: {}", err);
-
-                            #[cfg(not(any(feature = "tracing", feature = "log")))]
-                            let _ = err;
-                        }
-                    }
-                    egui::OutputCommand::CopyImage(_) => {
-                        #[cfg(any(feature = "tracing", feature = "log"))]
-                        warn!("Copying images is not supported in egui_baseview.");
-                    }
-                    egui::OutputCommand::OpenUrl(open_url) => {
-                        if let Err(err) = open::that_detached(&open_url.url) {
-                            #[cfg(any(feature = "tracing", feature = "log"))]
-                            error!("Open error: {}", err);
-
-                            #[cfg(not(any(feature = "tracing", feature = "log")))]
-                            let _ = err;
-                        }
-                    }
-                    // TODO?
-                    egui::OutputCommand::TextSelectionSettled(_) => {}
-                }
-            }
+            self.translator
+                .borrow_mut()
+                .handle_output(&mut full_output.platform_output);
         }
 
         let cursor_icon =
@@ -805,178 +730,31 @@ impl<A: App> WindowHandler for EguiWindow<A> {
         }
 
         let mut egui_input = self.egui_input.borrow_mut();
+        let system_scale = self.system_scale_factor.get();
+        let points_scale = system_scale * self.inner.borrow().egui_ctx.zoom_factor() as f64;
+        let do_repaint = self.translator.borrow_mut().event(
+            &event,
+            points_scale,
+            self.window.scale_factor(),
+            &mut egui_input,
+        );
+        drop(egui_input);
 
-        let mut do_repaint = true;
-
-        match &event {
-            baseview::Event::Mouse(event) => match event {
-                baseview::MouseEvent::CursorMoved {
-                    position,
-                    modifiers,
-                } => {
-                    update_modifiers(&self.modifiers, modifiers, &mut egui_input);
-
-                    let logical_pos: LogicalPosition<f32> = position.to_logical(
-                        self.system_scale_factor.get()
-                            * self.inner.borrow().egui_ctx.zoom_factor() as f64,
-                    );
-                    let pos = pos2(logical_pos.x, logical_pos.y);
-
-                    self.pointer_logical_pos.set(Some(pos));
-                    egui_input.events.push(egui::Event::PointerMoved(pos));
-                }
-                baseview::MouseEvent::ButtonPressed { button, modifiers } => {
-                    update_modifiers(&self.modifiers, modifiers, &mut egui_input);
-
-                    if let Some(pos) = self.pointer_logical_pos.get()
-                        && let Some(button) = crate::translate::translate_mouse_button(*button)
-                    {
-                        egui_input.events.push(egui::Event::PointerButton {
-                            pos,
-                            button,
-                            pressed: true,
-                            modifiers: self.modifiers.get(),
-                        });
+        if let baseview::Event::Keyboard(event) = &event {
+            match &self.inner.borrow().frame.key_capture {
+                KeyCapture::CaptureAll => {}
+                KeyCapture::IgnoreAll => return_status = EventStatus::Ignored,
+                KeyCapture::CaptureKeys(keys) => {
+                    if !keys.contains(&event.key) {
+                        return_status = EventStatus::Ignored
                     }
                 }
-                baseview::MouseEvent::ButtonReleased { button, modifiers } => {
-                    update_modifiers(&self.modifiers, modifiers, &mut egui_input);
-
-                    if let Some(pos) = self.pointer_logical_pos.get()
-                        && let Some(button) = crate::translate::translate_mouse_button(*button)
-                    {
-                        egui_input.events.push(egui::Event::PointerButton {
-                            pos,
-                            button,
-                            pressed: false,
-                            modifiers: self.modifiers.get(),
-                        });
-                    }
-                }
-                baseview::MouseEvent::WheelScrolled {
-                    delta: scroll_delta,
-                    modifiers,
-                } => {
-                    update_modifiers(&self.modifiers, modifiers, &mut egui_input);
-
-                    #[allow(unused_mut)]
-                    let (unit, mut delta) = match scroll_delta {
-                        baseview::ScrollDelta::Lines { x, y } => {
-                            (egui::MouseWheelUnit::Line, egui::vec2(*x, *y))
-                        }
-
-                        baseview::ScrollDelta::Pixels { x, y } => (
-                            egui::MouseWheelUnit::Point,
-                            egui::vec2(*x, *y) * self.window.scale_factor() as f32,
-                        ),
-                    };
-
-                    if cfg!(target_os = "macos") {
-                        // This is still buggy in winit despite
-                        // https://github.com/rust-windowing/winit/issues/1695 being closed
-                        //
-                        // TODO: See if this is an issue in baseview as well.
-                        delta.x *= -1.0;
-                    }
-
-                    egui_input.events.push(egui::Event::MouseWheel {
-                        unit,
-                        delta,
-                        modifiers: self.modifiers.get(),
-                        phase: egui::TouchPhase::Move,
-                        source: egui::MouseWheelSource::Unknown,
-                    });
-                }
-                baseview::MouseEvent::CursorLeft => {
-                    self.pointer_logical_pos.set(None);
-                    egui_input.events.push(egui::Event::PointerGone);
-                }
-                _ => do_repaint = false,
-            },
-            baseview::Event::Keyboard(event) => {
-                update_modifiers(&self.modifiers, &event.modifiers, &mut egui_input);
-
-                let pressed = event.state == keyboard_types::KeyState::Down;
-
-                let modifiers = self.modifiers.get();
-
-                if let Some(key) = crate::translate::translate_virtual_key(&event.key) {
-                    egui_input.events.push(egui::Event::Key {
-                        key,
-                        physical_key: None,
-                        pressed,
-                        repeat: event.repeat,
-                        modifiers,
-                    });
-                }
-
-                if pressed {
-                    // VirtualKeyCode::Paste etc in winit are broken/untrustworthy,
-                    // so we detect these things manually:
-                    //
-                    // TODO: See if this is an issue in baseview as well.
-                    if is_cut_command(modifiers, event.code) {
-                        egui_input.events.push(egui::Event::Cut);
-                    } else if is_copy_command(modifiers, event.code) {
-                        egui_input.events.push(egui::Event::Copy);
-                    } else if is_paste_command(modifiers, event.code) {
-                        if let Some(clipboard_ctx) = self.inner.borrow_mut().clipboard_ctx.as_mut()
-                        {
-                            match clipboard_ctx.get_contents() {
-                                Ok(contents) => egui_input.events.push(egui::Event::Text(contents)),
-                                Err(err) => {
-                                    #[cfg(any(feature = "tracing", feature = "log"))]
-                                    error!("Paste error: {}", err);
-
-                                    #[cfg(not(any(feature = "tracing", feature = "log")))]
-                                    let _ = err;
-                                }
-                            }
-                        }
-                    } else if let keyboard_types::Key::Character(written) = &event.key
-                        && !modifiers.ctrl
-                        && !modifiers.command
-                    {
-                        egui_input.events.push(egui::Event::Text(written.clone()));
-                    }
-                }
-
-                match &self.inner.borrow().frame.key_capture {
-                    KeyCapture::CaptureAll => {}
-                    KeyCapture::IgnoreAll => return_status = EventStatus::Ignored,
-                    KeyCapture::CaptureKeys(keys) => {
-                        if !keys.contains(&event.key) {
-                            return_status = EventStatus::Ignored
-                        }
-                    }
-                    KeyCapture::IgnoreKeys(keys) => {
-                        if keys.contains(&event.key) {
-                            return_status = EventStatus::Ignored
-                        }
+                KeyCapture::IgnoreKeys(keys) => {
+                    if keys.contains(&event.key) {
+                        return_status = EventStatus::Ignored
                     }
                 }
             }
-            baseview::Event::Window(event) => match event {
-                baseview::WindowEvent::Focused => {
-                    egui_input.events.push(egui::Event::WindowFocused(true));
-                    egui_input
-                        .viewports
-                        .get_mut(&self.viewport_id)
-                        .unwrap()
-                        .focused = Some(true);
-                }
-                baseview::WindowEvent::Unfocused => {
-                    egui_input.events.push(egui::Event::WindowFocused(false));
-                    egui_input
-                        .viewports
-                        .get_mut(&self.viewport_id)
-                        .unwrap()
-                        .focused = Some(false);
-                }
-                baseview::WindowEvent::WillClose => {}
-                _ => {}
-            },
-            _ => do_repaint = false,
         }
 
         if do_repaint {
@@ -1012,25 +790,4 @@ impl<A: App> WindowHandler for EguiWindow<A> {
             self.poll_repaint_timer();
         }
     }
-}
-
-fn is_cut_command(modifiers: egui::Modifiers, keycode: keyboard_types::Code) -> bool {
-    (modifiers.command && keycode == keyboard_types::Code::KeyX)
-        || (cfg!(target_os = "windows")
-            && modifiers.shift
-            && keycode == keyboard_types::Code::Delete)
-}
-
-fn is_copy_command(modifiers: egui::Modifiers, keycode: keyboard_types::Code) -> bool {
-    (modifiers.command && keycode == keyboard_types::Code::KeyC)
-        || (cfg!(target_os = "windows")
-            && modifiers.ctrl
-            && keycode == keyboard_types::Code::Insert)
-}
-
-fn is_paste_command(modifiers: egui::Modifiers, keycode: keyboard_types::Code) -> bool {
-    (modifiers.command && keycode == keyboard_types::Code::KeyV)
-        || (cfg!(target_os = "windows")
-            && modifiers.shift
-            && keycode == keyboard_types::Code::Insert)
 }

@@ -9,8 +9,10 @@
 //! The editor is egui by default; build with `--features vello` for one drawn
 //! with Vello.
 
+use ichos::PresetLibrary;
 use ichos::dsp::Smoother;
 use ichos::dsp::monitor::{LevelMeter, MeterBallistics};
+use ichos::gui::PresetBar;
 #[cfg(not(feature = "vello"))]
 use ichos::gui::{create_editor, generic_ui, level_meter, undo_buttons};
 use ichos::prelude::*;
@@ -208,11 +210,12 @@ impl Plugin for Delay {
     #[cfg(not(feature = "vello"))]
     fn editor(&mut self) -> Option<Box<dyn Editor>> {
         let state = EditorState::new(self);
-        Some(create_editor((420, 260), state, |ui, state| {
+        Some(create_editor((420, 290), state, |ui, state| {
             ui.horizontal(|ui| {
                 ui.heading("Ichos Delay");
                 undo_buttons(ui, &*state.params);
             });
+            state.presets.show(ui, &*state.params, None);
             let dt = ui.input(|i| i.unstable_dt);
             state.update_meter(dt);
             ui.horizontal(|ui| {
@@ -226,7 +229,9 @@ impl Plugin for Delay {
 
     /// A Vello editor (build with `--features vello`): labelled knobs, the
     /// time knob turning into a note-length knob with Sync on, switches for
-    /// ping-pong and sync, and the output meter.
+    /// ping-pong and sync, and the output meter, with egui's preset bar and
+    /// undo buttons over it. Right-click a control for its menu (type a
+    /// value, MIDI learn); click a knob's value to type one.
     #[cfg(feature = "vello")]
     fn editor(&mut self) -> Option<Box<dyn Editor>> {
         use ichos::vello::kurbo::{Affine, RoundedRect};
@@ -236,11 +241,10 @@ impl Plugin for Delay {
         let state = EditorState::new(self);
         let mut last_frame = std::time::Instant::now();
         Some(
-            VelloEditor::new((520, 230), state, move |ui, state| {
+            VelloEditor::new((520, 270), state, move |ui, state| {
                 let now = std::time::Instant::now();
                 state.update_meter(now.duration_since(last_frame).as_secs_f32());
                 last_frame = now;
-                let params = &*state.params;
 
                 let (w, h) = (ui.width(), ui.height());
                 let panel = RoundedRect::new(10.0, 10.0, w - 10.0, h - 10.0, 14.0);
@@ -252,9 +256,20 @@ impl Plugin for Delay {
                     .fill(Fill::NonZero, Affine::IDENTITY, &shade, None, &panel);
 
                 let area = layout::inset(ui.rect(), 26.0);
-                let (header, body) = layout::split_top(area, 22.0, 14.0);
+                let (header, body) = layout::split_top(area, 22.0, 10.0);
+                let (bar, body) = layout::split_top(body, 22.0, 14.0);
                 let title = TextStyle::default().size(15.0).weight(700.0);
-                ui.text_in("Ichos Delay", header, Align::Left, &title);
+                let title_rect = ui.text_in("Ichos Delay", header, Align::Left, &title);
+                // egui widgets over the scene: undo beside the title, the
+                // preset bar below.
+                let undo = layout::split_right(header, header.x1 - title_rect.x1 - 12.0, 0.0).1;
+                ui.egui_in("undo", undo, |ui| {
+                    ichos::gui::undo_buttons(ui, &*state.params)
+                });
+                let EditorState {
+                    params, presets, ..
+                } = state;
+                ui.egui_in("presets", bar, |ui| presets.show(ui, &**params, None));
                 let switches = layout::split_right(header, 200.0, 0.0).1;
                 ui.toggle(&params.ping_pong, (switches.x0, switches.y0 + 2.0));
                 ui.toggle(&params.sync, (switches.x0 + 120.0, switches.y0 + 2.0));
@@ -291,6 +306,7 @@ struct EditorState {
     params: Arc<DelayParams>,
     meter: Arc<LevelMeter>,
     ballistics: MeterBallistics,
+    presets: PresetBar,
 }
 
 impl EditorState {
@@ -299,6 +315,10 @@ impl EditorState {
             params: delay.params.clone(),
             meter: delay.meter.clone(),
             ballistics: MeterBallistics::new(2),
+            presets: PresetBar::new(PresetLibrary::new(
+                &Delay::INFO,
+                <Delay as Plugin>::factory_presets(),
+            )),
         }
     }
 
