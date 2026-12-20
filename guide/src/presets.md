@@ -48,7 +48,7 @@ fn factory_presets() -> Vec<Preset> {
 
 ## A preset bar
 
-`ichos::gui::PresetBar` gives an editor ◀ ▶ buttons, a menu grouped by
+`ichos::gui::PresetBar` gives an editor ‹ › buttons, a menu grouped by
 category, **Save** and **Delete**:
 
 ```rust,ignore

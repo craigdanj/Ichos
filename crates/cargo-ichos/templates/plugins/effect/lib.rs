@@ -1,6 +1,8 @@
 //! __DISPLAY__: a stereo effect. A tone filter, smoothed gain and a dry/wet
 //! mix: replace the filter with your own processing, and keep the rest.
 
+mod editor;
+
 use ichos::Preset;
 use ichos::dsp::{FilterMode, Smoother, Svf};
 use ichos::prelude::*;
@@ -143,15 +145,9 @@ impl Plugin for __TYPE__ {
         .collect()
     }
 
+    /// The editor, in `src/editor.rs`.
     fn editor(&mut self) -> Option<Box<dyn Editor>> {
-        Some(ichos::gui::create_editor(
-            (360, 170),
-            self.params.clone(),
-            |ui, params| {
-                ui.heading("__DISPLAY__");
-                ichos::gui::generic_ui(ui, &**params);
-            },
-        ))
+        Some(editor::create(self.params.clone()))
     }
 }
 

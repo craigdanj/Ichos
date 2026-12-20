@@ -1,7 +1,10 @@
 //! `cargo ichos new`: a plugin project that builds as a standalone app,
 //! CLAP, VST3 and LV2 from the start, with tests, presets and CI.
 //!
-//! The templates are in `templates/`, as files with `__PLACEHOLDERS__`.
+//! The templates are in `templates/`, as files with `__PLACEHOLDERS__`:
+//! `common/` for every project, `plugins/<template>/` for the plugin, and
+//! `gui/<egui|vello>/<template>.rs` for its editor, which becomes
+//! `src/editor.rs`.
 
 use crate::Result;
 use std::path::Path;
@@ -17,6 +20,52 @@ pub(crate) enum Template {
     Distortion,
     /// A MIDI effect: a tempo-synced arpeggiator.
     MidiEffect,
+}
+
+/// What the editor is drawn with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Gui {
+    /// egui, drawn with OpenGL: sliders, works everywhere.
+    Egui,
+    /// Vello vector graphics on the GPU, through wgpu, falling back to egui
+    /// where that can't run.
+    Vello,
+}
+
+impl Gui {
+    pub(crate) fn parse(name: &str) -> Result<Self> {
+        Ok(match name {
+            "egui" => Self::Egui,
+            "vello" => Self::Vello,
+            other => return Err(format!("no GUI {other:?}; there are egui and vello")),
+        })
+    }
+
+    /// The editor of `template`, drawn with this.
+    fn editor(self, template: Template) -> &'static str {
+        macro_rules! editors {
+            ($($t:ident => $file:literal),*) => {
+                match (self, template) {
+                    $(
+                        (Self::Egui, Template::$t) => include_str!(concat!("../templates/gui/egui/", $file)),
+                        (Self::Vello, Template::$t) => include_str!(concat!("../templates/gui/vello/", $file)),
+                    )*
+                }
+            };
+        }
+        editors!(Synth => "synth.rs", Effect => "effect.rs", Distortion => "distortion.rs", MidiEffect => "midi-effect.rs")
+    }
+
+    /// The README's line about `src/editor.rs`.
+    fn readme(self) -> &'static str {
+        match self {
+            Self::Egui => "the editor, drawn with egui: a slider per parameter.",
+            Self::Vello => {
+                "the editor, drawn with Vello on the GPU: knobs and switches you can restyle or replace. \
+Where the GPU can't be used, or with `ICHOS_GUI=egui` set, its egui fallback opens instead."
+            }
+        }
+    }
 }
 
 impl Template {
@@ -35,7 +84,7 @@ impl Template {
     fn files(self) -> &'static [(&'static str, &'static str)] {
         macro_rules! files {
             ($dir:literal: $($path:literal),*) => {
-                &[$(($path, include_str!(concat!("../templates/", $dir, "/", $path)))),*]
+                &[$(($path, include_str!(concat!("../templates/plugins/", $dir, "/", $path)))),*]
             };
         }
         match self {
@@ -91,7 +140,12 @@ fn pascal(name: &str) -> String {
 }
 
 /// Every file of a new project, as (path, contents).
-fn render(name: &str, template: Template, dependency: &str) -> Result<Vec<(String, String)>> {
+fn render(
+    name: &str,
+    template: Template,
+    gui: Gui,
+    dependency: &str,
+) -> Result<Vec<(String, String)>> {
     if name.is_empty()
         || !name
             .chars()
@@ -113,12 +167,14 @@ fn render(name: &str, template: Template, dependency: &str) -> Result<Vec<(Strin
             .replace("__AU_SUBTYPE__", &subtype)
             .replace("__AU_TYPE__", template.au_type())
             .replace("__BLURB__", template.blurb())
+            .replace("__EDITOR__", gui.readme())
             .replace("__DISPLAY__", &ty)
             .replace("__CRATE__", &crate_name)
             .replace("__TYPE__", &ty)
             .replace("__NAME__", name)
     };
-    let common: [(&str, &str); 5] = [
+    let common: [(&str, &str); 6] = [
+        ("src/editor.rs", gui.editor(template)),
         ("Cargo.toml", include_str!("../templates/common/Cargo.toml")),
         ("src/main.rs", include_str!("../templates/common/main.rs")),
         ("README.md", include_str!("../templates/common/README.md")),
@@ -141,12 +197,20 @@ fn render(name: &str, template: Template, dependency: &str) -> Result<Vec<(Strin
         .collect())
 }
 
-pub(crate) fn create(name: &str, template: Template, ichos_path: Option<&Path>) -> Result<()> {
+pub(crate) fn create(
+    name: &str,
+    template: Template,
+    gui: Gui,
+    ichos_path: Option<&Path>,
+) -> Result<()> {
     let dir = Path::new(name);
     if dir.exists() {
         return Err(format!("{name} already exists"));
     }
-    let features = "features = [\"clap\", \"vst3\", \"lv2\"]";
+    let features = match gui {
+        Gui::Egui => "features = [\"clap\", \"vst3\", \"lv2\"]",
+        Gui::Vello => "features = [\"clap\", \"vst3\", \"lv2\", \"vello\"]",
+    };
     let dependency = match ichos_path {
         Some(p) => format!(
             "ichos = {{ path = {:?}, {features} }}",
@@ -159,14 +223,14 @@ pub(crate) fn create(name: &str, template: Template, ichos_path: Option<&Path>) 
             env!("CARGO_PKG_VERSION")
         ),
     };
-    for (path, text) in render(name, template, &dependency)? {
+    for (path, text) in render(name, template, gui, &dependency)? {
         let path = dir.join(path);
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
         }
         std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
     }
-    println!("created {name} from the {template:?} template:");
+    println!("created {name} from the {template:?} template, with a {gui:?} editor:");
     println!("  cd {name}");
     println!("  cargo run                      # the standalone app");
     println!("  cargo test                     # its tests");
@@ -181,20 +245,25 @@ mod tests {
     #[test]
     fn names() {
         assert_eq!(pascal("my-cool_synth"), "MyCoolSynth");
-        assert!(render("9lives", Template::Synth, "").is_err());
-        assert!(render("has space", Template::Synth, "").is_err());
+        assert!(render("9lives", Template::Synth, Gui::Egui, "").is_err());
+        assert!(render("has space", Template::Synth, Gui::Egui, "").is_err());
     }
 
     #[test]
     fn every_placeholder_is_filled() {
         for t in ["synth", "effect", "distortion", "midi-effect"] {
-            let files = render("my-plugin", Template::parse(t).unwrap(), "ichos = \"0\"").unwrap();
-            assert!(files.iter().any(|(p, _)| p == "src/lib.rs"));
-            for (path, text) in files {
-                assert!(
-                    !text.contains("__"),
-                    "{t}: {path} has an unfilled placeholder"
-                );
+            for gui in [Gui::Egui, Gui::Vello] {
+                let template = Template::parse(t).unwrap();
+                let files = render("my-plugin", template, gui, "ichos = \"0\"").unwrap();
+                assert!(files.iter().any(|(p, _)| p == "src/lib.rs"));
+                let editor = files.iter().find(|(p, _)| p == "src/editor.rs").unwrap();
+                assert_eq!(editor.1.contains("VelloEditor"), gui == Gui::Vello);
+                for (path, text) in files {
+                    assert!(
+                        !text.contains("__"),
+                        "{t} {gui:?}: {path} has an unfilled placeholder"
+                    );
+                }
             }
         }
     }

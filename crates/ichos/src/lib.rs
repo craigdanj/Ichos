@@ -83,6 +83,9 @@ mod guide {
     mod processing {}
     #[doc = include_str!("../../../guide/src/editors.md")]
     mod editors {}
+    #[cfg(feature = "vello")]
+    #[doc = include_str!("../../../guide/src/vello-editors.md")]
+    mod vello_editors {}
     #[doc = include_str!("../../../guide/src/instruments.md")]
     mod instruments {}
     #[cfg(feature = "host")]

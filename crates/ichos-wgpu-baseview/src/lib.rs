@@ -153,6 +153,28 @@ fn gpu_error(what: &str, err: impl std::fmt::Display) -> HandlerError {
     HandlerError::from_boxed(Box::new(std::io::Error::other(message)))
 }
 
+/// Whether wgpu finds a GPU adapter on this machine, checked once and
+/// remembered. `false` means a [`WgpuWindow`] would fail to open, so an
+/// editor should use something else. (An adapter can still fail to draw to
+/// a particular window: opening the window reports that.)
+pub fn gpu_available() -> bool {
+    static AVAILABLE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *AVAILABLE.get_or_init(|| {
+        let instance = wgpu::Instance::default();
+        match pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
+        {
+            Ok(adapter) => {
+                log::debug!("GPU for editors: {:?}", adapter.get_info().name);
+                true
+            }
+            Err(e) => {
+                log::warn!("no GPU adapter for wgpu editors: {e}");
+                false
+            }
+        }
+    })
+}
+
 /// A baseview window drawn with wgpu by an [`App`].
 #[derive(Debug)]
 pub struct WgpuWindow;

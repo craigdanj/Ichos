@@ -12,6 +12,7 @@
 - [Parameters](parameters.md)
 - [Processing audio](processing.md)
 - [Editors](editors.md)
+    - [Vector editors with Vello](vello-editors.md)
 - [Presets and saved state](presets.md)
 - [Instruments](instruments.md)
     - [Tuning](tuning.md)

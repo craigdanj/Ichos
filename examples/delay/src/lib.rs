@@ -13,7 +13,6 @@ use ichos::PresetLibrary;
 use ichos::dsp::Smoother;
 use ichos::dsp::monitor::{LevelMeter, MeterBallistics};
 use ichos::gui::PresetBar;
-#[cfg(not(feature = "vello"))]
 use ichos::gui::{create_editor, generic_ui, level_meter, undo_buttons};
 use ichos::prelude::*;
 use ichos::tempo::{BeatClock, NoteValue};
@@ -209,8 +208,30 @@ impl Plugin for Delay {
 
     #[cfg(not(feature = "vello"))]
     fn editor(&mut self) -> Option<Box<dyn Editor>> {
+        Some(self.egui_editor())
+    }
+
+    /// A Vello editor (build with `--features vello`): labelled knobs, the
+    /// time knob turning into a note-length knob with Sync on, switches for
+    /// ping-pong and sync, and the output meter, with egui's preset bar and
+    /// undo buttons over it. Right-click a control for its menu (type a
+    /// value, MIDI learn); click a knob's value to type one. Without a GPU,
+    /// the egui editor opens instead.
+    #[cfg(feature = "vello")]
+    fn editor(&mut self) -> Option<Box<dyn Editor>> {
+        Some(
+            self.vello_editor()
+                .with_fallback(self.egui_editor())
+                .boxed(),
+        )
+    }
+}
+
+impl Delay {
+    /// The egui editor: a slider per parameter, and the output meter.
+    fn egui_editor(&self) -> Box<dyn Editor> {
         let state = EditorState::new(self);
-        Some(create_editor((420, 290), state, |ui, state| {
+        create_editor((420, 290), state, |ui, state| {
             ui.horizontal(|ui| {
                 ui.heading("Ichos Delay");
                 undo_buttons(ui, &*state.params);
@@ -224,80 +245,73 @@ impl Plugin for Delay {
                     state.ballistics.reset_clip();
                 }
             });
-        }))
+        })
     }
 
-    /// A Vello editor (build with `--features vello`): labelled knobs, the
-    /// time knob turning into a note-length knob with Sync on, switches for
-    /// ping-pong and sync, and the output meter, with egui's preset bar and
-    /// undo buttons over it. Right-click a control for its menu (type a
-    /// value, MIDI learn); click a knob's value to type one.
+    /// The Vello editor.
     #[cfg(feature = "vello")]
-    fn editor(&mut self) -> Option<Box<dyn Editor>> {
+    fn vello_editor(&self) -> ichos::vello::VelloEditor<EditorState> {
         use ichos::vello::kurbo::{Affine, RoundedRect};
         use ichos::vello::peniko::{Color, Fill, Gradient};
         use ichos::vello::{Align, Knob, KnobStyle, TextStyle, VelloEditor, layout};
 
         let state = EditorState::new(self);
         let mut last_frame = std::time::Instant::now();
-        Some(
-            VelloEditor::new((520, 270), state, move |ui, state| {
-                let now = std::time::Instant::now();
-                state.update_meter(now.duration_since(last_frame).as_secs_f32());
-                last_frame = now;
+        VelloEditor::new((520, 270), state, move |ui, state| {
+            let now = std::time::Instant::now();
+            state.update_meter(now.duration_since(last_frame).as_secs_f32());
+            last_frame = now;
 
-                let (w, h) = (ui.width(), ui.height());
-                let panel = RoundedRect::new(10.0, 10.0, w - 10.0, h - 10.0, 14.0);
-                let shade = Gradient::new_linear((0.0, 10.0), (0.0, h - 10.0)).with_stops([
-                    Color::from_rgb8(0x2f, 0x3a, 0x44),
-                    Color::from_rgb8(0x1d, 0x23, 0x29),
-                ]);
-                ui.scene()
-                    .fill(Fill::NonZero, Affine::IDENTITY, &shade, None, &panel);
+            let (w, h) = (ui.width(), ui.height());
+            let panel = RoundedRect::new(10.0, 10.0, w - 10.0, h - 10.0, 14.0);
+            let shade = Gradient::new_linear((0.0, 10.0), (0.0, h - 10.0)).with_stops([
+                Color::from_rgb8(0x2f, 0x3a, 0x44),
+                Color::from_rgb8(0x1d, 0x23, 0x29),
+            ]);
+            ui.scene()
+                .fill(Fill::NonZero, Affine::IDENTITY, &shade, None, &panel);
 
-                let area = layout::inset(ui.rect(), 26.0);
-                let (header, body) = layout::split_top(area, 22.0, 10.0);
-                let (bar, body) = layout::split_top(body, 22.0, 14.0);
-                let title = TextStyle::default().size(15.0).weight(700.0);
-                let title_rect = ui.text_in("Ichos Delay", header, Align::Left, &title);
-                // egui widgets over the scene: undo beside the title, the
-                // preset bar below.
-                let undo = layout::split_right(header, header.x1 - title_rect.x1 - 12.0, 0.0).1;
-                ui.egui_in("undo", undo, |ui| {
-                    ichos::gui::undo_buttons(ui, &*state.params)
-                });
-                let EditorState {
-                    params, presets, ..
-                } = state;
-                ui.egui_in("presets", bar, |ui| presets.show(ui, &**params, None));
-                let switches = layout::split_right(header, 200.0, 0.0).1;
-                ui.toggle(&params.ping_pong, (switches.x0, switches.y0 + 2.0));
-                ui.toggle(&params.sync, (switches.x0 + 120.0, switches.y0 + 2.0));
+            let area = layout::inset(ui.rect(), 26.0);
+            let (header, body) = layout::split_top(area, 22.0, 10.0);
+            let (bar, body) = layout::split_top(body, 22.0, 14.0);
+            let title = TextStyle::default().size(15.0).weight(700.0);
+            let title_rect = ui.text_in("Ichos Delay", header, Align::Left, &title);
+            // egui widgets over the scene: undo beside the title, the
+            // preset bar below.
+            let undo = layout::split_right(header, header.x1 - title_rect.x1 - 12.0, 0.0).1;
+            ui.egui_in("undo", undo, |ui| {
+                ichos::gui::undo_buttons(ui, &*state.params)
+            });
+            let EditorState {
+                params, presets, ..
+            } = state;
+            ui.egui_in("presets", bar, |ui| presets.show(ui, &**params, None));
+            let switches = layout::split_right(header, 200.0, 0.0).1;
+            ui.toggle(&params.ping_pong, (switches.x0, switches.y0 + 2.0));
+            ui.toggle(&params.sync, (switches.x0 + 120.0, switches.y0 + 2.0));
 
-                let (knobs, meter) = layout::split_right(body, 22.0, 22.0);
-                if ui.meter(state.ballistics.readings(), meter).clicked {
-                    state.ballistics.reset_clip();
-                }
-                let cells = layout::columns(knobs, 3, 16.0);
-                let teal = KnobStyle {
-                    fill: Color::from_rgb8(0x2c, 0xc4, 0xb0),
-                    ..Default::default()
-                };
-                // With Sync on, the time is a note length.
-                if params.sync.value() {
-                    Knob::new(&params.note)
-                        .style(teal)
-                        .show_labelled(ui, cells[0]);
-                } else {
-                    Knob::new(&params.time)
-                        .style(teal)
-                        .show_labelled(ui, cells[0]);
-                }
-                Knob::new(&params.feedback).show_labelled(ui, cells[1]);
-                Knob::new(&params.mix).show_labelled(ui, cells[2]);
-            })
-            .boxed(),
-        )
+            let (knobs, meter) = layout::split_right(body, 22.0, 22.0);
+            if ui.meter(state.ballistics.readings(), meter).clicked {
+                state.ballistics.reset_clip();
+            }
+            let cells = layout::columns(knobs, 3, 16.0);
+            let teal = KnobStyle {
+                fill: Color::from_rgb8(0x2c, 0xc4, 0xb0),
+                ..Default::default()
+            };
+            // With Sync on, the time is a note length.
+            if params.sync.value() {
+                Knob::new(&params.note)
+                    .style(teal)
+                    .show_labelled(ui, cells[0]);
+            } else {
+                Knob::new(&params.time)
+                    .style(teal)
+                    .show_labelled(ui, cells[0]);
+            }
+            Knob::new(&params.feedback).show_labelled(ui, cells[1]);
+            Knob::new(&params.mix).show_labelled(ui, cells[2]);
+        })
     }
 }
 

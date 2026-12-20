@@ -78,7 +78,7 @@ gesture.
 
 Every egui editor records its parameter edits: one step per drag, click or
 typed value (quick repeats on one control merge into one), and one per preset
-load. `undo_buttons(ui, &*params)` adds ↶ ↷ buttons and the ⌘Z / ⇧⌘Z
+load. `undo_buttons(ui, &*params)` adds Undo and Redo buttons and the ⌘Z / ⇧⌘Z
 (Ctrl+Z / Ctrl+Y) shortcuts. `generic_ui` handles the shortcuts by itself;
 `undo_shortcuts` adds just those. Undo replays the old values through the
 host, so the DAW records them too.
@@ -102,8 +102,11 @@ Later chapters cover the rest of `ichos::gui`:
 
 ## Another GUI library
 
+For an editor with its own look, drawn as vector graphics on the GPU, see
+[Vector editors with Vello](vello-editors.md).
+
 `Editor` is a small trait: open a window inside a parent the host gives you,
-report its size, close it. egui is what Ichos provides, but any library that
+report its size, close it. egui and Vello are what Ichos provides, but any library that
 can draw into a child window (an `NSView`, `HWND` or X11 window) can
 implement it.
 

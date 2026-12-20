@@ -1,7 +1,7 @@
 //! `cargo ichos`: build, bundle, install, validate and sign Ichos plugins.
 //!
 //! ```text
-//! cargo ichos new <name> [--template synth|effect|distortion|midi-effect] [--ichos-path <path>]
+//! cargo ichos new <name> [--template synth|effect|distortion|midi-effect] [--gui egui|vello] [--ichos-path <path>]
 //! cargo ichos bundle <package> [--format clap,vst3,lv2,au | all] [--release] [--universal] [--features <list>]
 //! cargo ichos install <package> [--format ...] [--release] [--universal] [--features <list>]
 //! cargo ichos validate <package> [--format ...] [--release] [--universal] [--features <list>]
@@ -75,7 +75,7 @@ pub(crate) struct Options {
 pub(crate) type Result<T> = std::result::Result<T, String>;
 
 const USAGE: &str = "\
-cargo ichos new <name> [--template synth|effect|distortion|midi-effect] [--ichos-path <path>]
+cargo ichos new <name> [--template synth|effect|distortion|midi-effect] [--gui egui|vello] [--ichos-path <path>]
 cargo ichos bundle <package> [--format clap,vst3,lv2,au | all] [--release] [--universal] [--features <list>]
 cargo ichos install <package> [--format ...] [--release] [--universal] [--features <list>]
 cargo ichos validate <package> [--format ...] [--release] [--universal] [--features <list>]
@@ -165,9 +165,13 @@ fn run(mut args: Vec<String>) -> Result<()> {
             if let Some(name) = take_value(&mut args, "--template")? {
                 template = new::Template::parse(&name)?;
             }
+            let gui = match take_value(&mut args, "--gui")? {
+                Some(name) => new::Gui::parse(&name)?,
+                None => new::Gui::Egui,
+            };
             let ichos_path = take_value(&mut args, "--ichos-path")?.map(PathBuf::from);
             let name = args.first().ok_or("missing project name")?;
-            new::create(name, template, ichos_path.as_deref())
+            new::create(name, template, gui, ichos_path.as_deref())
         }
         "bundle" => {
             let (opts, _) = options(args)?;

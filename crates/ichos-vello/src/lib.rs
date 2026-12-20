@@ -106,6 +106,10 @@ pub struct VelloEditor<S> {
     inner: Arc<Mutex<Inner<S>>>,
     /// Edits made in this editor, kept while its window closes and reopens.
     history: Arc<UndoHistory>,
+    /// The editor to open instead when Vello can't run.
+    fallback: Option<Box<dyn Editor>>,
+    /// Opening a Vello window failed once: use the fallback from now on.
+    failed: bool,
 }
 
 impl<S> std::fmt::Debug for VelloEditor<S> {
@@ -136,6 +140,34 @@ impl<S: Send + 'static> VelloEditor<S> {
                 draw: Box::new(draw),
             })),
             history: Arc::new(UndoHistory::new()),
+            fallback: None,
+            failed: false,
+        }
+    }
+
+    /// An editor to open instead when Vello can't run: there is no GPU,
+    /// its window fails to open, or the `ICHOS_GUI` environment variable is
+    /// `egui`. Usually an egui editor of the same parameters:
+    ///
+    /// ```no_run
+    /// # use ichos_vello::VelloEditor;
+    /// # fn f(editor: VelloEditor<()>, egui: Box<dyn ichos_core::Editor>) -> VelloEditor<()> {
+    /// editor.with_fallback(egui)
+    /// # }
+    /// ```
+    ///
+    /// Without one, the editor fails to open in those cases.
+    pub fn with_fallback(mut self, editor: Box<dyn Editor>) -> Self {
+        self.fallback = Some(editor);
+        self
+    }
+
+    /// The fallback, if it is to be used instead of Vello.
+    fn fallback(&mut self) -> Option<&mut Box<dyn Editor>> {
+        if self.failed || !vello_allowed() {
+            self.fallback.as_mut()
+        } else {
+            None
         }
     }
 
@@ -186,18 +218,51 @@ impl<S: Send + 'static> VelloEditor<S> {
     }
 }
 
+/// Whether Vello editors may open: there's a GPU, and `ICHOS_GUI` isn't
+/// `egui`.
+fn vello_allowed() -> bool {
+    if std::env::var("ICHOS_GUI").is_ok_and(|v| v.eq_ignore_ascii_case("egui")) {
+        return false;
+    }
+    ichos_wgpu_baseview::gpu_available()
+}
+
+impl<S: Send + 'static> VelloEditor<S> {
+    /// The fallback after Vello failed with `error`, or the error.
+    fn after_failure(&mut self, error: EditorError) -> Result<&mut Box<dyn Editor>, EditorError> {
+        match &mut self.fallback {
+            Some(fallback) => {
+                log::warn!("{error}; using the fallback editor");
+                self.failed = true;
+                Ok(fallback)
+            }
+            None => Err(error),
+        }
+    }
+}
+
 impl<S: Send + 'static> Editor for VelloEditor<S> {
     fn size(&self) -> (u32, u32) {
-        self.size
+        match &self.fallback {
+            Some(f) if self.failed || !vello_allowed() => f.size(),
+            _ => self.size,
+        }
     }
 
     fn run_window(&mut self, title: &str, host: Arc<dyn GuiHost>) -> Result<(), EditorError> {
+        if let Some(fallback) = self.fallback() {
+            return fallback.run_window(title, host);
+        }
         let settings = WgpuWindowSettings {
             title: title.to_owned(),
             ..self.settings()
         };
-        WgpuWindow::run(settings, self.app(host))
-            .map_err(|e| EditorError(format!("couldn't open editor window: {e}")))
+        match WgpuWindow::run(settings, self.app(host.clone())) {
+            Ok(()) => Ok(()),
+            Err(e) => self
+                .after_failure(EditorError(format!("couldn't open the Vello editor: {e}")))?
+                .run_window(title, host),
+        }
     }
 
     fn attach(
@@ -206,25 +271,34 @@ impl<S: Send + 'static> Editor for VelloEditor<S> {
         host: Arc<dyn GuiHost>,
         scale: f64,
     ) -> Result<Box<dyn EditorWindow>, EditorError> {
-        embed::attach(
+        if let Some(fallback) = self.fallback() {
+            return fallback.attach(parent, host, scale);
+        }
+        match embed::attach(
             self.settings(),
-            self.app(host),
+            self.app(host.clone()),
             parent,
             scale,
             self.size,
             self.min_size,
-        )
+        ) {
+            Ok(window) => Ok(window),
+            Err(e) => self.after_failure(e)?.attach(parent, host, scale),
+        }
     }
 
     fn resizable(&self) -> bool {
-        self.resizable
+        match &self.fallback {
+            Some(f) if self.failed || !vello_allowed() => f.resizable(),
+            _ => self.resizable,
+        }
     }
 
     fn min_size(&self) -> (u32, u32) {
-        if self.resizable {
-            self.min_size
-        } else {
-            self.size
+        match &self.fallback {
+            Some(f) if self.failed || !vello_allowed() => f.min_size(),
+            _ if self.resizable => self.min_size,
+            _ => self.size,
         }
     }
 }

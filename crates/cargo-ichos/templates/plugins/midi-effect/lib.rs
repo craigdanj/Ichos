@@ -5,6 +5,8 @@
 //! Everything that isn't a note (controllers, pitch bend, pressure) passes
 //! straight through.
 
+mod editor;
+
 use ichos::Preset;
 use ichos::prelude::*;
 
@@ -304,15 +306,9 @@ impl Plugin for __TYPE__ {
         .collect()
     }
 
+    /// The editor, in `src/editor.rs`.
     fn editor(&mut self) -> Option<Box<dyn Editor>> {
-        Some(ichos::gui::create_editor(
-            (340, 190),
-            self.params.clone(),
-            |ui, params| {
-                ui.heading("__DISPLAY__");
-                ichos::gui::generic_ui(ui, &**params);
-            },
-        ))
+        Some(editor::create(self.params.clone()))
     }
 }
 

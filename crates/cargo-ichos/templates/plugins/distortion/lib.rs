@@ -7,6 +7,8 @@
 //! the host's rate so there's room for them, and the wrapper filters them out
 //! on the way back down.
 
+mod editor;
+
 use ichos::Preset;
 use ichos::dsp::{Curve, FilterMode, Saturator, Smoother, Svf};
 use ichos::prelude::*;
@@ -218,15 +220,9 @@ impl Plugin for __TYPE__ {
         .collect()
     }
 
+    /// The editor, in `src/editor.rs`.
     fn editor(&mut self) -> Option<Box<dyn Editor>> {
-        Some(ichos::gui::create_editor(
-            (360, 230),
-            self.params.clone(),
-            |ui, params| {
-                ui.heading("__DISPLAY__");
-                ichos::gui::generic_ui(ui, &**params);
-            },
-        ))
+        Some(editor::create(self.params.clone()))
     }
 }
 

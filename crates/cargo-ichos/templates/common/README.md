@@ -16,7 +16,8 @@ cargo ichos validate __NAME__           # check them with the format validators
 
 ## Where things are
 
-- `src/lib.rs`: the plugin: its parameters, `process`, and editor.
+- `src/lib.rs`: the plugin: its parameters and `process`.
+- `src/editor.rs`: __EDITOR__
 - `presets/`: factory presets, built in with `include_str!`. Save a new one
   from the standalone app's preset menu and drop the file here.
 - `tests/plugin.rs`: renders the plugin offline and checks what comes out.

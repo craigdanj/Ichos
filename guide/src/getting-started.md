@@ -48,6 +48,10 @@ cargo run
 cargo test
 ```
 
+Add `--gui vello` to any of them for an editor drawn with vector graphics on
+the GPU, with knobs and switches instead of sliders (see
+[Vector editors with Vello](vello-editors.md)). It needs Rust 1.89.
+
 Each is a small working plugin with factory presets in `presets/`, tests in
 `tests/plugin.rs`, and a GitHub Actions workflow in `.github/workflows` that
 tests and bundles it on Linux, macOS and Windows. Change it into your own.

@@ -49,18 +49,12 @@ impl Plugin for Gain {
 
     #[cfg(not(feature = "vello"))]
     fn editor(&mut self) -> Option<Box<dyn Editor>> {
-        let params = self.params.clone();
-        Some(ichos::gui::create_editor(
-            (320, 120),
-            params,
-            |ui, params| {
-                ichos::gui::generic_ui(ui, &**params);
-            },
-        ))
+        Some(self.egui_editor())
     }
 
     /// A Vello editor: a knob drawn as vectors on the GPU, with its name and
-    /// value. Drag it, scroll over it, or double-click to reset.
+    /// value. Drag it, scroll over it, or double-click to reset. Without a
+    /// GPU, the egui editor opens instead.
     #[cfg(feature = "vello")]
     fn editor(&mut self) -> Option<Box<dyn Editor>> {
         use ichos::vello::kurbo::{Affine, RoundedRect};
@@ -80,8 +74,18 @@ impl Plugin for Gain {
                     .fill(Fill::NonZero, Affine::IDENTITY, &shade, None, &panel);
                 Knob::new(&params.gain).show_labelled(ui, layout::inset(ui.rect(), 30.0));
             })
+            .with_fallback(self.egui_editor())
             .boxed(),
         )
+    }
+}
+
+impl Gain {
+    /// A slider per parameter.
+    fn egui_editor(&self) -> Box<dyn Editor> {
+        ichos::gui::create_editor((320, 120), self.params.clone(), |ui, params| {
+            ichos::gui::generic_ui(ui, &**params);
+        })
     }
 }
 
