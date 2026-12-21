@@ -147,12 +147,49 @@ impl NeonSkin {
         let k = self.tint_strength;
         let (top, bottom) = match tint {
             Some(t) => (
-                mix(pal.module, mix(t, Color32::BLACK, 0.35), 0.55 * k),
-                mix(pal.module, mix(t, Color32::BLACK, 0.55), 0.42 * k),
+                mix(pal.module, mix(t, Color32::BLACK, 0.46), 0.84 * k),
+                mix(pal.well, mix(t, Color32::BLACK, 0.72), 0.85 * k),
             ),
             None => (shade(pal.module, 0.06), shade(pal.module, -0.15)),
         };
         p.rrect_gradient(rect, radius, top, bottom);
+        if let Some(t) = tint {
+            // light pooling from above the panel's middle, and edges that
+            // fall away into shadow
+            let glow = vello::peniko::Gradient::new_radial(
+                kpt(Pos2::new(rect.center().x, rect.top() - rect.height() * 0.1)),
+                rect.width().max(rect.height()) * 0.75,
+            )
+            .with_stops(
+                [
+                    (0.0, color(alpha(mix(t, Color32::WHITE, 0.08), 0.28 * k))),
+                    (0.55, color(alpha(t, 0.1 * k))),
+                    (1.0, color(alpha(t, 0.0))),
+                ]
+                .as_slice(),
+            );
+            let shape = kurbo::RoundedRect::from_rect(
+                kurbo::Rect::new(
+                    rect.left() as f64,
+                    rect.top() as f64,
+                    rect.right() as f64,
+                    rect.bottom() as f64,
+                ),
+                radius as f64,
+            );
+            p.fill_brush(&shape, &glow.into());
+            p.rect_stops(
+                rect,
+                radius,
+                &[
+                    (0.0, alpha(Color32::BLACK, 0.28)),
+                    (0.16, alpha(Color32::BLACK, 0.0)),
+                    (0.84, alpha(Color32::BLACK, 0.0)),
+                    (1.0, alpha(Color32::BLACK, 0.28)),
+                ],
+                false,
+            );
+        }
         self.brushed(p, rect, radius, 1.0);
         // a soft sheen across the top, darker towards the bottom
         p.rect_stops(
