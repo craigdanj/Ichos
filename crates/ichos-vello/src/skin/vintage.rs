@@ -112,14 +112,48 @@ fn closed(points: impl IntoIterator<Item = Pos2>) -> BezPath {
     path
 }
 
-/// A scalloped grip outline: `lobes` rounded lobes with valleys `depth` × r
-/// deep, turned by `rot`.
-fn scallop(c: Pos2, r: f32, lobes: usize, depth: f32, rot: f32) -> BezPath {
-    let n = lobes * 16;
+/// Lobes around a knob's scalloped grip.
+const GRIP_LOBES: usize = 7;
+/// Each valley is cut by a circle this far from the knob's centre, in grip
+/// radii, and this big: valleys bottom out at 0.895 r between flat-topped
+/// lobes about 15 degrees wide. Measured from a reference drawing.
+const SCOOP_DIST: f32 = 1.59;
+const SCOOP_R: f32 = 0.695;
+/// How much the lobes' shoulders are rounded, in grip radii.
+const SHOULDER: f32 = 0.03;
+
+/// The grip's radius at angle `t`, as a fraction of its lobes' radius,
+/// with a lobe's middle at `rot`.
+fn grip_radius(t: f32, rot: f32) -> f32 {
+    let period = TAU / GRIP_LOBES as f32;
+    // the angle from the middle of the nearest valley
+    let phi = ((t - rot).rem_euclid(period) - period * 0.5).abs();
+    let off = SCOOP_DIST * phi.sin();
+    let scoop = if off < SCOOP_R {
+        SCOOP_DIST * phi.cos() - (SCOOP_R * SCOOP_R - off * off).sqrt()
+    } else {
+        2.0
+    };
+    // a smooth minimum of the lobe's arc and the scoop rounds the shoulder
+    let h = (SHOULDER - (1.0 - scoop).abs()).max(0.0) / SHOULDER;
+    scoop.min(1.0) - h * h * SHOULDER * 0.25
+}
+
+/// The direction the grip's edge faces at angle `t`: along the outline's
+/// normal, which swings either side of the radius over each lobe.
+fn grip_normal(t: f32, rot: f32) -> f32 {
+    let dt = 1e-3;
+    let r = grip_radius(t, rot);
+    let dr = (grip_radius(t + dt, rot) - grip_radius(t - dt, rot)) / (2.0 * dt);
+    t - (dr / r).atan()
+}
+
+/// The scalloped grip's outline, `r` to its lobes, a lobe's middle at `rot`.
+fn scallop(c: Pos2, r: f32, rot: f32) -> BezPath {
+    let n = GRIP_LOBES * 48;
     closed((0..n).map(|i| {
         let t = i as f32 / n as f32 * TAU;
-        let w = 0.5 + 0.5 * ((t - rot) * lobes as f32).cos();
-        c + angled(t) * r * (1.0 - depth * (1.0 - w).powi(2))
+        c + angled(t) * r * grip_radius(t, rot)
     }))
 }
 
@@ -331,31 +365,22 @@ impl VintageSkin {
             mix(gray(14), gray(46), 0.35 * lit(t) + 0.25 * sheen)
         });
 
-        // Grip: eight rounded lobes, turning with the knob.
-        let lobes = 6usize;
-        let (grip_r, depth) = (r * 0.86, 0.11);
+        // Grip: seven flat-topped lobes between scooped valleys, turning
+        // with the knob, a lobe under the pointer.
+        let grip_r = r * 0.9;
         let rot = a;
         p.soft_circle(
             c + Vec2::new(0.6, 1.8),
-            grip_r,
+            grip_r * 0.95,
             Color32::from_black_alpha(190),
             r * 0.08,
         );
-        let outer = scallop(c, grip_r, lobes, depth, rot);
-        // The rim's surface faces along the outline's normal, which swings
-        // either side of the radius over each lobe.
-        let l = lobes as f32;
-        let normal = move |t: f32| {
-            let w = 0.5 + 0.5 * ((t - rot) * l).cos();
-            let rr = 1.0 - depth * (1.0 - w).powi(2);
-            let dw = -0.5 * l * ((t - rot) * l).sin();
-            let dr = 2.0 * depth * (1.0 - w) * dw;
-            t - (dr / rr).atan()
-        };
+        let outer = scallop(c, grip_r, rot);
+        let normal = move |t: f32| grip_normal(t, rot);
         p.fill_sweep(&outer, c, |t| {
             mix(gray(6), gray(150), lit(normal(t)).powf(2.0))
         });
-        let face = scallop(c, grip_r * 0.87, lobes, depth, rot);
+        let face = scallop(c, grip_r * 0.87, rot);
         p.fill_sweep(&face, c, |t| {
             let sheen = 0.5 + 0.5 * (2.0 * (t - LIGHT - 0.35)).cos();
             mix(gray(16), gray(66), 0.45 * lit(t) + 0.3 * sheen)
