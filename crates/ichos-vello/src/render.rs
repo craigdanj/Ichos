@@ -8,14 +8,15 @@
 use crate::Inner;
 use crate::input::InputCollector;
 use crate::text::Fonts;
+use crate::theme::Theme;
 use crate::ui::{Memory, Ui};
+use ecolor::Color32;
 use ichos_core::UndoHost;
 use ichos_wgpu_baseview::baseview::{Event, EventStatus, MouseCursor, WindowContext};
 use ichos_wgpu_baseview::wgpu;
 use ichos_wgpu_baseview::{App, Frame, Gpu};
 use std::sync::{Arc, Mutex};
 use vello::kurbo::Affine;
-use vello::peniko::Color;
 use vello::{AaConfig, AaSupport, RenderParams, Renderer, RendererOptions, Scene};
 
 /// egui, drawn over the scene.
@@ -27,6 +28,8 @@ struct Overlay {
     raw: egui::RawInput,
     renderer: Option<egui_wgpu::Renderer>,
     started: std::time::Instant,
+    /// The palette egui's look was last matched to.
+    palette: Option<crate::theme::Palette>,
 }
 
 #[cfg(feature = "egui")]
@@ -38,15 +41,20 @@ impl Overlay {
             raw: egui::RawInput::default(),
             renderer: None,
             started: std::time::Instant::now(),
+            palette: None,
         }
     }
 
     /// Starts egui's pass for a `logical`-sized frame at `scale`.
-    fn begin(&mut self, logical: (f64, f64), scale: f64, host: &Arc<UndoHost>) {
+    fn begin(&mut self, logical: (f32, f32), scale: f64, host: &Arc<UndoHost>, theme: &Theme) {
+        if self.palette.as_ref() != Some(&theme.palette) {
+            self.ctx.set_visuals(theme.egui_visuals());
+            self.palette = Some(theme.palette.clone());
+        }
         let mut raw = self.raw.take();
         raw.screen_rect = Some(egui::Rect::from_min_size(
             egui::Pos2::ZERO,
-            egui::vec2(logical.0 as f32, logical.1 as f32),
+            egui::vec2(logical.0, logical.1),
         ));
         raw.time = Some(self.started.elapsed().as_secs_f64());
         raw.viewports
@@ -137,7 +145,8 @@ pub(crate) struct VelloApp<S> {
     /// Physical pixels per logical pixel, as of the last frame, for
     /// converting mouse positions.
     scale: f64,
-    background: Color,
+    /// Behind everything; the theme's background when `None`.
+    background: Option<Color32>,
     renderer: Option<Renderer>,
     blitter: Option<wgpu::util::TextureBlitter>,
     target: Option<Target>,
@@ -153,14 +162,18 @@ impl<S> VelloApp<S> {
     pub(crate) fn new(
         inner: Arc<Mutex<Inner<S>>>,
         host: Arc<UndoHost>,
-        background: Color,
+        background: Option<Color32>,
         fonts: &[&'static [u8]],
+        theme: Theme,
     ) -> Self {
         Self {
             inner,
             host,
             input: InputCollector::default(),
-            memory: Memory::default(),
+            memory: Memory {
+                theme,
+                ..Memory::default()
+            },
             fonts: Fonts::new(fonts),
             cursor: MouseCursor::Default,
             scale: 1.0,
@@ -233,7 +246,10 @@ impl<S: Send + 'static> App for VelloApp<S> {
     fn render(&mut self, frame: &mut Frame<'_>) {
         let (width, height) = (frame.size.width, frame.size.height);
         self.scale = frame.scale;
-        let logical = (width as f64 / frame.scale, height as f64 / frame.scale);
+        let logical = (
+            (width as f64 / frame.scale) as f32,
+            (height as f64 / frame.scale) as f32,
+        );
         #[allow(unused_mut)]
         let mut input = self.input.take();
 
@@ -241,7 +257,8 @@ impl<S: Send + 'static> App for VelloApp<S> {
         // Vello widget is mid-drag; the widgets then see no pointer.
         #[cfg(feature = "egui")]
         let egui_has_pointer = {
-            self.overlay.begin(logical, frame.scale, &self.host);
+            self.overlay
+                .begin(logical, frame.scale, &self.host, &self.memory.theme);
             let has = self.overlay.has_pointer() && self.memory.drag.is_none();
             if has {
                 input.pointer = None;
@@ -262,7 +279,7 @@ impl<S: Send + 'static> App for VelloApp<S> {
                 &mut self.fonts,
                 &*self.host,
                 logical,
-                frame.scale,
+                frame.scale as f32,
             );
             #[cfg(feature = "egui")]
             ui.set_egui(&self.overlay.ctx);
@@ -277,7 +294,10 @@ impl<S: Send + 'static> App for VelloApp<S> {
 
         let device = &frame.gpu.device;
         let queue = &frame.gpu.queue;
-        let background = self.background;
+        let background = crate::paint::color(
+            self.background
+                .unwrap_or(self.memory.theme.palette.background),
+        );
         // Make sure the target exists at this size, then borrow it with the rest.
         self.target(device, width, height);
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {

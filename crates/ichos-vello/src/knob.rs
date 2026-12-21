@@ -1,187 +1,475 @@
-//! A rotary knob bound to a parameter.
+//! A rotary knob, drawn by the theme's skin.
 
-use crate::drag::{Axis, drag_value};
+use crate::drag::{Act, Axis, drag_value};
+use crate::skin::{self, Interaction, KnobLook, KnobSize};
 use crate::svg::Svg;
-use crate::text::{Align, TextStyle};
 use crate::ui::{Id, Response, Ui};
-use ichos_params::Param;
-use std::f64::consts::PI;
-use vello::kurbo::{Affine, Arc, Cap, Circle, Line, Point, Rect, Stroke, Vec2};
-use vello::peniko::{Color, Fill, Gradient};
+use crate::value::{Binding, Scale};
+use ecolor::Color32;
+use emath::{Align2, Pos2, Rect, Vec2};
+use std::f32::consts::TAU;
+use std::ops::RangeInclusive;
+use vello::kurbo::Affine;
+
+pub use crate::skin::KnobStyle;
 
 /// Logical pixels of vertical drag that sweep the whole range.
 const DRAG_PIXELS: f32 = 200.0;
+/// Where the range starts: 7:30 on a clock.
+const START: f32 = 0.375 * TAU;
+/// How far it sweeps, clockwise: 270 degrees.
+const SWEEP: f32 = 0.75 * TAU;
 
-/// Where the knob's range starts: 135 degrees anticlockwise from straight up.
-const START: f64 = 0.75 * PI;
-/// How far the range sweeps, clockwise: 270 degrees.
-const SWEEP: f64 = 1.5 * PI;
-/// Straight up, the angle an SVG pointer is drawn at.
-const UP: f64 = 1.5 * PI;
-/// The space between a knob and its labels.
-const LABEL_GAP: f64 = 4.0;
-
-/// The colours and proportions of a [`Knob`].
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct KnobStyle {
-    /// The ring behind the value arc.
-    pub track: Color,
-    /// The value arc.
-    pub fill: Color,
-    /// The body's highlight, top left.
-    pub body_light: Color,
-    /// The body's shadow, bottom right.
-    pub body_dark: Color,
-    /// The line around the body.
-    pub outline: Color,
-    /// The pointer line.
-    pub pointer: Color,
-    /// The arc's width as a fraction of the knob's radius. 0 leaves the arc
-    /// out (for an SVG skin with its own).
-    pub arc_width: f64,
-    /// The parameter's name, above the knob, in [`Knob::show_labelled`].
-    pub label: TextStyle,
-    /// The parameter's value, below the knob, in [`Knob::show_labelled`].
-    pub value: TextStyle,
-}
-
-impl Default for KnobStyle {
-    fn default() -> Self {
-        Self {
-            track: Color::from_rgb8(0x2b, 0x2f, 0x36),
-            fill: Color::from_rgb8(0xf0, 0x8a, 0x2c),
-            body_light: Color::from_rgb8(0x5c, 0x63, 0x70),
-            body_dark: Color::from_rgb8(0x1b, 0x1d, 0x22),
-            outline: Color::from_rgb8(0x12, 0x13, 0x16),
-            pointer: Color::from_rgb8(0xec, 0xec, 0xec),
-            arc_width: 0.12,
-            label: TextStyle {
-                size: 11.0,
-                weight: 600.0,
-                color: Color::from_rgb8(0x9a, 0xa1, 0xac),
-                ..TextStyle::default()
-            },
-            value: TextStyle {
-                size: 12.0,
-                weight: 500.0,
-                color: Color::from_rgb8(0xe2, 0xe5, 0xe9),
-                ..TextStyle::default()
-            },
-        }
-    }
-}
-
-/// A knob controlling a parameter.
+/// A rotary knob for a parameter or a number of your own.
 ///
 /// Drag up or down to turn it (hold Shift for fine control), scroll over it,
-/// and double-click or Alt-click to reset it to the default. A drag is one
-/// automation gesture and one undo step. Stepped parameters snap to their
-/// steps.
+/// and double-click or Alt-click to reset it. Bound to a parameter, a drag
+/// is one automation gesture and one undo step, stepped parameters snap,
+/// and right-clicking opens its menu (type a value, reset, MIDI learn).
 ///
-/// It's drawn in code in a [`KnobStyle`], or from SVG artwork with
-/// [`svg`](Self::svg).
+/// The theme's skin draws it; options add a value arc, end dots, scale
+/// ticks, an LED ring, the value printed on the cap, a modulation ring and
+/// range labels. [`svg`](Self::svg) draws it from artwork instead.
 ///
 /// ```no_run
-/// # fn draw(ui: &mut ichos_vello::Ui, gain: &ichos_params::FloatParam) {
-/// use ichos_vello::{Knob, KnobStyle, kurbo::Rect};
-/// ui.knob(gain, (80.0, 80.0), 40.0);
+/// # fn draw(ui: &mut ichos_vello::Ui, gain: &ichos_params::FloatParam, mut zoom: f32) {
+/// use ichos_vello::{Accent, Knob, KnobStyle, Pos2, Rect};
+/// ui.knob(gain, Pos2::new(80.0, 80.0), 28.0);
 /// Knob::new(gain)
-///     .radius(24.0)
-///     .style(KnobStyle { fill: ichos_vello::peniko::Color::from_rgb8(0x40, 0xa0, 0xf0), ..Default::default() })
-///     .show(ui, (200.0, 80.0));
-/// // With its name above and value below, as big as fits the rectangle.
-/// Knob::new(gain).show_labelled(ui, Rect::new(260.0, 20.0, 340.0, 140.0));
+///     .diameter(48.0)
+///     .arc(true)
+///     .accent(Accent::GREEN)
+///     .show(ui, Pos2::new(200.0, 80.0));
+/// // As big as fits the rectangle, its label underneath.
+/// Knob::new(gain).style(KnobStyle::Brass).show_labelled(ui, Rect::from_min_size(Pos2::new(260.0, 20.0), (80.0, 120.0).into()));
+/// // Bound to your own number rather than a parameter.
+/// Knob::value(&mut zoom, 1.0..=8.0).logarithmic().show(ui, Pos2::new(380.0, 80.0));
 /// # }
 /// ```
-#[derive(Clone, Copy)]
-pub struct Knob<'p> {
-    param: &'p dyn Param,
-    radius: f64,
+pub struct Knob<'a> {
+    value: Binding<'a>,
+    diameter: Option<f32>,
+    size: Option<KnobSize>,
     style: KnobStyle,
+    label: Option<String>,
+    range_labels: Option<(String, String)>,
+    accent: Option<Color32>,
+    bipolar: bool,
+    arc: bool,
+    end_dots: bool,
+    show_value: bool,
+    ticks: u16,
+    led_ring: bool,
+    inside: Option<String>,
+    mod_offsets: Option<(f32, f32)>,
+    mod_live: Option<f32>,
+    mod_color: Option<Color32>,
     id: Option<Id>,
-    skin: Option<(&'p Svg, &'p Svg)>,
+    svg: Option<(&'a Svg, &'a Svg)>,
+    formatter: Option<Box<dyn Fn(f32) -> String + 'a>>,
 }
 
 impl std::fmt::Debug for Knob<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Knob")
-            .field("param", &self.param.id())
-            .field("radius", &self.radius)
+            .field("value", &self.value)
+            .field("diameter", &self.diameter)
             .finish_non_exhaustive()
     }
 }
 
-impl<'p> Knob<'p> {
-    /// A knob of radius 32 for `param`.
-    pub fn new(param: &'p dyn Param) -> Self {
+impl<'a> Knob<'a> {
+    /// A knob for a parameter (or any [`Binding`]), labelled with its name.
+    pub fn new(value: impl Into<Binding<'a>>) -> Self {
+        let value = value.into();
+        let label = value.param().map(|p| p.name().to_uppercase());
         Self {
-            param,
-            radius: 32.0,
-            style: KnobStyle::default(),
+            value,
+            diameter: None,
+            size: None,
+            style: KnobStyle::Default,
+            label,
+            range_labels: None,
+            accent: None,
+            bipolar: false,
+            arc: false,
+            end_dots: false,
+            show_value: true,
+            ticks: 0,
+            led_ring: false,
+            inside: None,
+            mod_offsets: None,
+            mod_live: None,
+            mod_color: None,
             id: None,
-            skin: None,
+            svg: None,
+            formatter: None,
         }
     }
 
-    /// The knob's radius in logical pixels, value arc included.
-    pub fn radius(mut self, radius: f64) -> Self {
-        self.radius = radius.max(4.0);
-        self
+    /// A knob for a number of your own in `range`.
+    pub fn value(value: &'a mut f32, range: RangeInclusive<f32>) -> Self {
+        Self::new(Binding::value(value, range))
     }
 
-    /// How the knob looks.
-    pub fn style(mut self, style: KnobStyle) -> Self {
-        self.style = style;
+    /// The cap's diameter in logical pixels. [`show_labelled`](Self::show_labelled)
+    /// otherwise makes it as big as fits; [`show`](Self::show) makes it 56.
+    pub fn diameter(mut self, d: f32) -> Self {
+        self.diameter = Some(d.max(8.0));
         self
     }
-
+    /// A large knob (118 px), like a main GAIN control.
+    pub fn large(self) -> Self {
+        self.diameter(118.0)
+    }
+    /// A small trim knob (30 px), like ATTACK or DECAY.
+    pub fn small(self) -> Self {
+        self.diameter(30.0)
+    }
+    /// The size class the skin draws (by default it follows the diameter).
+    pub fn size_class(mut self, s: KnobSize) -> Self {
+        self.size = Some(s);
+        self
+    }
+    /// A particular cap: black, silver or brass. Skins without one draw
+    /// their default.
+    pub fn style(mut self, s: KnobStyle) -> Self {
+        self.style = s;
+        self
+    }
+    /// The label under the knob (a parameter's name by default).
+    pub fn label(mut self, l: impl Into<String>) -> Self {
+        let l = l.into();
+        self.label = (!l.is_empty()).then_some(l);
+        self
+    }
+    /// No label.
+    pub fn no_label(mut self) -> Self {
+        self.label = None;
+        self
+    }
+    /// Text at the two ends of the travel ("-60", "+12").
+    pub fn range_labels(mut self, min: impl Into<String>, max: impl Into<String>) -> Self {
+        self.range_labels = Some((min.into(), max.into()));
+        self
+    }
+    /// The colour of its arc and lights, in place of the palette's accent.
+    pub fn accent(mut self, c: Color32) -> Self {
+        self.accent = Some(c);
+        self
+    }
+    /// The arc starts from the centre (for pan, detune…).
+    pub fn bipolar(mut self) -> Self {
+        self.bipolar = true;
+        self
+    }
+    /// A value arc around the cap.
+    pub fn arc(mut self, on: bool) -> Self {
+        self.arc = on;
+        self
+    }
+    /// Dots marking the ends of the travel.
+    pub fn end_dots(mut self, on: bool) -> Self {
+        self.end_dots = on;
+        self
+    }
+    /// `n` scale dots spaced evenly around the travel.
+    pub fn ticks(mut self, n: u16) -> Self {
+        self.ticks = n;
+        self
+    }
+    /// A ring of LED segments that fills with the value.
+    pub fn led_ring(mut self, on: bool) -> Self {
+        self.led_ring = on;
+        self
+    }
+    /// The value printed on the cap, `unit` beneath it.
+    pub fn value_inside(mut self, unit: impl Into<String>) -> Self {
+        self.inside = Some(unit.into());
+        self
+    }
+    /// A modulation span around the cap, from `below` to `above` the value
+    /// (in fractions of the range: `(-0.2, 0.35)`).
+    pub fn modulation(mut self, below: f32, above: f32) -> Self {
+        self.mod_offsets = Some((below.min(0.0), above.max(0.0)));
+        self
+    }
+    /// The live modulated position (0 to 1), a dot on the modulation ring.
+    pub fn mod_live(mut self, position: f32) -> Self {
+        self.mod_live = Some(position);
+        self
+    }
+    /// The modulation ring's colour (a lighter accent by default).
+    pub fn mod_color(mut self, c: Color32) -> Self {
+        self.mod_color = Some(c);
+        self
+    }
+    /// For a number of your own: how the range maps onto the travel.
+    pub fn scale(mut self, s: Scale) -> Self {
+        if let Some(r) = self.value.range_mut() {
+            r.scale = s;
+        }
+        self
+    }
+    /// For a number of your own: a logarithmic range, for frequency and time.
+    pub fn logarithmic(self) -> Self {
+        self.scale(Scale::Log)
+    }
+    /// For a number of your own: where double-click resets it to.
+    pub fn default_value(mut self, v: f32) -> Self {
+        if let Some(r) = self.value.range_mut() {
+            r.default = Some(v);
+        }
+        self
+    }
+    /// For a number of your own: rounds it to multiples of `s`.
+    pub fn step(mut self, s: f32) -> Self {
+        if let Some(r) = self.value.range_mut() {
+            r.step = Some(s);
+        }
+        self
+    }
+    /// Shows the value in place of the label while it's hovered or dragged
+    /// (on by default).
+    pub fn show_value(mut self, on: bool) -> Self {
+        self.show_value = on;
+        self
+    }
+    /// How the value reads, given its position (0 to 1). A parameter
+    /// formats itself by default.
+    pub fn formatter(mut self, f: impl Fn(f32) -> String + 'a) -> Self {
+        self.formatter = Some(Box::new(f));
+        self
+    }
     /// Draws the knob from SVG artwork instead: `body`, which stays still,
     /// and `pointer`, drawn pointing straight up and turned to the value.
-    /// Both are fitted to the same square inside the value arc (leave the
-    /// arc out with a [`KnobStyle::arc_width`] of 0), so draw them at the
-    /// same size, centred on the point they turn about.
-    pub fn svg(mut self, body: &'p Svg, pointer: &'p Svg) -> Self {
-        self.skin = Some((body, pointer));
+    /// Both are fitted to the cap's square, so draw them at the same size,
+    /// centred on the point they turn about.
+    pub fn svg(mut self, body: &'a Svg, pointer: &'a Svg) -> Self {
+        self.svg = Some((body, pointer));
         self
     }
-
-    /// Its id, needed only for a second widget on the same parameter.
+    /// Its id, needed only for a second widget on the same parameter or for
+    /// a number of your own drawn in a loop.
     pub fn id(mut self, id: Id) -> Self {
         self.id = Some(id);
         self
     }
 
-    /// Handles the mouse and draws the knob centred on `center`.
-    ///
-    /// With the `egui` feature, right-clicking it opens its menu: type a
-    /// value, reset, MIDI learn.
-    pub fn show(self, ui: &mut Ui<'_>, center: impl Into<Point>) -> Response {
-        self.show_with(ui, center.into(), None)
+    fn class_for(&self, d: f32) -> KnobSize {
+        self.size.unwrap_or(if d >= 90.0 {
+            KnobSize::Large
+        } else if d >= 44.0 {
+            KnobSize::Medium
+        } else {
+            KnobSize::Small
+        })
     }
 
-    /// [`show`](Self::show), where a click in `value_rect` types a value in.
-    fn show_with(self, ui: &mut Ui<'_>, center: Point, value_rect: Option<Rect>) -> Response {
-        let (param, radius) = (self.param, self.radius);
-        let id = self.id.unwrap_or_else(|| Id::param(param));
-        let hit = |p: Point| p.distance(center) <= radius;
-        let act = drag_value(ui, param, id, hit, Axis::Vertical, DRAG_PIXELS);
-        let lit = act.hovered || act.dragged;
-        let value = param.normalized() as f64;
-        match self.skin {
-            None => draw(ui.scene(), center, radius, value, &self.style, lit),
+    /// How far the rings reach beyond the cap, for a cap of radius `r`.
+    fn ring(&self, r: f32) -> f32 {
+        let ring = if self.arc || self.end_dots {
+            (r * 0.16).clamp(4.0, 9.0) + 6.0
+        } else {
+            0.0
+        };
+        let ring =
+            ring.max(skin::basic::knob_ring_extent(r, self.ticks, self.led_ring, self.arc) + 2.0);
+        if self.mod_offsets.is_some() || self.mod_live.is_some() {
+            ring.max(skin::basic::knob_mod_radius(r) - r + 5.0)
+        } else {
+            ring
+        }
+    }
+
+    /// The space a cap of diameter `d` needs with its rings, range labels
+    /// and label: (width, height, the rings' reach).
+    fn extent(&self, ui: &Ui<'_>, d: f32) -> (f32, f32, f32) {
+        let ty = &ui.theme().typography;
+        let r = d * 0.5;
+        let ring = self.ring(r);
+        let side = if self.range_labels.is_some() {
+            (r * 0.2).max(10.0)
+        } else {
+            0.0
+        };
+        let label_h = if self.label.is_some() || self.show_value {
+            ty.label_size + 10.0
+        } else {
+            0.0
+        };
+        let range_h = if self.range_labels.is_some() {
+            ty.scale_size * 0.6
+        } else {
+            0.0
+        };
+        (
+            d + 2.0 * (ring + side) + 4.0,
+            d + 2.0 * ring + range_h + label_h + 4.0,
+            ring,
+        )
+    }
+
+    /// Handles the mouse and draws the knob centred on `center`, without its
+    /// label. Its diameter is 56 unless set.
+    pub fn show(self, ui: &mut Ui<'_>, center: Pos2) -> Response {
+        let d = self.diameter.unwrap_or(56.0);
+        self.draw(ui, center, d, None)
+    }
+
+    /// Shows the knob in `cell`, as big as fits (or its
+    /// [`diameter`](Self::diameter), centred), with its label underneath.
+    /// The value replaces the label while it's hovered or dragged, and
+    /// clicking it lets you type a value in.
+    pub fn show_labelled(self, ui: &mut Ui<'_>, cell: Rect) -> Response {
+        let d = match self.diameter {
+            Some(d) => d,
+            None => {
+                // The rings and label grow with the cap: fit in two passes.
+                let mut d = cell.width().min(cell.height()).max(8.0);
+                for _ in 0..3 {
+                    let (w, h, _) = self.extent(ui, d);
+                    d = (d * (cell.width() / w).min(cell.height() / h)).max(8.0);
+                }
+                d.floor()
+            }
+        };
+        let (w, h, ring) = self.extent(ui, d);
+        let rect = Rect::from_center_size(cell.center(), Vec2::new(w, h));
+        let center = Pos2::new(rect.center().x, rect.top() + 2.0 + ring + d * 0.5);
+        let label_rect = Rect::from_min_max(
+            Pos2::new(
+                rect.left(),
+                rect.bottom() - ui.theme().typography.label_size - 8.0,
+            ),
+            rect.max,
+        );
+        let mut response = self.draw(ui, center, d, Some(label_rect));
+        response.rect = response.rect.union(rect);
+        response
+    }
+
+    fn draw(mut self, ui: &mut Ui<'_>, center: Pos2, d: f32, label_rect: Option<Rect>) -> Response {
+        let theme = ui.theme().clone();
+        let (pal, ty) = (&theme.palette, &theme.typography);
+        let r = d * 0.5;
+        let id = self.id.unwrap_or_else(|| match self.value.param() {
+            Some(p) => Id::param(p),
+            None => Id::new(("knob", center.x as i32, center.y as i32)),
+        });
+        let act: Act = drag_value(
+            ui,
+            &mut self.value,
+            id,
+            |p| p.distance(center) <= r,
+            Axis::Vertical,
+            DRAG_PIXELS,
+        );
+        let value = self.value.normalized();
+        let accent = self.accent.unwrap_or(pal.accent);
+        let size_class = self.class_for(d);
+        let look = KnobLook {
+            center,
+            radius: r,
+            value,
+            origin: if self.bipolar { 0.5 } else { 0.0 },
+            start_angle: START,
+            sweep: SWEEP,
+            accent,
+            size: size_class,
+            style: self.style,
+            arc: self.arc,
+            end_dots: self.end_dots,
+            ticks: self.ticks,
+            led_ring: self.led_ring,
+            mod_range: self.mod_offsets.map(|(a, b)| (value + a, value + b)),
+            mod_live: self.mod_live,
+            mod_color: self
+                .mod_color
+                .unwrap_or_else(|| crate::paint::mix(accent, Color32::WHITE, 0.45)),
+            state: Interaction {
+                hovered: act.hovered,
+                active: act.dragged,
+                focused: false,
+                enabled: true,
+            },
+        };
+        let text = match &self.formatter {
+            Some(f) => f(value),
+            None => self.value.text(),
+        };
+        match self.svg {
+            None => theme.skin.knob(&mut ui.painter(), &look, pal),
             Some((body, pointer)) => {
-                let inner = draw_arc(ui.scene(), center, radius, value, &self.style, lit);
-                let square = Rect::from_center_size(center, (inner * 2.0, inner * 2.0));
+                let square = Rect::from_center_size(center, Vec2::splat(d));
                 ui.svg(body, square);
-                let turn = Affine::rotate_about(START + SWEEP * value - UP, center);
+                let turn = Affine::rotate_about(
+                    (START + SWEEP * value + 0.25 * TAU) as f64,
+                    crate::paint::kpt(center),
+                );
                 ui.svg_with(pointer, turn * pointer.fit(square));
             }
         }
-        let rect = Rect::from_center_size(center, (radius * 2.0, radius * 2.0));
+        let mut p = ui.painter();
+        if let Some(unit) = &self.inside {
+            let col = if act.dragged { accent } else { pal.text };
+            let dy = if unit.is_empty() { 0.0 } else { -r * 0.1 };
+            p.text(
+                center + Vec2::new(0.0, dy),
+                Align2::CENTER_CENTER,
+                &text,
+                &ty.value(r * 0.42).color(col),
+            );
+            if !unit.is_empty() {
+                p.text(
+                    center + Vec2::new(0.0, r * 0.28),
+                    Align2::CENTER_CENTER,
+                    unit,
+                    &ty.value(r * 0.22).color(pal.text_dim),
+                );
+            }
+        }
+        let side = if self.range_labels.is_some() {
+            (r * 0.2).max(10.0)
+        } else {
+            0.0
+        };
+        if let Some((lo, hi)) = &self.range_labels {
+            let y = center.y + r * 0.78;
+            let dx = r + side * 0.5 + 2.0;
+            let style = ty.scale().color(pal.text_dim);
+            p.text(Pos2::new(center.x - dx, y), Align2::CENTER_TOP, lo, &style);
+            p.text(Pos2::new(center.x + dx, y), Align2::CENTER_TOP, hi, &style);
+        }
+        if let Some(rect) = label_rect {
+            let live = (act.hovered || act.dragged) && self.show_value && self.inside.is_none();
+            let (txt, color) = if live {
+                (text.clone(), accent)
+            } else {
+                (
+                    self.label.clone().unwrap_or_default(),
+                    crate::paint::mix(pal.text_dim, pal.text, 0.5),
+                )
+            };
+            if !txt.is_empty() {
+                let big = size_class == KnobSize::Large;
+                let style = if big { ty.heading(0.68) } else { ty.label() };
+                p.engraved_text(
+                    Pos2::new(rect.center().x, rect.bottom() - 2.0),
+                    Align2::CENTER_BOTTOM,
+                    &txt,
+                    &style.color(color),
+                );
+            }
+        }
+        let rect = Rect::from_center_size(center, Vec2::splat(d));
         #[cfg(feature = "egui")]
-        crate::overlay::param_popup(ui, param, id, rect, value_rect);
+        if let Some(param) = self.value.param() {
+            let menu = label_rect.map_or(rect, |l| rect.union(l));
+            crate::overlay::param_popup(ui, param, id, menu, label_rect);
+        }
         #[cfg(not(feature = "egui"))]
-        let _ = value_rect;
+        let _ = label_rect;
         Response {
             rect,
             hovered: act.hovered,
@@ -190,139 +478,13 @@ impl<'p> Knob<'p> {
             clicked: act.clicked,
         }
     }
-
-    /// Shows the knob as big as fits in `cell` with the parameter's name
-    /// above it and its value (with unit) below, centred. The knob's
-    /// [`radius`](Self::radius) is ignored. With the `egui` feature, clicking
-    /// the value lets you type one in.
-    pub fn show_labelled(self, ui: &mut Ui<'_>, cell: Rect) -> Response {
-        let style = self.style;
-        let name_height = ui.text_size("Ag", &style.label).height;
-        let value_height = ui.text_size("Ag", &style.value).height;
-        let room = cell.height() - name_height - value_height - 2.0 * LABEL_GAP;
-        let radius = (cell.width() / 2.0).min(room / 2.0).max(4.0);
-        let center = Point::new(
-            cell.center().x,
-            cell.y0 + name_height + LABEL_GAP + room / 2.0,
-        );
-        let text = crate::value_text(self.param);
-        let below = center.y + radius + LABEL_GAP;
-        let value_size = ui.text_size(&text, &style.value);
-        let value_rect =
-            Rect::from_origin_size((center.x - value_size.width / 2.0, below), value_size);
-        let response = self.radius(radius).show_with(ui, center, Some(value_rect));
-
-        let top = center.y - radius - LABEL_GAP - name_height;
-        let name = ui.text(
-            self.param.name(),
-            (center.x, top),
-            Align::Center,
-            &style.label,
-        );
-        let value_style = if response.hovered || response.dragged {
-            style.value.color(lighten(style.value.color, 0.6))
-        } else {
-            style.value
-        };
-        let value = ui.text(&text, (center.x, below), Align::Center, &value_style);
-        Response {
-            rect: response.rect.union(name).union(value),
-            ..response
-        }
-    }
 }
 
 impl Ui<'_> {
-    /// A [`Knob`] for `param` of `radius`, centred on `center`, in the
-    /// default style.
-    pub fn knob(&mut self, param: &dyn Param, center: impl Into<Point>, radius: f64) -> Response {
-        Knob::new(param).radius(radius).show(self, center)
+    /// A [`Knob`] for `param`, its cap `radius` big, centred on `center`.
+    pub fn knob(&mut self, param: &dyn ichos_params::Param, center: Pos2, radius: f32) -> Response {
+        Knob::new(param).diameter(radius * 2.0).show(self, center)
     }
-}
-
-/// Lightens a colour towards white by `amount` (0 to 1).
-pub(crate) fn lighten(color: Color, amount: f32) -> Color {
-    let [r, g, b, a] = color.components;
-    Color::new([
-        r + (1.0 - r) * amount,
-        g + (1.0 - g) * amount,
-        b + (1.0 - b) * amount,
-        a,
-    ])
-}
-
-/// Draws the track and value arc. Returns the radius left inside them for
-/// the body.
-fn draw_arc(
-    scene: &mut vello::Scene,
-    center: Point,
-    radius: f64,
-    value: f64,
-    style: &KnobStyle,
-    lit: bool,
-) -> f64 {
-    if style.arc_width <= 0.0 {
-        return radius;
-    }
-    let arc_width = (radius * style.arc_width).max(1.5);
-    let arc_radius = radius - arc_width / 2.0;
-    let arc_stroke = Stroke::new(arc_width).with_caps(Cap::Round);
-    let track = Arc::new(center, (arc_radius, arc_radius), START, SWEEP, 0.0);
-    scene.stroke(&arc_stroke, Affine::IDENTITY, style.track, None, &track);
-    if value > 0.001 {
-        let fill = if lit {
-            lighten(style.fill, 0.15)
-        } else {
-            style.fill
-        };
-        let arc = Arc::new(center, (arc_radius, arc_radius), START, SWEEP * value, 0.0);
-        scene.stroke(&arc_stroke, Affine::IDENTITY, fill, None, &arc);
-    }
-    radius - arc_width - (radius * 0.08).max(2.0)
-}
-
-fn draw(
-    scene: &mut vello::Scene,
-    center: Point,
-    radius: f64,
-    value: f64,
-    style: &KnobStyle,
-    lit: bool,
-) {
-    let body_radius = draw_arc(scene, center, radius, value, style, lit);
-    let body = Circle::new(center, body_radius);
-    let light = if lit {
-        lighten(style.body_light, 0.08)
-    } else {
-        style.body_light
-    };
-    let shade = Gradient::new_radial(
-        center - Vec2::new(body_radius * 0.35, body_radius * 0.45),
-        (body_radius * 1.5) as f32,
-    )
-    .with_stops([light, style.body_dark]);
-    scene.fill(Fill::NonZero, Affine::IDENTITY, &shade, None, &body);
-    scene.stroke(
-        &Stroke::new((radius * 0.03).max(1.0)),
-        Affine::IDENTITY,
-        style.outline,
-        None,
-        &body,
-    );
-
-    let angle = START + SWEEP * value;
-    let direction = Vec2::new(angle.cos(), angle.sin());
-    let pointer = Line::new(
-        center + direction * (body_radius * 0.3),
-        center + direction * (body_radius * 0.85),
-    );
-    scene.stroke(
-        &Stroke::new((radius * 0.08).max(2.0)).with_caps(Cap::Round),
-        Affine::IDENTITY,
-        style.pointer,
-        None,
-        &pointer,
-    );
 }
 
 #[cfg(test)]
@@ -330,9 +492,9 @@ mod tests {
     use super::*;
     use crate::input::Input;
     use crate::testing::{Bench, at, bipolar, drag_to, press, release};
-    use ichos_params::IntParam;
+    use ichos_params::{IntParam, Param};
 
-    const CENTRE: Point = Point::new(100.0, 100.0);
+    const CENTRE: Pos2 = Pos2::new(100.0, 100.0);
 
     /// Runs one frame with `input` and returns the knob's response.
     fn frame(bench: &mut Bench, param: &dyn Param, input: Input) -> Response {
@@ -434,7 +596,7 @@ mod tests {
         assert!((param.normalized() - 0.54).abs() < 1e-5);
         // Not when the pointer is elsewhere.
         let elsewhere = Input {
-            pointer: Some(Point::ORIGIN),
+            pointer: Some(Pos2::ZERO),
             ..scroll
         };
         frame(&mut b, &param, elsewhere);
@@ -472,7 +634,7 @@ mod tests {
             b.frame(input, |ui| {
                 ui.knob(&gain, CENTRE, 40.0);
                 // The second knob sits where the drag passes over.
-                ui.knob(&pan, (100.0, 40.0), 40.0);
+                ui.knob(&pan, Pos2::new(100.0, 40.0), 40.0);
             })
         };
         both(press(100.0, 100.0));
@@ -485,21 +647,75 @@ mod tests {
     #[test]
     fn a_labelled_knob_fits_its_cell_and_drags_like_any_other() {
         let (param, mut b) = (bipolar("gain"), Bench::new());
-        let cell = Rect::new(20.0, 20.0, 120.0, 180.0);
+        let cell = Rect::from_min_max(Pos2::new(20.0, 20.0), Pos2::new(120.0, 180.0));
         let r = b.frame(at(0.0, 0.0), |ui| Knob::new(&param).show_labelled(ui, cell));
-        assert!(
-            cell.contains(r.rect.origin()) && r.rect.x1 <= cell.x1 && r.rect.y1 <= cell.y1 + 1.0
-        );
-        // Its name is above the knob and its value below: the response
-        // covers more height than width.
+        assert!(cell.expand(1.0).contains_rect(r.rect), "{:?}", r.rect);
+        // Its label is below the knob: the response is taller than wide.
         assert!(r.rect.height() > r.rect.width());
-        let centre = cell.center();
-        b.frame(press(centre.x, centre.y), |ui| {
+        let knob = r.rect.center_top() + Vec2::new(0.0, r.rect.width() / 2.0);
+        b.frame(press(knob.x, knob.y), |ui| {
             Knob::new(&param).show_labelled(ui, cell)
         });
-        b.frame(drag_to(centre.x, centre.y - 20.0), |ui| {
+        b.frame(drag_to(knob.x, knob.y - 20.0), |ui| {
             Knob::new(&param).show_labelled(ui, cell)
         });
         assert!(param.normalized() > 0.5);
+    }
+
+    #[test]
+    fn a_knob_of_your_own_number_changes_it() {
+        let mut b = Bench::new();
+        let mut cutoff = 1000.0;
+        let frame = |b: &mut Bench, v: &mut f32, input: Input| {
+            b.frame(input, |ui| {
+                Knob::value(v, 20.0..=20_000.0)
+                    .logarithmic()
+                    .default_value(1000.0)
+                    .show(ui, CENTRE)
+            })
+        };
+        frame(&mut b, &mut cutoff, press(100.0, 100.0));
+        frame(&mut b, &mut cutoff, drag_to(100.0, 60.0));
+        frame(&mut b, &mut cutoff, release(100.0, 60.0));
+        assert!(cutoff > 1000.0);
+        // Nothing goes to the host: it isn't a parameter.
+        assert!(b.host.take().is_empty());
+        let double = Input {
+            double_clicked: true,
+            ..press(100.0, 100.0)
+        };
+        frame(&mut b, &mut cutoff, double);
+        assert!((cutoff - 1000.0).abs() < 0.5);
+    }
+
+    #[test]
+    fn every_option_draws_in_every_skin() {
+        let param = bipolar("gain");
+        for theme in [crate::Theme::skeuomorphic(), crate::Theme::flat()] {
+            let mut b = Bench::new();
+            b.frame(at(100.0, 100.0), |ui| {
+                ui.set_theme(theme.clone());
+                for style in [
+                    KnobStyle::Default,
+                    KnobStyle::Black,
+                    KnobStyle::Silver,
+                    KnobStyle::Brass,
+                ] {
+                    Knob::new(&param)
+                        .style(style)
+                        .arc(true)
+                        .end_dots(true)
+                        .ticks(11)
+                        .led_ring(true)
+                        .value_inside("dB")
+                        .modulation(-0.2, 0.3)
+                        .mod_live(0.6)
+                        .bipolar()
+                        .range_labels("-1", "+1")
+                        .large()
+                        .show_labelled(ui, ui.rect());
+                }
+            });
+        }
     }
 }

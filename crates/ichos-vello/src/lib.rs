@@ -1,62 +1,88 @@
 //! Vello support for Ichos: plugin editors drawn as GPU vector graphics.
 //!
-//! A [`VelloEditor`] calls a drawing function each frame with a [`Ui`]: a
-//! Vello [`Scene`] to fill in logical pixels, the mouse, and the host that
-//! parameter edits go to. Widgets such as [`Knob`] draw themselves and handle
-//! the mouse; anything else can be drawn straight into the scene. The editor
-//! scales the scene for the display and renders it on the GPU through wgpu.
+//! A [`VelloEditor`] calls a drawing function each frame with a [`Ui`]: the
+//! editor's rectangle, the mouse, a [`Painter`] for the Vello scene, the
+//! theme, and the host that parameter edits go to. Widgets such as [`Knob`]
+//! draw themselves and handle the mouse; anything else can be drawn with
+//! the painter or straight into the scene. The editor scales the scene for
+//! the display and renders it on the GPU through wgpu.
 //!
-//! The widgets: [`Knob`] (drawn in code or from [`Svg`] artwork), [`Slider`],
-//! [`Toggle`], [`Segmented`] buttons and level [`Meter`]s. Text is drawn
-//! with [`Ui::text`] in Inter, which is built in, or a font added with
+//! Widgets are drawn by a [`Theme`]: a [`Palette`] of colours, a
+//! [`Skin`](skin::Skin) that draws each kind of control (skeuomorphic or
+//! flat, or your own), and [`Typography`]. Change the theme at any time
+//! with [`Ui::set_theme`], draw one panel in another with
+//! [`Ui::with_theme`], and override a single widget's accent with its
+//! `.accent()`.
+//!
+//! The widgets: [`Knob`] (skinned, or from [`Svg`] artwork), [`Fader`],
+//! [`Switch`], [`Segmented`], [`Meter`] and [`LevelMeter`]; the [`Chassis`]
+//! and [`Module`] panels; and 40-odd [`Icon`]s. Value widgets take a
+//! parameter or a number of your own ([`Binding`]). Geometry and colours
+//! are egui's types ([`Pos2`], [`Rect`], [`Color32`]), so code moves
+//! easily between this and the `ichos-egui` editors, which stay available
+//! as the fallback. Text is Inter, built in, or a font added with
 //! [`VelloEditor::with_font`]. [`layout`] cuts the editor into rectangles.
-//! It is the alternative to `ichos-egui`, which stays available as the
-//! fallback.
 //!
 //! ```no_run
-//! use ichos_vello::VelloEditor;
+//! use ichos_vello::{Chassis, Knob, Module, VelloEditor};
 //! # use ichos_core::Editor;
 //! # use std::sync::Arc;
 //! # struct MyParams { gain: ichos_params::FloatParam }
 //! # fn make(params: Arc<MyParams>) -> Box<dyn Editor> {
-//! VelloEditor::new((200, 160), params, |ui, params| {
-//!     let centre = (ui.width() / 2.0, ui.height() / 2.0);
-//!     ui.knob(&params.gain, centre, 48.0);
+//! VelloEditor::new((260, 240), params, |ui, params| {
+//!     let inside = Chassis::new().show(ui, ui.rect());
+//!     let module = Module::new("OUTPUT").show(ui, inside);
+//!     Knob::new(&params.gain).arc(true).show_labelled(ui, module.body);
 //! })
 //! .boxed()
 //! # }
 //! ```
 
+mod container;
 mod drag;
 mod embed;
+mod fader;
+#[cfg(test)]
+mod gallery;
+pub mod icons;
 mod input;
 mod knob;
 pub mod layout;
 mod meter;
 #[cfg(feature = "egui")]
 mod overlay;
+pub mod paint;
 mod render;
 mod segmented;
-mod slider;
+pub mod skin;
 mod svg;
+mod switch;
 #[cfg(test)]
 mod testing;
 mod text;
-mod toggle;
+pub mod theme;
 mod ui;
+pub mod value;
 
+pub use container::{Chassis, Margin, Module, ModuleRects, caption, paint_surface};
+pub use fader::Fader;
+pub use icons::{Icon, paint_icon};
 pub use input::Input;
 pub use knob::{Knob, KnobStyle};
-pub use meter::{Meter, MeterStyle};
-pub use segmented::{Segmented, SegmentedStyle};
-pub use slider::{Slider, SliderStyle};
+pub use meter::{LevelMeter, Meter, db_to_level};
+pub use paint::{Painter, Stroke};
+pub use segmented::Segmented;
 pub use svg::{Svg, SvgError};
-pub use text::{Align, DEFAULT_FAMILY, TextStyle};
-pub use toggle::{Toggle, ToggleStyle};
+pub use switch::Switch;
+pub use text::{DEFAULT_FAMILY, TextStyle};
+pub use theme::{Accent, Palette, Theme, Typography};
 pub use ui::{Id, Response, Ui};
+pub use value::{Binding, Choice, Flag, Scale, format_hz, format_value};
 
+pub use ecolor::Color32;
 #[cfg(feature = "egui")]
 pub use egui;
+pub use emath::{Align2, Pos2, Rect, Vec2, pos2, vec2};
 #[cfg(feature = "egui")]
 pub use ichos_egui;
 pub use vello;
@@ -68,7 +94,6 @@ use ichos_core::{Editor, EditorError, EditorWindow, GuiHost, ParentWindow, UndoH
 use ichos_params::Param;
 use ichos_wgpu_baseview::{WgpuWindow, WgpuWindowSettings};
 use std::sync::{Arc, Mutex};
-use vello::peniko::Color;
 
 /// `param`'s current value as it displays it, with its unit: "-6.0 dB".
 pub fn value_text(param: &dyn Param) -> String {
@@ -100,7 +125,8 @@ pub struct VelloEditor<S> {
     size: (u32, u32),
     min_size: (u32, u32),
     resizable: bool,
-    background: Color,
+    background: Option<Color32>,
+    theme: Theme,
     /// Font files added to the built-in Inter.
     fonts: Vec<&'static [u8]>,
     inner: Arc<Mutex<Inner<S>>>,
@@ -133,7 +159,8 @@ impl<S: Send + 'static> VelloEditor<S> {
             size,
             min_size: size,
             resizable: false,
-            background: Color::from_rgb8(0x20, 0x22, 0x26),
+            background: None,
+            theme: Theme::default(),
             fonts: Vec::new(),
             inner: Arc::new(Mutex::new(Inner {
                 state,
@@ -178,9 +205,25 @@ impl<S: Send + 'static> VelloEditor<S> {
         self
     }
 
-    /// The colour behind everything the scene draws.
-    pub fn with_background(mut self, color: Color) -> Self {
-        self.background = color;
+    /// The colour behind everything the scene draws. By default it's the
+    /// theme palette's background.
+    pub fn with_background(mut self, color: Color32) -> Self {
+        self.background = Some(color);
+        self
+    }
+
+    /// The theme widgets start with: palette, skin and typography. The
+    /// default is [`Theme::skeuomorphic`] on the slate palette.
+    /// [`Ui::set_theme`] changes it while the editor is open.
+    ///
+    /// ```no_run
+    /// # fn f(editor: ichos_vello::VelloEditor<()>) -> ichos_vello::VelloEditor<()> {
+    /// use ichos_vello::{Palette, Theme};
+    /// editor.with_theme(Theme::flat().with_palette(Palette::amber()))
+    /// # }
+    /// ```
+    pub fn with_theme(mut self, theme: Theme) -> Self {
+        self.theme = theme;
         self
     }
 
@@ -214,7 +257,13 @@ impl<S: Send + 'static> VelloEditor<S> {
 
     fn app(&self, host: Arc<dyn GuiHost>) -> render::VelloApp<S> {
         let host = Arc::new(UndoHost::new(host, self.history.clone()));
-        render::VelloApp::new(self.inner.clone(), host, self.background, &self.fonts)
+        render::VelloApp::new(
+            self.inner.clone(),
+            host,
+            self.background,
+            &self.fonts,
+            self.theme.clone(),
+        )
     }
 }
 

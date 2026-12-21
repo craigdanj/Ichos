@@ -2151,8 +2151,10 @@ dependencies = [
 name = "ichos-vello"
 version = "0.2.0"
 dependencies = [
+ "ecolor",
  "egui",
  "egui-wgpu",
+ "emath",
  "env_logger",
  "ichos-core",
  "ichos-dsp",
@@ -2164,6 +2166,7 @@ dependencies = [
  "keyboard-types",
  "log",
  "parley",
+ "pollster 0.4.0",
  "raw-window-handle",
  "vello",
  "vello_svg",

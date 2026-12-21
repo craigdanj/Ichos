@@ -4,6 +4,8 @@
 //! is the default; editors can add their own fonts with
 //! [`VelloEditor::with_font`](crate::VelloEditor::with_font).
 
+use ecolor::Color32;
+use emath::{Pos2, Vec2};
 use parley::fontique::{Blob, Collection, CollectionOptions, SourceCache};
 use parley::{
     Alignment, AlignmentOptions, FontContext, FontFamily, FontWeight, Layout, LayoutContext,
@@ -11,8 +13,8 @@ use parley::{
 };
 use std::sync::Arc;
 use vello::Scene;
-use vello::kurbo::{Affine, Point, Rect, Size};
-use vello::peniko::{Color, Fill};
+use vello::kurbo::Affine;
+use vello::peniko::Fill;
 
 /// Inter, the built-in font: every weight in one variable font.
 static INTER: &[u8] = include_bytes!("../fonts/InterVariable.ttf");
@@ -21,18 +23,6 @@ static INTER: &[u8] = include_bytes!("../fonts/InterVariable.ttf");
 /// names itself.
 pub const DEFAULT_FAMILY: &str = "Inter Variable";
 
-/// Where text sits horizontally relative to the point it's drawn at.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Align {
-    /// The point is the text's left edge.
-    #[default]
-    Left,
-    /// The point is the text's centre.
-    Center,
-    /// The point is the text's right edge.
-    Right,
-}
-
 /// How text looks.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TextStyle {
@@ -40,7 +30,7 @@ pub struct TextStyle {
     pub size: f32,
     /// Weight, from 100 (thin) through 400 (regular) to 900 (black).
     pub weight: f32,
-    pub color: Color,
+    pub color: Color32,
     /// The font family: [`DEFAULT_FAMILY`] or one added with
     /// [`VelloEditor::with_font`](crate::VelloEditor::with_font).
     pub family: &'static str,
@@ -51,7 +41,7 @@ impl Default for TextStyle {
         Self {
             size: 12.0,
             weight: 400.0,
-            color: Color::from_rgb8(0xd8, 0xdb, 0xe0),
+            color: Color32::from_rgb(0xd8, 0xdb, 0xe0),
             family: DEFAULT_FAMILY,
         }
     }
@@ -69,7 +59,7 @@ impl TextStyle {
     }
 
     /// This style in another colour.
-    pub fn color(self, color: Color) -> Self {
+    pub fn color(self, color: Color32) -> Self {
         Self { color, ..self }
     }
 }
@@ -129,29 +119,16 @@ impl Fonts {
     }
 
     /// The size `text` takes in `style`, in logical pixels.
-    pub(crate) fn measure(&mut self, text: &str, style: &TextStyle) -> Size {
+    pub(crate) fn measure(&mut self, text: &str, style: &TextStyle) -> Vec2 {
         self.lay_out(text, style);
-        Size::new(self.layout.width() as f64, self.layout.height() as f64)
+        Vec2::new(self.layout.width(), self.layout.height())
     }
 
-    /// Draws `text` with its top at `at.y` and `at.x` placed by `align`.
-    /// Returns the rectangle it covers.
-    pub(crate) fn draw(
-        &mut self,
-        scene: &mut Scene,
-        text: &str,
-        at: Point,
-        align: Align,
-        style: &TextStyle,
-    ) -> Rect {
+    /// Draws `text` with its top-left corner at `at`.
+    pub(crate) fn draw(&mut self, scene: &mut Scene, text: &str, at: Pos2, style: &TextStyle) {
         self.lay_out(text, style);
-        let width = self.layout.width() as f64;
-        let left = match align {
-            Align::Left => at.x,
-            Align::Center => at.x - width / 2.0,
-            Align::Right => at.x - width,
-        };
-        let origin = Affine::translate((left, at.y));
+        let origin = Affine::translate((at.x as f64, at.y as f64));
+        let brush = crate::paint::color(style.color);
         let coords = &mut self.coords;
         for line in self.layout.lines() {
             for item in line.items() {
@@ -166,7 +143,7 @@ impl Fonts {
                     .font_size(run.font_size())
                     .normalized_coords(coords)
                     .transform(origin)
-                    .brush(style.color)
+                    .brush(brush)
                     .draw(
                         Fill::NonZero,
                         glyphs.positioned_glyphs().map(|g| vello::Glyph {
@@ -177,7 +154,6 @@ impl Fonts {
                     );
             }
         }
-        Rect::new(left, at.y, left + width, at.y + self.layout.height() as f64)
     }
 }
 
@@ -190,11 +166,11 @@ mod tests {
         let mut fonts = Fonts::new(&[]);
         let style = TextStyle::default();
         let one = fonts.measure("Feedback", &style);
-        assert!(one.width > 30.0 && one.height > 10.0, "{one:?}");
+        assert!(one.x > 30.0 && one.y > 10.0, "{one:?}");
         // Twice the size, about twice as wide; bolder, wider still.
         let big = fonts.measure("Feedback", &style.size(24.0));
-        assert!((big.width / one.width - 2.0).abs() < 0.1);
+        assert!((big.x / one.x - 2.0).abs() < 0.1);
         let bold = fonts.measure("Feedback", &style.weight(800.0));
-        assert!(bold.width > one.width);
+        assert!(bold.x > one.x);
     }
 }

@@ -20,6 +20,9 @@ parley = { version = "0.13", default-features = false, features = ["std"] }
 keyboard-types = { version = "0.8.3", default-features = false }
 raw-window-handle = "0.6"
 log = "0.4"
+# Geometry and colours, shared with egui (and so with ichos-egui editors).
+emath = "0.38"
+ecolor = "0.38"
 # The egui overlay (feature "egui").
 ichos-egui = { workspace = true, optional = true }
 ichos-egui-baseview = { path = "../ichos-egui-baseview", version = "0.2.0", optional = true }
@@ -34,6 +37,8 @@ egui = ["dep:ichos-egui", "dep:ichos-egui-baseview", "dep:egui", "dep:egui-wgpu"
 
 [dev-dependencies]
 env_logger = "0.11"
+# Snapshot tests render on the GPU without a window.
+pollster = "0.4"
 ichos-host.workspace = true
 
 [lints]

@@ -1,27 +1,27 @@
 //! Mouse input, gathered from window events between frames.
 
+use emath::Pos2;
 use ichos_wgpu_baseview::baseview::{Event, MouseButton, MouseEvent, ScrollDelta};
 use std::time::{Duration, Instant};
-use vello::kurbo::Point;
 
 /// The longest gap between two clicks that makes a double-click.
 const DOUBLE_CLICK_TIME: Duration = Duration::from_millis(400);
 /// How far, in logical pixels, the second click of a double-click may land.
-const DOUBLE_CLICK_SLOP: f64 = 6.0;
+const DOUBLE_CLICK_SLOP: f32 = 6.0;
 /// Logical pixels per line, for scroll wheels that report pixels.
-const PIXELS_PER_LINE: f64 = 20.0;
+const PIXELS_PER_LINE: f32 = 20.0;
 
 /// The mouse as one frame sees it: where it is, and what happened since the
 /// last frame. Positions are in logical pixels.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Input {
     /// Where the pointer is, or `None` when it's outside the window.
-    pub pointer: Option<Point>,
+    pub pointer: Option<Pos2>,
     /// Where the primary button went down this frame, if it did.
-    pub pressed: Option<Point>,
+    pub pressed: Option<Pos2>,
     /// Where the secondary (right) button went down this frame, if it did:
     /// widgets open their menu.
-    pub secondary_pressed: Option<Point>,
+    pub secondary_pressed: Option<Pos2>,
     /// The primary button came up this frame.
     pub released: bool,
     /// The press this frame was the second of a double-click.
@@ -29,7 +29,7 @@ pub struct Input {
     /// The primary button is held.
     pub primary_down: bool,
     /// Wheel movement this frame in lines; positive is up (away from you).
-    pub scroll: f64,
+    pub scroll: f32,
     /// Shift is held: widgets adjust finely.
     pub shift: bool,
     /// Alt (Option) is held.
@@ -42,7 +42,7 @@ pub struct Input {
 #[derive(Debug, Default)]
 pub(crate) struct InputCollector {
     next: Input,
-    last_click: Option<(Instant, Point)>,
+    last_click: Option<(Instant, Pos2)>,
 }
 
 impl InputCollector {
@@ -58,7 +58,7 @@ impl InputCollector {
                 modifiers,
             } => {
                 let logical = position.to_logical::<f64>(scale.max(f64::MIN_POSITIVE));
-                self.next.pointer = Some(Point::new(logical.x, logical.y));
+                self.next.pointer = Some(Pos2::new(logical.x as f32, logical.y as f32));
                 self.modifiers(modifiers);
             }
             MouseEvent::ButtonPressed {
@@ -98,8 +98,8 @@ impl InputCollector {
             MouseEvent::WheelScrolled { delta, modifiers } => {
                 self.modifiers(modifiers);
                 self.next.scroll += match delta {
-                    ScrollDelta::Lines { y, .. } => *y as f64,
-                    ScrollDelta::Pixels { y, .. } => *y as f64 / scale / PIXELS_PER_LINE,
+                    ScrollDelta::Lines { y, .. } => *y,
+                    ScrollDelta::Pixels { y, .. } => *y / scale as f32 / PIXELS_PER_LINE,
                 };
             }
             MouseEvent::CursorLeft => self.next.pointer = None,

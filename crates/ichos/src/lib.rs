@@ -63,13 +63,13 @@ pub mod prelude {
     pub use crate::params::{
         BoolParam, EnumParam, FloatParam, FloatRange, IntParam, Param, ParamEnum, Params,
     };
+    /// Note lengths (`1/8.`, `1/16T`) for tempo-synced delays, LFOs and
+    /// arpeggiators; `EnumParam<NoteValue>` makes a sync-rate parameter.
+    pub use crate::tempo::{Feel, NoteValue};
     pub use crate::{
         Buffer, Editor, Event, EventKind, EventOutput, NoteExpression, Oversampling, Plugin,
         PluginInfo, PluginKind, ProcessConfig, ProcessContext, ProcessStatus, Tail, Transport,
     };
-    /// Note lengths (`1/8.`, `1/16T`) for tempo-synced delays, LFOs and
-    /// arpeggiators; `EnumParam<NoteValue>` makes a sync-rate parameter.
-    pub use crate::tempo::{Feel, NoteValue};
     pub use std::sync::Arc;
 }
 

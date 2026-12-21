@@ -1,19 +1,24 @@
 //! What Vello widgets get from the egui overlay: a parameter's right-click
 //! menu (type a value, reset, MIDI learn) and typing a value in.
 
-use crate::drag::set_once;
+use crate::paint::{Painter, Stroke};
 use crate::ui::{Id, Ui};
+use crate::value::Binding;
+use emath::{Pos2, Rect, Vec2};
+use ichos_core::GuiHost;
 use ichos_params::Param;
 use std::hash::Hash;
-use vello::kurbo::{Affine, Point, Rect, RoundedRect, Stroke};
-use vello::peniko::Color;
+
+fn set_once(host: &dyn GuiHost, param: &dyn Param, value: f32) {
+    Binding::Param(param).set_once(host, value);
+}
 
 /// A widget's menu or value entry, open over the scene.
 #[derive(Debug)]
 pub(crate) struct Popup {
     id: Id,
-    at: Point,
-    width: f64,
+    at: Pos2,
+    width: f32,
     kind: Kind,
     /// Opened this frame: the click that opened it doesn't close it.
     fresh: bool,
@@ -27,10 +32,6 @@ enum Kind {
         text: String,
         focus: bool,
     },
-}
-
-fn pos(p: Point) -> egui::Pos2 {
-    egui::pos2(p.x as f32, p.y as f32)
 }
 
 /// For a parameter widget, after it handled the mouse: a right-click in
@@ -48,16 +49,16 @@ pub(crate) fn param_popup(
         return;
     };
     let dragging = ui.is_dragging();
-    let (scene, input, memory, host) = ui.parts();
-
-    let learning = host
+    let learning = ui
+        .host()
         .midi_map()
         .is_some_and(|map| map.learning() == Some(param.hash()));
     if learning {
-        let outline = RoundedRect::from_rect(rect.inflate(3.0, 3.0), 4.0);
-        let colour = Color::from_rgb8(0x5a, 0xb4, 0xf0);
-        scene.stroke(&Stroke::new(2.0), Affine::IDENTITY, colour, None, &outline);
+        let accent = ui.theme().palette.accent;
+        let mut p: Painter<'_> = ui.painter();
+        p.rect_stroke(rect.expand(3.0), 4.0, Stroke::new(2.0, accent));
     }
+    let (_, input, memory, host) = ui.parts();
 
     if let Some(at) = input.secondary_pressed.filter(|&p| rect.contains(p)) {
         memory.popup = Some(Popup {
@@ -80,7 +81,7 @@ pub(crate) fn param_popup(
 
     let area = egui::Area::new(egui::Id::unique(("ichos-vello-popup", id)))
         .order(egui::Order::Foreground)
-        .fixed_pos(pos(popup.at))
+        .fixed_pos(popup.at)
         .constrain(true);
     let mut close = false;
     let mut type_value = false;
@@ -110,7 +111,7 @@ pub(crate) fn param_popup(
             }
         }
         Kind::Entry { text, focus } => {
-            let width = popup.width as f32;
+            let width = popup.width;
             area.show(ctx, |ui| {
                 let edit = egui::TextEdit::singleline(text)
                     .desired_width(width)
@@ -138,7 +139,7 @@ pub(crate) fn param_popup(
     popup.fresh = false;
     if type_value {
         let width = 90.0;
-        let field = Rect::from_origin_size(popup.at, (width, 20.0));
+        let field = Rect::from_min_size(popup.at, Vec2::new(width, 20.0));
         *popup = entry(param, id, field);
     } else if close {
         memory.popup = None;
@@ -150,7 +151,7 @@ fn entry(param: &dyn Param, id: Id, rect: Rect) -> Popup {
     let width = rect.width().max(70.0);
     Popup {
         id,
-        at: Point::new(rect.center().x - width / 2.0, rect.y0 - 2.0),
+        at: Pos2::new(rect.center().x - width / 2.0, rect.top() - 2.0),
         width,
         kind: Kind::Entry {
             text: param.format_normalized(param.normalized()),
@@ -190,7 +191,7 @@ impl Ui<'_> {
     ///
     /// ```no_run
     /// # fn draw(ui: &mut ichos_vello::Ui, params: &dyn ichos_params::Params) {
-    /// let bar = ichos_vello::kurbo::Rect::new(16.0, 12.0, 300.0, 36.0);
+    /// let bar = ichos_vello::Rect::from_min_max((16.0, 12.0).into(), (300.0, 36.0).into());
     /// ui.egui_in("undo", bar, |ui| ichos_egui::undo_buttons(ui, params));
     /// # }
     /// ```
@@ -200,9 +201,9 @@ impl Ui<'_> {
         rect: Rect,
         add: impl FnOnce(&mut egui::Ui) -> R,
     ) -> R {
-        let width = rect.width() as f32;
+        let width = rect.width();
         egui::Area::new(egui::Id::unique(id))
-            .fixed_pos(pos(rect.origin()))
+            .fixed_pos(rect.min)
             .show(self.egui(), |ui| {
                 ui.set_min_width(width);
                 ui.set_max_width(width);
@@ -217,10 +218,13 @@ mod tests {
     use crate::Knob;
     use crate::input::Input;
     use crate::testing::{Bench, at, bipolar, press};
+    use emath::{Pos2, Rect};
     use ichos_params::Param;
-    use vello::kurbo::{Point, Rect};
 
-    const CELL: Rect = Rect::new(20.0, 20.0, 120.0, 180.0);
+    const CELL: Rect = Rect {
+        min: Pos2::new(20.0, 20.0),
+        max: Pos2::new(120.0, 180.0),
+    };
 
     #[test]
     fn egui_has_the_pointer_only_over_its_areas() {
@@ -287,7 +291,7 @@ mod tests {
         let knob = |ui: &mut crate::Ui<'_>| Knob::new(&param).show_labelled(ui, CELL);
         // Find where the value is drawn: the bottom of the response.
         let (r, _) = b.frame_with_egui(&ctx, Input::default(), Vec::new(), knob);
-        let value = Point::new(r.rect.center().x, r.rect.y1 - 4.0);
+        let value = Pos2::new(r.rect.center().x, r.rect.bottom() - 4.0);
         b.frame_with_egui(&ctx, press(value.x, value.y), Vec::new(), knob);
         let (_, shown) = b.frame_with_egui(&ctx, Input::default(), Vec::new(), knob);
         // The field holds the current value.

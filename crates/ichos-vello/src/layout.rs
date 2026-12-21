@@ -1,5 +1,6 @@
 //! Rectangle arithmetic for laying out an editor without hand-placed
-//! coordinates.
+//! coordinates. egui's [`Rect`] has more: `shrink`, `split_left_right_at_x`,
+//! `from_center_size` and so on.
 //!
 //! ```no_run
 //! # fn draw(ui: &mut ichos_vello::Ui, a: &ichos_params::FloatParam, b: &ichos_params::FloatParam) {
@@ -12,80 +13,131 @@
 //! # }
 //! ```
 
-use vello::kurbo::Rect;
+use emath::{Pos2, Rect};
 
 /// `rect` shrunk by `margin` on every side.
-pub fn inset(rect: Rect, margin: f64) -> Rect {
-    rect.inset(-margin).abs()
+pub fn inset(rect: Rect, margin: f32) -> Rect {
+    let r = rect.shrink(margin);
+    if r.is_negative() {
+        Rect::from_center_size(rect.center(), emath::Vec2::ZERO)
+    } else {
+        r
+    }
 }
 
-/// `rect` cut into `n` equal columns, left to right, with `gap` between them.
-pub fn columns(rect: Rect, n: usize, gap: f64) -> Vec<Rect> {
+/// `rect` split into `n` columns of equal width with `gap` between them.
+pub fn columns(rect: Rect, n: usize, gap: f32) -> Vec<Rect> {
     let n = n.max(1);
-    let width = ((rect.width() - gap * (n - 1) as f64) / n as f64).max(0.0);
+    let width = ((rect.width() - gap * (n - 1) as f32) / n as f32).max(0.0);
     (0..n)
         .map(|i| {
-            let x = rect.x0 + i as f64 * (width + gap);
-            Rect::new(x, rect.y0, x + width, rect.y1)
+            let x = rect.min.x + i as f32 * (width + gap);
+            Rect::from_min_max(Pos2::new(x, rect.min.y), Pos2::new(x + width, rect.max.y))
         })
         .collect()
 }
 
-/// `rect` cut into `n` equal rows, top to bottom, with `gap` between them.
-pub fn rows(rect: Rect, n: usize, gap: f64) -> Vec<Rect> {
+/// `rect` split into `n` rows of equal height with `gap` between them.
+pub fn rows(rect: Rect, n: usize, gap: f32) -> Vec<Rect> {
     let n = n.max(1);
-    let height = ((rect.height() - gap * (n - 1) as f64) / n as f64).max(0.0);
+    let height = ((rect.height() - gap * (n - 1) as f32) / n as f32).max(0.0);
     (0..n)
         .map(|i| {
-            let y = rect.y0 + i as f64 * (height + gap);
-            Rect::new(rect.x0, y, rect.x1, y + height)
+            let y = rect.min.y + i as f32 * (height + gap);
+            Rect::from_min_max(Pos2::new(rect.min.x, y), Pos2::new(rect.max.x, y + height))
         })
         .collect()
 }
 
-/// Cuts `height` off the top of `rect`: returns the top part, and the rest
-/// below it, `gap` lower.
-pub fn split_top(rect: Rect, height: f64, gap: f64) -> (Rect, Rect) {
-    let y = (rect.y0 + height).min(rect.y1);
+/// `rect` split into a strip `height` tall at the top and the rest, `gap`
+/// below it.
+pub fn split_top(rect: Rect, height: f32, gap: f32) -> (Rect, Rect) {
+    let y = (rect.min.y + height).min(rect.max.y);
     (
-        Rect::new(rect.x0, rect.y0, rect.x1, y),
-        Rect::new(rect.x0, (y + gap).min(rect.y1), rect.x1, rect.y1),
+        Rect::from_min_max(rect.min, Pos2::new(rect.max.x, y)),
+        Rect::from_min_max(Pos2::new(rect.min.x, (y + gap).min(rect.max.y)), rect.max),
     )
 }
 
-/// Cuts `width` off the right of `rect`: returns the rest, and the right
-/// part, `gap` further right.
-pub fn split_right(rect: Rect, width: f64, gap: f64) -> (Rect, Rect) {
-    let x = (rect.x1 - width).max(rect.x0);
+/// `rect` split into the rest and a strip `width` wide on the right, `gap`
+/// apart.
+pub fn split_right(rect: Rect, width: f32, gap: f32) -> (Rect, Rect) {
+    let x = (rect.max.x - width).max(rect.min.x);
     (
-        Rect::new(rect.x0, rect.y0, (x - gap).max(rect.x0), rect.y1),
-        Rect::new(x, rect.y0, rect.x1, rect.y1),
+        Rect::from_min_max(rect.min, Pos2::new((x - gap).max(rect.min.x), rect.max.y)),
+        Rect::from_min_max(Pos2::new(x, rect.min.y), rect.max),
     )
+}
+
+/// `rect` split into a strip `width` wide on the left and the rest, `gap`
+/// apart.
+pub fn split_left(rect: Rect, width: f32, gap: f32) -> (Rect, Rect) {
+    let x = (rect.min.x + width).min(rect.max.x);
+    (
+        Rect::from_min_max(rect.min, Pos2::new(x, rect.max.y)),
+        Rect::from_min_max(Pos2::new((x + gap).min(rect.max.x), rect.min.y), rect.max),
+    )
+}
+
+/// `rect` split into the rest and a strip `height` tall at the bottom,
+/// `gap` apart.
+pub fn split_bottom(rect: Rect, height: f32, gap: f32) -> (Rect, Rect) {
+    let y = (rect.max.y - height).max(rect.min.y);
+    (
+        Rect::from_min_max(rect.min, Pos2::new(rect.max.x, (y - gap).max(rect.min.y))),
+        Rect::from_min_max(Pos2::new(rect.min.x, y), rect.max),
+    )
+}
+
+/// `rect` split into columns of the given widths (as fractions of what's
+/// left after the gaps).
+pub fn columns_weighted(rect: Rect, weights: &[f32], gap: f32) -> Vec<Rect> {
+    let total: f32 = weights.iter().sum::<f32>().max(1e-6);
+    let free = (rect.width() - gap * weights.len().saturating_sub(1) as f32).max(0.0);
+    let mut x = rect.min.x;
+    weights
+        .iter()
+        .map(|w| {
+            let width = free * w / total;
+            let r = Rect::from_min_max(Pos2::new(x, rect.min.y), Pos2::new(x + width, rect.max.y));
+            x += width + gap;
+            r
+        })
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn r(x0: f32, y0: f32, x1: f32, y1: f32) -> Rect {
+        Rect::from_min_max(Pos2::new(x0, y0), Pos2::new(x1, y1))
+    }
+
     #[test]
     fn columns_share_the_width_between_gaps() {
-        let cells = columns(Rect::new(0.0, 0.0, 320.0, 50.0), 3, 10.0);
+        let cells = columns(r(0.0, 0.0, 320.0, 50.0), 3, 10.0);
         assert_eq!(cells.len(), 3);
-        assert_eq!(cells[0], Rect::new(0.0, 0.0, 100.0, 50.0));
-        assert_eq!(cells[2], Rect::new(220.0, 0.0, 320.0, 50.0));
-        let cells = rows(Rect::new(0.0, 0.0, 50.0, 210.0), 2, 10.0);
-        assert_eq!(cells[1], Rect::new(0.0, 110.0, 50.0, 210.0));
+        assert_eq!(cells[0], r(0.0, 0.0, 100.0, 50.0));
+        assert_eq!(cells[2], r(220.0, 0.0, 320.0, 50.0));
+        let cells = rows(r(0.0, 0.0, 50.0, 210.0), 2, 10.0);
+        assert_eq!(cells[1], r(0.0, 110.0, 50.0, 210.0));
+        let cells = columns_weighted(r(0.0, 0.0, 310.0, 10.0), &[1.0, 2.0], 10.0);
+        assert_eq!(cells[1], r(110.0, 0.0, 310.0, 10.0));
     }
 
     #[test]
     fn insets_and_splits() {
-        let r = inset(Rect::new(0.0, 0.0, 100.0, 80.0), 10.0);
-        assert_eq!(r, Rect::new(10.0, 10.0, 90.0, 70.0));
-        let (top, rest) = split_top(r, 20.0, 5.0);
-        assert_eq!(top, Rect::new(10.0, 10.0, 90.0, 30.0));
-        assert_eq!(rest, Rect::new(10.0, 35.0, 90.0, 70.0));
-        let (rest, right) = split_right(r, 20.0, 4.0);
-        assert_eq!(right, Rect::new(70.0, 10.0, 90.0, 70.0));
-        assert_eq!(rest, Rect::new(10.0, 10.0, 66.0, 70.0));
+        let rect = inset(r(0.0, 0.0, 100.0, 80.0), 10.0);
+        assert_eq!(rect, r(10.0, 10.0, 90.0, 70.0));
+        let (top, rest) = split_top(rect, 20.0, 5.0);
+        assert_eq!(top, r(10.0, 10.0, 90.0, 30.0));
+        assert_eq!(rest, r(10.0, 35.0, 90.0, 70.0));
+        let (rest, right) = split_right(rect, 20.0, 4.0);
+        assert_eq!(right, r(70.0, 10.0, 90.0, 70.0));
+        assert_eq!(rest, r(10.0, 10.0, 66.0, 70.0));
+        let (left, rest) = split_left(rect, 20.0, 4.0);
+        assert_eq!(left, r(10.0, 10.0, 30.0, 70.0));
+        assert_eq!(rest, r(34.0, 10.0, 90.0, 70.0));
     }
 }

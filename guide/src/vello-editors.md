@@ -37,7 +37,7 @@ keeps (usually the parameters) and the drawing function:
 
 ```rust
 use ichos::prelude::*;
-use ichos::vello::{Knob, VelloEditor, layout};
+use ichos::vello::{Chassis, Knob, Module, Vec2, VelloEditor, layout};
 
 #[derive(Params)]
 struct FilterParams {
@@ -47,21 +47,25 @@ struct FilterParams {
 }
 
 fn editor(params: Arc<FilterParams>) -> Box<dyn Editor> {
-    VelloEditor::new((360, 220), params, |ui, params| {
-        let area = layout::inset(ui.rect(), 20.0);
-        let (top, knobs) = layout::split_top(area, 20.0, 16.0);
-        ui.toggle(&params.bypass, (top.x0, top.y0));
-        let cells = layout::columns(knobs, 2, 16.0);
-        Knob::new(&params.cutoff).show_labelled(ui, cells[0]);
-        Knob::new(&params.resonance).show_labelled(ui, cells[1]);
+    VelloEditor::new((420, 300), params, |ui, params| {
+        let inside = Chassis::new().show(ui, ui.rect());
+        let module = Module::new("FILTER").show(ui, inside);
+        let bypass = layout::split_right(module.header, 100.0, 0.0).1;
+        ui.switch(&params.bypass, bypass.min + Vec2::new(0.0, 8.0));
+        let cells = layout::columns(module.body, 2, 16.0);
+        Knob::new(&params.cutoff).arc(true).show_labelled(ui, cells[0]);
+        Knob::new(&params.resonance).arc(true).show_labelled(ui, cells[1]);
     })
     .boxed()
 }
 ```
 
-`with_resizing(min_size)` lets the window be resized, `with_background`
-sets the colour behind everything, and `with_font` adds a font (see
-[Text](#text)).
+Geometry and colours are egui's types (`Pos2`, `Vec2`, `Rect`, `Color32`,
+`Align2`), re-exported from `ichos::vello`, so layout code moves easily
+between a Vello editor and an egui one. `with_resizing(min_size)` lets the
+window be resized, `with_theme` sets the starting [theme](#themes),
+`with_background` the colour behind everything (the theme's by default),
+and `with_font` adds a font (see [Text](#text)).
 
 The widgets send changes through the host as the egui ones do: a *begin
 edit* when a drag starts, values while it moves, an *end edit* when it
@@ -72,61 +76,107 @@ for the editor's own undo.
 
 | Widget | For |
 |---|---|
-| `Knob::new(&param).show(ui, centre)` | any parameter, as a knob of `radius` |
-| `Knob::new(&param).show_labelled(ui, cell)` | a knob filling `cell`, with its name above and value below |
-| `Slider::new(&param).show(ui, rect)` | any parameter, as a slider; `.vertical()` for a fader |
-| `ui.toggle(&param, at)` | a `BoolParam`, as a switch with its name |
+| `Knob::new(&param).show(ui, centre)` | a knob centred on a point; `ui.knob(&param, centre, radius)` for short |
+| `Knob::new(&param).show_labelled(ui, cell)` | a knob as big as fits `cell`, its name underneath |
+| `Fader::new(&param).show(ui, rect)` | a fader filling `rect`: vertical if it's taller than wide; `.meter(level)` shows a signal in its slot |
+| `ui.switch(&param, at)` | a `BoolParam`, as a slide switch with its name |
 | `ui.segmented(&param, rect)` | an `EnumParam` or `IntParam`, a segment per value |
 | `ui.meter(readings, rect)` | levels from a `MeterBallistics`; returns `clicked` to reset the clip lights |
-| `ui.text(text, at, align, &style)` | text; `text_in` places it in a rect |
+| `Meter::db(db, floor).show(ui, rect)` | one level bar; `.segments(n)` for LEDs, `Meter::gain_reduction` for a compressor |
+| `Chassis::new().show(ui, rect)` | the device's body; returns the space inside |
+| `Module::new("TITLE").show(ui, rect)` | a panel with an engraved title; returns its `header` and `body` |
+| `caption(ui, pos, anchor, text)` | an engraved label |
+| `paint_icon(&mut ui.painter(), icon, rect, colour)` | one of 40-odd `Icon`s: power, play, loop, waveforms… |
+| `ui.text(pos, anchor, text, &style)` | text; `text_in` places it in a rect |
 | `ui.svg(&svg, rect)` | an SVG picture, fitted to a rect |
 
-Knobs and sliders follow the mouse: drag to change (Shift for fine
-control), scroll over them, double-click or Alt-click to reset. Each returns a
+Knobs have options for the look: `.arc(true)` for a value arc,
+`.end_dots(true)`, `.ticks(n)` for scale dots, `.led_ring(true)`,
+`.value_inside(unit)` to print the value on the cap, `.modulation(below,
+above)` and `.mod_live(position)` for a modulation ring, `.bipolar()`,
+`.range_labels("-60", "+12")`, and `.small()`, `.large()` or `.diameter(d)`.
+
+Knobs and faders follow the mouse: drag to change (Shift for fine control),
+scroll over them, double-click or Alt-click to reset. Each widget returns a
 `Response` saying whether it was hovered, dragged, changed or clicked.
 
-Anything else you draw yourself on `ui.scene()`, a Vello `Scene`, with the
-shapes of `ichos::vello::kurbo` and the colours and gradients of
-`ichos::vello::peniko`:
+Every value widget also works on a number of your own rather than a
+parameter, such as a zoom level or a setting kept in your state:
+`Knob::value(&mut zoom, 1.0..=8.0)`, `Fader::value(...)`,
+`Switch::new(&mut solo)`, `Segmented::new(Choice::index(&mut mode,
+&["A", "B"]))`. Those change the number directly and send nothing to the
+host.
+
+Anything else you draw with `ui.painter()`: rounded rectangles, circles,
+arcs, lines, gradients, soft shadows and glows, and text, in the same types:
 
 ```rust
-use ichos::vello::kurbo::{Affine, RoundedRect};
-use ichos::vello::peniko::{Color, Fill, Gradient};
-use ichos::vello::Ui;
+use ichos::vello::{Color32, Pos2, Stroke, Ui, Vec2};
 
-fn panel(ui: &mut Ui<'_>) {
-    let (w, h) = (ui.width(), ui.height());
-    let shape = RoundedRect::new(10.0, 10.0, w - 10.0, h - 10.0, 14.0);
-    let shade = Gradient::new_linear((0.0, 10.0), (0.0, h - 10.0)).with_stops([
-        Color::from_rgb8(0x2f, 0x3a, 0x44),
-        Color::from_rgb8(0x1d, 0x23, 0x29),
-    ]);
-    ui.scene().fill(Fill::NonZero, Affine::IDENTITY, &shade, None, &shape);
+fn badge(ui: &mut Ui<'_>, centre: Pos2) {
+    let mut p = ui.painter();
+    p.soft_circle(centre + Vec2::new(0.0, 3.0), 20.0, Color32::from_black_alpha(90), 10.0);
+    p.disc_gradient(centre, 18.0, Color32::from_rgb(90, 96, 110), Color32::from_rgb(40, 44, 52));
+    p.circle_stroke(centre, 18.0, Stroke::new(1.0, Color32::from_white_alpha(40)));
 }
 ```
 
-`ichos::vello::layout` divides the window: `inset`, `columns`, `rows`,
-`split_top` and `split_right` each take a `Rect` and return the parts.
+`p.scene()` is the Vello `Scene` itself, for anything else, with the shapes
+of `ichos::vello::kurbo` and the brushes of `ichos::vello::peniko`.
 
-## Skins
+`ichos::vello::layout` divides the window: `inset`, `columns`,
+`columns_weighted`, `rows`, `split_top`, `split_bottom`, `split_left` and
+`split_right` each take a `Rect` and return the parts.
 
-Each widget has a style struct of colours and sizes: `KnobStyle`,
-`SliderStyle`, `ToggleStyle`, `SegmentedStyle`, `MeterStyle`. Start from
-the default and change what you need:
+## Themes
+
+Widgets don't hold their own colours: a `Theme` draws them all. It has
+three parts:
+
+- a `Palette`: every colour, from the background and panels to the text
+  and the accent. `Palette::slate()` is the default; `amber()`,
+  `graphite()`, `vintage()`, `scifi()` and `daylight()` come built in.
+- a `Skin`: how each kind of control is drawn. `Theme::skeuomorphic()`
+  (machined panels, sculpted knobs, glowing lights) is the default;
+  `Theme::flat()` is minimal.
+- `Typography`: the font and sizes.
+
+The palette and skin swap independently, and at any time:
 
 ```rust
 use ichos::prelude::*;
-use ichos::vello::peniko::Color;
-use ichos::vello::{Knob, KnobStyle, Ui};
+use ichos::vello::{Knob, KnobStyle, Accent, Palette, Theme, VelloEditor};
 
-fn teal_knob(ui: &mut Ui<'_>, param: &FloatParam, cell: ichos::vello::kurbo::Rect) {
-    let style = KnobStyle {
-        fill: Color::from_rgb8(0x2c, 0xc4, 0xb0),
-        ..Default::default()
-    };
-    Knob::new(param).style(style).show_labelled(ui, cell);
+#[derive(Params)]
+struct AmpParams {
+    drive: FloatParam,
+    tone: FloatParam,
+}
+
+fn editor(params: Arc<AmpParams>) -> Box<dyn Editor> {
+    VelloEditor::new((300, 200), params, |ui, params| {
+        let cells = ichos::vello::layout::columns(ui.rect(), 2, 0.0);
+        Knob::new(&params.drive).style(KnobStyle::Brass).show_labelled(ui, cells[0]);
+        // One panel in another theme.
+        ui.with_theme(Theme::flat().with_palette(Palette::daylight()), |ui| {
+            Knob::new(&params.tone).accent(Accent::GREEN).show_labelled(ui, cells[1]);
+        });
+    })
+    .with_theme(Theme::skeuomorphic().with_palette(Palette::amber()))
+    .boxed()
 }
 ```
+
+`ui.set_theme(theme)` changes the editor's theme from the next widget on,
+for a skin switcher, say. A single widget can still override its accent
+with `.accent(colour)`, and knobs take a cap with `.style(KnobStyle::Black)`,
+`Silver` or `Brass`.
+
+For a look of your own, implement the `Skin` trait
+(`ichos::vello::skin`). Each widget describes what it needs drawn with a
+small "look" struct (`KnobLook`, `FaderLook`, `ButtonLook`…) and hands it to
+the skin with a `Painter`. Delegate to a built-in skin for anything you
+don't change.
 
 For a designer's artwork, give a knob two SVG layers: a body that stays
 still, and a pointer, drawn pointing straight up, that turns with the
@@ -173,11 +223,11 @@ font, add its file with `with_font(include_bytes!("..."))` and set
 A Vello editor also runs egui, drawn over the scene, so the egui tools work
 in it:
 
-- Right-click a knob, slider, switch or segmented control for its menu:
+- Right-click a knob, fader, switch or segmented control for its menu:
   *Type a Value…*, *Reset to Default*, and MIDI learn when the host has a
   MIDI map ([MIDI learn](midi-learn.md)).
-- Click a labelled knob's value to type a new one. Enter sets it, Escape
-  cancels.
+- Click a labelled knob's label to type a new value. Enter sets it,
+  Escape cancels.
 - `ui.egui_in(id, rect, |ui| ...)` puts any egui widgets in a rect of the
   editor: the preset bar, undo buttons, a file slot.
 

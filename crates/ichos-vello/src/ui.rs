@@ -1,13 +1,15 @@
 //! The [`Ui`] a [`VelloEditor`](crate::VelloEditor) draws with each frame.
 
 use crate::input::Input;
-use crate::text::{Align, Fonts, TextStyle};
+use crate::paint::Painter;
+use crate::text::{Fonts, TextStyle};
+use crate::theme::Theme;
+use emath::{Align2, Pos2, Rect, Vec2};
 use ichos_core::GuiHost;
 use ichos_params::Param;
 use ichos_wgpu_baseview::baseview::MouseCursor;
 use std::hash::{Hash, Hasher};
 use vello::Scene;
-use vello::kurbo::{Point, Rect, Size};
 
 /// Identifies a widget from one frame to the next, so a drag that started on
 /// it keeps going to it. Parameter widgets use [`Id::param`].
@@ -23,6 +25,11 @@ impl Id {
         Self(hasher.finish() & !(1 << 63))
     }
 
+    /// This id combined with `source`, for a widget's parts.
+    pub fn with(self, source: impl Hash) -> Self {
+        Self::new((self.0, source))
+    }
+
     /// The id of the widget controlling `param`. One widget per parameter
     /// is the usual case; give a second one its own [`Id::new`].
     pub fn param(param: &dyn Param) -> Self {
@@ -36,7 +43,7 @@ pub(crate) struct Drag {
     pub(crate) id: Id,
     /// The pointer's position along the drag's axis when last seen, in
     /// logical pixels, increasing in the direction that turns the value up.
-    pub(crate) last: f64,
+    pub(crate) last: f32,
     /// The value being dragged, before any snapping to steps, in `0..=1`.
     pub(crate) raw: f32,
     /// The host gesture has begun: it starts at the first change, so a
@@ -48,6 +55,11 @@ pub(crate) struct Drag {
 #[derive(Debug, Default)]
 pub(crate) struct Memory {
     pub(crate) drag: Option<Drag>,
+    /// The theme widgets draw with.
+    pub(crate) theme: Theme,
+    /// Widgets' own state from frame to frame (a list's scroll position,
+    /// say), by id.
+    pub(crate) state: std::collections::HashMap<Id, Box<dyn std::any::Any + Send>>,
     /// A widget's menu or value entry, open over the scene.
     #[cfg(feature = "egui")]
     pub(crate) popup: Option<crate::overlay::Popup>,
@@ -62,10 +74,23 @@ pub struct Response {
     pub hovered: bool,
     /// It's being dragged.
     pub dragged: bool,
-    /// It changed its parameter this frame.
+    /// It changed its value this frame.
     pub changed: bool,
     /// A mouse button went down on it this frame.
     pub clicked: bool,
+}
+
+impl Response {
+    /// A response for `rect` where nothing happened.
+    pub fn new(rect: Rect) -> Self {
+        Self {
+            rect,
+            hovered: false,
+            dragged: false,
+            changed: false,
+            clicked: false,
+        }
+    }
 }
 
 /// A frame to draw: the scene, the editor's size, the mouse, and the host
@@ -81,9 +106,9 @@ pub struct Ui<'a> {
     host: &'a dyn GuiHost,
     #[cfg(feature = "egui")]
     egui: Option<&'a egui::Context>,
-    width: f64,
-    height: f64,
-    scale: f64,
+    width: f32,
+    height: f32,
+    scale: f32,
     cursor: MouseCursor,
 }
 
@@ -105,8 +130,8 @@ impl<'a> Ui<'a> {
         memory: &'a mut Memory,
         fonts: &'a mut Fonts,
         host: &'a dyn GuiHost,
-        (width, height): (f64, f64),
-        scale: f64,
+        (width, height): (f32, f32),
+        scale: f32,
     ) -> Self {
         Self {
             scene,
@@ -153,24 +178,64 @@ impl<'a> Ui<'a> {
         self.scene
     }
 
+    /// A painter for the scene, with circles, gradients, shadows and text
+    /// in egui's types. Skins draw with one.
+    pub fn painter(&mut self) -> Painter<'_> {
+        Painter::new(self.scene, self.fonts)
+    }
+
+    /// The theme widgets draw with.
+    pub fn theme(&self) -> &Theme {
+        &self.memory.theme
+    }
+
+    /// Changes the theme, from this frame on. The editor starts with
+    /// [`VelloEditor::with_theme`](crate::VelloEditor::with_theme)'s.
+    pub fn set_theme(&mut self, theme: Theme) {
+        self.memory.theme = theme;
+    }
+
+    /// Draws with `theme` inside `add`, then goes back to the editor's theme:
+    /// one panel in another palette or skin.
+    pub fn with_theme<R>(&mut self, theme: Theme, add: impl FnOnce(&mut Ui<'_>) -> R) -> R {
+        let outer = std::mem::replace(&mut self.memory.theme, theme);
+        let result = add(self);
+        self.memory.theme = outer;
+        result
+    }
+
     /// The editor's width in logical pixels.
-    pub fn width(&self) -> f64 {
+    pub fn width(&self) -> f32 {
         self.width
     }
 
     /// The editor's height in logical pixels.
-    pub fn height(&self) -> f64 {
+    pub fn height(&self) -> f32 {
         self.height
     }
 
     /// The whole editor as a rectangle, in logical pixels.
     pub fn rect(&self) -> Rect {
-        Rect::new(0.0, 0.0, self.width, self.height)
+        Rect::from_min_size(Pos2::ZERO, Vec2::new(self.width, self.height))
     }
 
     /// Physical pixels per logical pixel (2.0 on a Retina display).
-    pub fn scale(&self) -> f64 {
+    pub fn scale(&self) -> f32 {
         self.scale
+    }
+
+    /// A widget's state from earlier frames, by its id: `T::default()` the
+    /// first time.
+    pub fn state<T: Default + Send + 'static>(&mut self, id: Id) -> &mut T {
+        let slot = self
+            .memory
+            .state
+            .entry(id)
+            .or_insert_with(|| Box::new(T::default()));
+        if !slot.is::<T>() {
+            *slot = Box::new(T::default());
+        }
+        slot.downcast_mut().expect("just checked")
     }
 
     /// This frame's mouse input.
@@ -199,34 +264,37 @@ impl<'a> Ui<'a> {
         (self.scene, self.input, self.memory, self.host)
     }
 
-    /// Draws `text` with its top at `at.y`; `align` says whether `at.x` is
-    /// its left edge, centre or right edge. Returns the rectangle it covers.
-    pub fn text(
-        &mut self,
-        text: &str,
-        at: impl Into<Point>,
-        align: Align,
-        style: &TextStyle,
-    ) -> Rect {
-        self.fonts.draw(self.scene, text, at.into(), align, style)
+    /// Draws `text` placed by `anchor` relative to `pos`:
+    /// [`Align2::LEFT_TOP`] puts its top-left corner there,
+    /// [`Align2::CENTER_CENTER`] centres it. Returns the rectangle it covers.
+    pub fn text(&mut self, pos: Pos2, anchor: Align2, text: &str, style: &TextStyle) -> Rect {
+        self.painter().text(pos, anchor, text, style)
     }
 
-    /// Draws `text` centred vertically in `rect`, and at its left edge,
-    /// centre or right edge as `align` says.
-    pub fn text_in(&mut self, text: &str, rect: Rect, align: Align, style: &TextStyle) -> Rect {
-        let size = self.fonts.measure(text, style);
-        let x = match align {
-            Align::Left => rect.x0,
-            Align::Center => rect.center().x,
-            Align::Right => rect.x1,
-        };
-        let top = rect.center().y - size.height / 2.0;
-        self.text(text, (x, top), align, style)
+    /// Draws `text` in `rect`, placed by `align`: [`Align2::LEFT_CENTER`]
+    /// against its left edge, centred vertically, and so on.
+    pub fn text_in(&mut self, rect: Rect, align: Align2, text: &str, style: &TextStyle) -> Rect {
+        self.text(align.pos_in_rect(&rect), align, text, style)
     }
 
     /// The size `text` takes in `style`, in logical pixels.
-    pub fn text_size(&mut self, text: &str, style: &TextStyle) -> Size {
+    pub fn text_size(&mut self, text: &str, style: &TextStyle) -> Vec2 {
         self.fonts.measure(text, style)
+    }
+
+    /// The pointer is over `rect` and no other widget is being dragged.
+    pub fn hovers(&self, rect: Rect) -> bool {
+        self.input.pointer.is_some_and(|p| rect.contains(p)) && self.memory.drag.is_none()
+    }
+
+    /// The primary button went down in `rect` this frame.
+    pub fn pressed_in(&self, rect: Rect) -> bool {
+        self.input.pressed.is_some_and(|p| rect.contains(p)) && self.memory.drag.is_none()
+    }
+
+    /// Whether `id` is the widget being dragged.
+    pub fn is_dragging_id(&self, id: Id) -> bool {
+        self.memory.drag.is_some_and(|d| d.id == id)
     }
 
     /// Whether any widget is being dragged.

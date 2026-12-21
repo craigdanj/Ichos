@@ -57,22 +57,18 @@ impl Plugin for Gain {
     /// GPU, the egui editor opens instead.
     #[cfg(feature = "vello")]
     fn editor(&mut self) -> Option<Box<dyn Editor>> {
-        use ichos::vello::kurbo::{Affine, RoundedRect};
-        use ichos::vello::peniko::{Color, Fill, Gradient};
-        use ichos::vello::{Knob, layout};
+        use ichos::vello::{Chassis, Knob, Module};
 
         let params = self.params.clone();
         Some(
-            ichos::vello::VelloEditor::new((240, 220), params, |ui, params| {
-                let (w, h) = (ui.width(), ui.height());
-                let panel = RoundedRect::new(12.0, 12.0, w - 12.0, h - 12.0, 14.0);
-                let shade = Gradient::new_linear((0.0, 12.0), (0.0, h - 12.0)).with_stops([
-                    Color::from_rgb8(0x3a, 0x3f, 0x48),
-                    Color::from_rgb8(0x24, 0x27, 0x2d),
-                ]);
-                ui.scene()
-                    .fill(Fill::NonZero, Affine::IDENTITY, &shade, None, &panel);
-                Knob::new(&params.gain).show_labelled(ui, layout::inset(ui.rect(), 30.0));
+            ichos::vello::VelloEditor::new((260, 260), params, |ui, params| {
+                let inside = Chassis::new().margin(14.0).show(ui, ui.rect());
+                let module = Module::new("GAIN").show(ui, inside);
+                Knob::new(&params.gain)
+                    .no_label()
+                    .arc(true)
+                    .value_inside("")
+                    .show_labelled(ui, module.body);
             })
             .with_fallback(self.egui_editor())
             .boxed(),

@@ -1,9 +1,10 @@
 //! SVG artwork: parsed once, drawn anywhere at any size.
 
 use crate::ui::Ui;
+use emath::{Rect, Vec2};
 use std::sync::Arc;
 use vello::Scene;
-use vello::kurbo::{Affine, Rect, Size};
+use vello::kurbo::Affine;
 
 /// An SVG drawing, ready to draw. Parse it once (in the editor's state, not
 /// every frame); cloning it is cheap.
@@ -20,7 +21,7 @@ use vello::kurbo::{Affine, Rect, Size};
 #[derive(Clone)]
 pub struct Svg {
     scene: Arc<Scene>,
-    size: Size,
+    size: Vec2,
 }
 
 impl std::fmt::Debug for Svg {
@@ -56,24 +57,24 @@ impl Svg {
         let size = tree.size();
         Ok(Self {
             scene: Arc::new(vello_svg::render_tree(&tree)),
-            size: Size::new(size.width() as f64, size.height() as f64),
+            size: Vec2::new(size.width(), size.height()),
         })
     }
 
     /// Its size as drawn at scale 1: the SVG's width and height.
-    pub fn size(&self) -> Size {
+    pub fn size(&self) -> Vec2 {
         self.size
     }
 
     /// The transform that fits it inside `rect`, centred, keeping its shape.
     pub fn fit(&self, rect: Rect) -> Affine {
-        let scale = (rect.width() / self.size.width.max(1e-9))
-            .min(rect.height() / self.size.height.max(1e-9));
+        let scale =
+            (rect.width() / self.size.x.max(1e-9)).min(rect.height() / self.size.y.max(1e-9));
         let drawn = self.size * scale;
         Affine::translate((
-            rect.x0 + (rect.width() - drawn.width) / 2.0,
-            rect.y0 + (rect.height() - drawn.height) / 2.0,
-        )) * Affine::scale(scale)
+            (rect.min.x + (rect.width() - drawn.x) / 2.0) as f64,
+            (rect.min.y + (rect.height() - drawn.y) / 2.0) as f64,
+        )) * Affine::scale(scale as f64)
     }
 
     pub(crate) fn scene(&self) -> &Scene {
@@ -105,9 +106,9 @@ mod tests {
     #[test]
     fn it_reads_the_size_and_fits_inside_a_rectangle() {
         let svg = Svg::from_str(DOT).unwrap();
-        assert_eq!(svg.size(), Size::new(40.0, 20.0));
+        assert_eq!(svg.size(), Vec2::new(40.0, 20.0));
         // Twice as wide as tall, in a 100×100 square: 100×50, centred.
-        let fit = svg.fit(Rect::new(0.0, 0.0, 100.0, 100.0));
+        let fit = svg.fit(Rect::from_min_size(emath::Pos2::ZERO, Vec2::splat(100.0)));
         assert_eq!(fit * vello::kurbo::Point::ORIGIN, (0.0, 25.0).into());
         assert_eq!(
             fit * vello::kurbo::Point::new(40.0, 20.0),

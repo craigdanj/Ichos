@@ -2,19 +2,17 @@
 //! controls for the rate, direction and octaves, a knob for the gate, and
 //! undo buttons.
 //! Right-click a control for its menu (type a value, reset, MIDI learn), or
-//! click a knob's value to type one.
+//! click a knob's label to type a value.
 //!
 //! Without a GPU, or with the environment variable `ICHOS_GUI=egui`, the
 //! egui editor in [`fallback`] opens instead.
 
 use crate::__TYPE__Params;
 use ichos::prelude::*;
-use ichos::vello::kurbo::{Affine, Rect, RoundedRect};
-use ichos::vello::peniko::{Color, Fill, Gradient};
-use ichos::vello::{Align, Knob, TextStyle, Ui, VelloEditor, layout};
+use ichos::vello::{Align2, Chassis, Knob, Module, Rect, Ui, Vec2, VelloEditor, caption, layout};
 
 pub fn create(params: Arc<__TYPE__Params>) -> Box<dyn Editor> {
-    VelloEditor::new((460, 270), params.clone(), |ui, params| {
+    VelloEditor::new((520, 350), params.clone(), |ui, params| {
         let body = panel(ui, "__DISPLAY__", &**params);
         let (choices, gate) = layout::split_right(body, 110.0, 24.0);
         let rows = layout::rows(choices, 3, 12.0);
@@ -27,33 +25,24 @@ pub fn create(params: Arc<__TYPE__Params>) -> Box<dyn Editor> {
     .boxed()
 }
 
-/// Draws the background, the title and undo buttons, and returns the space
-/// left for the controls.
+/// Draws the chassis and a module titled `title` with undo buttons in its
+/// header, and returns the space left for the controls.
 fn panel(ui: &mut Ui<'_>, title: &str, params: &dyn Params) -> Rect {
-    let (w, h) = (ui.width(), ui.height());
-    let panel = RoundedRect::new(10.0, 10.0, w - 10.0, h - 10.0, 14.0);
-    let shade = Gradient::new_linear((0.0, 10.0), (0.0, h - 10.0)).with_stops([
-        Color::from_rgb8(0x2f, 0x3a, 0x44),
-        Color::from_rgb8(0x1d, 0x23, 0x29),
-    ]);
-    ui.scene()
-        .fill(Fill::NonZero, Affine::IDENTITY, &shade, None, &panel);
-    let (header, body) = layout::split_top(layout::inset(ui.rect(), 26.0), 22.0, 16.0);
-    let style = TextStyle::default().size(15.0).weight(700.0);
-    let title = ui.text_in(title, header, Align::Left, &style);
-    // egui's undo buttons, drawn over the scene beside the title.
-    let undo = layout::split_right(header, header.x1 - title.x1 - 12.0, 0.0).1;
-    ui.egui_in("undo", undo, |ui| ichos::gui::undo_buttons(ui, params));
-    body
+    let inside = Chassis::new().margin(14.0).show(ui, ui.rect());
+    let module = Module::new(title).show(ui, inside);
+    // egui's undo buttons, drawn over the scene at the header's right.
+    let undo = layout::split_right(module.header, 120.0, 0.0).1;
+    ui.egui_in("undo", undo.translate(Vec2::new(0.0, 8.0)), |ui| {
+        ichos::gui::undo_buttons(ui, params)
+    });
+    module.body
 }
 
 /// A segmented control for `param`, with its name above.
 fn choice(ui: &mut Ui<'_>, param: &dyn Param, rect: Rect) {
     let (label, control) = layout::split_top(rect, 14.0, 6.0);
-    let style = TextStyle::default()
-        .size(11.0)
-        .color(Color::from_rgb8(0x9a, 0xa4, 0xae));
-    ui.text_in(param.name(), label, Align::Left, &style);
+    let name = param.name().to_uppercase();
+    caption(ui, label.left_center(), Align2::LEFT_CENTER, &name);
     ui.segmented(param, control);
 }
 
