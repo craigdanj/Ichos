@@ -1,5 +1,11 @@
 //! __DISPLAY__: a stereo effect. A tone filter, smoothed gain and a dry/wet
 //! mix: replace the filter with your own processing, and keep the rest.
+//!
+//! For tempo-synced time (a delay, an LFO), don't write your own list of
+//! note lengths: `NoteValue` (in the prelude) has 1/4, 1/8., 1/16T and the
+//! rest, `EnumParam<NoteValue>` makes the parameter, and
+//! `value.seconds(tempo)` turns it into time, with the tempo from
+//! `context.transport.tempo`.
 
 mod editor;
 

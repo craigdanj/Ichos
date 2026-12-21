@@ -1,6 +1,16 @@
 /// A circular delay line with fractional reads (cubic Hermite interpolation).
 ///
 /// The buffer is a power of two long, so wrapping is a mask.
+///
+/// For a delay time in note lengths, synced to the host's tempo, use
+/// `ichos::tempo::NoteValue` (in `ichos::prelude`): it covers dotted and
+/// triplet feels, and `EnumParam<NoteValue>` is a ready-made sync parameter.
+///
+/// ```ignore
+/// let tempo = context.transport.tempo.unwrap_or(120.0);
+/// let samples = params.sync.value().seconds(tempo) * sample_rate; // 1/8. at 120 BPM: 0.375 s
+/// line.read(samples as f32)
+/// ```
 #[derive(Debug, Clone, Default)]
 pub struct DelayLine {
     data: Vec<f32>,
