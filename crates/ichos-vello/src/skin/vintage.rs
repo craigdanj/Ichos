@@ -989,6 +989,7 @@ impl Skin for VintageSkin {
                 rect: d.rect,
                 radius: d.radius,
                 kind: SurfaceKind::Screen,
+                tint: None,
             },
             pal,
         );

@@ -30,10 +30,12 @@
 
 pub mod basic;
 mod flat;
+mod neon;
 mod skeuo;
 mod vintage;
 
 pub use flat::FlatSkin;
+pub use neon::NeonSkin;
 pub use skeuo::SkeuoSkin;
 pub use vintage::VintageSkin;
 
@@ -81,6 +83,9 @@ pub struct SurfaceLook {
     pub rect: Rect,
     pub radius: f32,
     pub kind: SurfaceKind,
+    /// A colour the surface is tinted with ([`Module::tint`](crate::Module::tint)).
+    /// Skins may ignore it.
+    pub tint: Option<Color32>,
 }
 
 /// Size class of a knob, so skins can simplify detail on small knobs.

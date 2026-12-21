@@ -69,7 +69,9 @@ pub mod theme;
 mod ui;
 pub mod value;
 
-pub use container::{Chassis, Margin, Module, ModuleRects, caption, heading, paint_surface};
+pub use container::{
+    Chassis, Margin, Module, ModuleRects, caption, heading, paint_surface, paint_surface_tinted,
+};
 pub use fader::Fader;
 pub use icons::{Icon, paint_icon};
 pub use image::Image;

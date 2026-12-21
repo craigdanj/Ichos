@@ -4,6 +4,7 @@
 use crate::paint::Stroke;
 use crate::skin::{SurfaceKind, SurfaceLook};
 use crate::ui::Ui;
+use ecolor::Color32;
 use emath::{Align2, Pos2, Rect, Vec2};
 
 /// Space inside a panel's edges.
@@ -116,6 +117,7 @@ pub struct Module {
     radius: f32,
     margin: Margin,
     kind: SurfaceKind,
+    tint: Option<Color32>,
 }
 
 impl Module {
@@ -131,7 +133,15 @@ impl Module {
                 bottom: 14.0,
             },
             kind: SurfaceKind::Module,
+            tint: None,
         }
+    }
+
+    /// Tints the panel `color`, for skins that colour their modules (the
+    /// neon skin). Other skins ignore it.
+    pub fn tint(mut self, color: Color32) -> Self {
+        self.tint = Some(color);
+        self
     }
 
     pub fn radius(mut self, r: f32) -> Self {
@@ -159,7 +169,7 @@ impl Module {
     /// Draws the module filling `rect`; returns where its parts are.
     pub fn show(self, ui: &mut Ui<'_>, rect: Rect) -> ModuleRects {
         let theme = ui.theme().clone();
-        paint_surface(ui, rect, self.radius, self.kind);
+        paint_surface_tinted(ui, rect, self.radius, self.kind, self.tint);
         let inner = self.margin.inside(rect);
         if self.title.is_empty() {
             return ModuleRects {
@@ -234,10 +244,26 @@ fn heading_in(p: &mut crate::Painter<'_>, theme: &crate::Theme, rect: Rect, titl
 /// Draws a surface of `kind` (chassis, module, screen or well) without a
 /// container's layout.
 pub fn paint_surface(ui: &mut Ui<'_>, rect: Rect, radius: f32, kind: SurfaceKind) {
+    paint_surface_tinted(ui, rect, radius, kind, None);
+}
+
+/// [`paint_surface`] with a tint (see [`Module::tint`]).
+pub fn paint_surface_tinted(
+    ui: &mut Ui<'_>,
+    rect: Rect,
+    radius: f32,
+    kind: SurfaceKind,
+    tint: Option<Color32>,
+) {
     let theme = ui.theme().clone();
     theme.skin.surface(
         &mut ui.painter(),
-        &SurfaceLook { rect, radius, kind },
+        &SurfaceLook {
+            rect,
+            radius,
+            kind,
+            tint,
+        },
         &theme.palette,
     );
 }

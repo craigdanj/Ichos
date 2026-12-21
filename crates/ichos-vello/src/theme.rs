@@ -172,6 +172,32 @@ impl Palette {
         }
     }
 
+    /// Near-black brushed metal for the neon skin: modules take their own
+    /// colour from [`Module::tint`](crate::Module::tint).
+    pub fn neon() -> Self {
+        Self {
+            background: Color32::from_rgb(12, 13, 15),
+            chassis: Color32::from_rgb(30, 32, 36),
+            chassis_rim: Color32::from_rgb(52, 55, 61),
+            module: Color32::from_rgb(34, 36, 41),
+            highlight: Color32::from_rgb(70, 74, 82),
+            well: Color32::from_rgb(13, 14, 17),
+            knob: Color32::from_rgb(30, 32, 37),
+            screen: Color32::from_rgb(6, 8, 8),
+            grid: Color32::from_rgb(40, 44, 50),
+            text: Color32::from_rgb(240, 241, 244),
+            text_dim: Color32::from_rgb(160, 165, 174),
+            shadow: Color32::from_black_alpha(200),
+            accent: Color32::from_rgb(255, 138, 31),
+            accents: [
+                Color32::from_rgb(53, 224, 138),
+                Color32::from_rgb(255, 138, 31),
+                Color32::from_rgb(176, 92, 255),
+                Color32::from_rgb(46, 139, 255),
+            ],
+        }
+    }
+
     /// Light "studio daylight" palette.
     pub fn daylight() -> Self {
         Self {
@@ -322,6 +348,21 @@ impl Theme {
             palette: Palette::slate(),
             skin: Arc::new(SkeuoSkin::default()),
             typography: Typography::default(),
+        }
+    }
+
+    /// The neon skin: dark brushed metal, each module glowing in its tint.
+    pub fn neon() -> Self {
+        Self {
+            palette: Palette::neon(),
+            skin: Arc::new(crate::skin::NeonSkin::default()),
+            typography: Typography {
+                heading_size: 19.0,
+                heading_weight: 760.0,
+                label_size: 11.5,
+                label_weight: 600.0,
+                ..Typography::default()
+            },
         }
     }
 

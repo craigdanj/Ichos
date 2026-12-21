@@ -236,6 +236,7 @@ pub fn switch<S: Skin + ?Sized>(skin: &S, p: &mut Painter<'_>, s: &SwitchLook, p
             rect,
             radius: r,
             kind: SurfaceKind::Well,
+            tint: None,
         },
         pal,
     );
@@ -366,6 +367,7 @@ pub fn vu_meter<S: Skin + ?Sized>(skin: &S, p: &mut Painter<'_>, v: &VuLook<'_>,
             rect: cover,
             radius: 6.0,
             kind: SurfaceKind::Module,
+            tint: None,
         },
         pal,
     );
