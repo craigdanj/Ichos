@@ -42,9 +42,13 @@ mod container;
 mod drag;
 mod embed;
 mod fader;
+// Lets shared example code name this crate as its users do, in tests.
+#[cfg(test)]
+extern crate self as ichos_vello;
 #[cfg(test)]
 mod gallery;
 pub mod icons;
+mod image;
 mod input;
 mod knob;
 pub mod layout;
@@ -64,9 +68,10 @@ pub mod theme;
 mod ui;
 pub mod value;
 
-pub use container::{Chassis, Margin, Module, ModuleRects, caption, paint_surface};
+pub use container::{Chassis, Margin, Module, ModuleRects, caption, heading, paint_surface};
 pub use fader::Fader;
 pub use icons::{Icon, paint_icon};
+pub use image::Image;
 pub use input::Input;
 pub use knob::{Knob, KnobStyle};
 pub use meter::{LevelMeter, Meter, db_to_level};

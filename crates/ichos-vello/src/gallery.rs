@@ -100,7 +100,11 @@ fn gallery() {
         ("daylight", Palette::daylight()),
     ];
     let mut themes = Vec::new();
-    for (skin, base) in [("skeuo", Theme::skeuomorphic()), ("flat", Theme::flat())] {
+    for (skin, base) in [
+        ("skeuo", Theme::skeuomorphic()),
+        ("flat", Theme::flat()),
+        ("vintage", Theme::vintage()),
+    ] {
         for (palette, colours) in &palettes {
             themes.push((
                 format!("{skin}-{palette}"),
@@ -118,4 +122,18 @@ fn gallery() {
             return;
         }
     }
+}
+
+#[path = "../examples/console/panel.rs"]
+#[allow(dead_code)]
+mod console;
+
+#[test]
+#[ignore = "renders on the GPU; run by hand to look at the vintage skin"]
+fn vintage_console() {
+    let params = console::params();
+    snapshot("vintage-console", (1180, 520), |ui| {
+        ui.set_theme(Theme::vintage());
+        console::draw(ui, &params, 1.0);
+    });
 }

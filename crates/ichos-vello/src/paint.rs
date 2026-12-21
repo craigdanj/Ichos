@@ -500,6 +500,137 @@ impl<'a> Painter<'a> {
         );
     }
 
+    /// Fills `shape` with a colour that varies with the angle around
+    /// `center` (0 = right, clockwise): a sweep gradient sampled from
+    /// `color_at`. Lit metal and turned surfaces are drawn with it.
+    pub fn fill_sweep(
+        &mut self,
+        shape: &impl Shape,
+        center: Pos2,
+        color_at: impl Fn(f32) -> Color32,
+    ) {
+        const STEPS: usize = 72;
+        let stops: Vec<(f32, peniko::Color)> = (0..=STEPS)
+            .map(|i| {
+                let t = i as f32 / STEPS as f32;
+                (t, color(color_at(t * TAU)))
+            })
+            .collect();
+        let gradient = Gradient::new_sweep(kpt(center), 0.0, TAU).with_stops(stops.as_slice());
+        self.scene
+            .fill(Fill::NonZero, Affine::IDENTITY, &gradient, None, shape);
+    }
+
+    /// Draws `image` stretched over `rect`, turned by `angle` radians about
+    /// its centre and multiplied by `tint` (white for none).
+    pub fn image(&mut self, image: &crate::Image, rect: Rect, angle: f32, tint: Color32) {
+        if !rect.is_positive() {
+            return;
+        }
+        let (w, h) = (image.width() as f64, image.height() as f64);
+        let c = rect.center();
+        let transform = Affine::translate((c.x as f64, c.y as f64))
+            * Affine::rotate(angle as f64)
+            * Affine::scale_non_uniform(rect.width() as f64 / w, rect.height() as f64 / h)
+            * Affine::translate((-w / 2.0, -h / 2.0));
+        let brush = image.brush(peniko::Extend::Pad);
+        if tint == Color32::WHITE {
+            self.scene.draw_image(&brush, transform);
+            return;
+        }
+        // Tint inside a layer bounded by the image, so only its pixels change.
+        let bounds = kurbo::Rect::new(0.0, 0.0, w, h);
+        let [r, g, b, a] = tint.to_srgba_unmultiplied();
+        self.scene.push_layer(
+            Fill::NonZero,
+            BlendMode::default(),
+            a as f32 / 255.0,
+            transform,
+            &bounds,
+        );
+        self.scene.draw_image(&brush, transform);
+        self.scene.push_layer(
+            Fill::NonZero,
+            BlendMode::new(peniko::Mix::Multiply, peniko::Compose::SrcAtop),
+            1.0,
+            transform,
+            &bounds,
+        );
+        self.scene.fill(
+            Fill::NonZero,
+            transform,
+            color(Color32::from_rgb(r, g, b)),
+            None,
+            &bounds,
+        );
+        self.scene.pop_layer();
+        self.scene.pop_layer();
+    }
+
+    /// The shape of `image` as a flat silhouette in `fill`, for shadows.
+    pub fn image_silhouette(
+        &mut self,
+        image: &crate::Image,
+        rect: Rect,
+        angle: f32,
+        fill: Color32,
+    ) {
+        if !rect.is_positive() {
+            return;
+        }
+        let (w, h) = (image.width() as f64, image.height() as f64);
+        let c = rect.center();
+        let transform = Affine::translate((c.x as f64, c.y as f64))
+            * Affine::rotate(angle as f64)
+            * Affine::scale_non_uniform(rect.width() as f64 / w, rect.height() as f64 / h)
+            * Affine::translate((-w / 2.0, -h / 2.0));
+        let bounds = kurbo::Rect::new(0.0, 0.0, w, h);
+        let [r, g, b, a] = fill.to_srgba_unmultiplied();
+        self.scene.push_layer(
+            Fill::NonZero,
+            BlendMode::default(),
+            a as f32 / 255.0,
+            transform,
+            &bounds,
+        );
+        self.scene
+            .draw_image(&image.brush(peniko::Extend::Pad), transform);
+        self.scene.push_layer(
+            Fill::NonZero,
+            BlendMode::new(peniko::Mix::Normal, peniko::Compose::SrcIn),
+            1.0,
+            transform,
+            &bounds,
+        );
+        self.scene.fill(
+            Fill::NonZero,
+            transform,
+            color(Color32::from_rgb(r, g, b)),
+            None,
+            &bounds,
+        );
+        self.scene.pop_layer();
+        self.scene.pop_layer();
+    }
+
+    /// Fills `shape` with `image`, placed by `image_to_screen` (which maps
+    /// image pixels to logical pixels) and mirrored to tile beyond its edges.
+    pub fn fill_image(
+        &mut self,
+        shape: &impl Shape,
+        image: &crate::Image,
+        image_to_screen: Affine,
+    ) {
+        let brush = image.brush(peniko::Extend::Reflect);
+        self.scene.fill(
+            Fill::NonZero,
+            Affine::IDENTITY,
+            &brush,
+            Some(image_to_screen),
+            shape,
+        );
+    }
+
     /// A soft, blurred rectangle, for drop shadows and glows. `blur` is how
     /// wide its edge fades, in logical pixels.
     pub fn soft_rect(&mut self, rect: Rect, radius: f32, fill: Color32, blur: f32) {

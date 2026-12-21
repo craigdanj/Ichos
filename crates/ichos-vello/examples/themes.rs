@@ -12,7 +12,7 @@ use ichos_vello::{
 use std::sync::Arc;
 use std::time::Instant;
 
-const SKINS: [&str; 2] = ["SKEUOMORPHIC", "FLAT"];
+const SKINS: [&str; 3] = ["SKEUO", "FLAT", "VINTAGE"];
 const PALETTES: [&str; 6] = [
     "SLATE", "AMBER", "GRAPHITE", "VINTAGE", "SCI-FI", "DAYLIGHT",
 ];
@@ -36,10 +36,10 @@ struct State {
 }
 
 fn theme(skin: usize, palette: usize) -> Theme {
-    let base = if skin == 0 {
-        Theme::skeuomorphic()
-    } else {
-        Theme::flat()
+    let base = match skin {
+        0 => Theme::skeuomorphic(),
+        1 => Theme::flat(),
+        _ => Theme::vintage(),
     };
     base.with_palette(match palette {
         0 => Palette::slate(),

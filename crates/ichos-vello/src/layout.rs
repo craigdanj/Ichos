@@ -106,6 +106,23 @@ pub fn columns_weighted(rect: Rect, weights: &[f32], gap: f32) -> Vec<Rect> {
         .collect()
 }
 
+/// Splits `rect` into rows whose heights are in proportion to `weights`,
+/// `gap` apart.
+pub fn rows_weighted(rect: Rect, weights: &[f32], gap: f32) -> Vec<Rect> {
+    let total: f32 = weights.iter().sum::<f32>().max(1e-6);
+    let free = (rect.height() - gap * weights.len().saturating_sub(1) as f32).max(0.0);
+    let mut y = rect.min.y;
+    weights
+        .iter()
+        .map(|w| {
+            let height = free * w / total;
+            let r = Rect::from_min_max(Pos2::new(rect.min.x, y), Pos2::new(rect.max.x, y + height));
+            y += height + gap;
+            r
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

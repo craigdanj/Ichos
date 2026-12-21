@@ -325,6 +325,22 @@ impl Theme {
         }
     }
 
+    /// The valve-console skin on its palette: brushed gunmetal and walnut,
+    /// bakelite knobs, chrome toggles, cream VU meters and amber lamps.
+    pub fn vintage() -> Self {
+        Self {
+            palette: Palette::vintage(),
+            skin: Arc::new(crate::skin::VintageSkin::default()),
+            typography: Typography {
+                heading_size: 15.0,
+                heading_weight: 700.0,
+                label_size: 11.5,
+                label_weight: 650.0,
+                ..Typography::default()
+            },
+        }
+    }
+
     /// A minimal flat skin.
     pub fn flat() -> Self {
         Self {

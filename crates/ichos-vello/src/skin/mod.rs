@@ -31,9 +31,11 @@
 pub mod basic;
 mod flat;
 mod skeuo;
+mod vintage;
 
 pub use flat::FlatSkin;
 pub use skeuo::SkeuoSkin;
+pub use vintage::VintageSkin;
 
 use crate::paint::{Painter, Stroke};
 use crate::text::TextStyle;
@@ -371,6 +373,12 @@ pub trait Skin: Send + Sync + 'static {
     /// Drawn over the module surface, under the title text. Nothing by default.
     fn module_header(&self, p: &mut Painter<'_>, band: Rect, pal: &Palette) {
         let _ = (p, band, pal);
+    }
+
+    /// Whether module titles sit centred between engraved rules, rather than
+    /// at the left of the header.
+    fn centred_titles(&self) -> bool {
+        false
     }
 
     /// How much glow/bloom widgets should add to curves and lit elements (0 = none).

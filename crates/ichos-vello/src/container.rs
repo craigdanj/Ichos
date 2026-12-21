@@ -1,6 +1,7 @@
 //! Panels: the chassis behind an editor, modules grouping controls, and
 //! captions. Drawn by the theme's skin.
 
+use crate::paint::Stroke;
 use crate::skin::{SurfaceKind, SurfaceLook};
 use crate::ui::Ui;
 use emath::{Align2, Pos2, Rect, Vec2};
@@ -176,11 +177,14 @@ impl Module {
         );
         let mut p = ui.painter();
         theme.skin.module_header(&mut p, band, &theme.palette);
-        p.engraved_text(
-            Pos2::new(header.left(), header.top() + 8.0 + ty.heading_size * 0.5),
-            Align2::LEFT_CENTER,
+        heading_in(
+            &mut p,
+            &theme,
+            header.translate(Vec2::new(
+                0.0,
+                8.0 + ty.heading_size * 0.5 - header.height() * 0.5,
+            )),
             &self.title,
-            &ty.heading(1.0).color(theme.palette.text),
         );
         ModuleRects {
             rect,
@@ -188,6 +192,43 @@ impl Module {
             body: Rect::from_min_max(Pos2::new(inner.left(), header.bottom()), inner.max),
         }
     }
+}
+
+/// A section title across `rect`, in the theme's style: at the left, or
+/// centred between engraved rules. Returns the rectangle the text covers.
+pub fn heading(ui: &mut Ui<'_>, rect: Rect, title: &str) -> Rect {
+    let theme = ui.theme().clone();
+    heading_in(&mut ui.painter(), &theme, rect, title)
+}
+
+fn heading_in(p: &mut crate::Painter<'_>, theme: &crate::Theme, rect: Rect, title: &str) -> Rect {
+    let y = rect.center().y;
+    let style = theme.typography.heading(1.0).color(theme.palette.text);
+    if !theme.skin.centred_titles() {
+        return p.engraved_text(
+            Pos2::new(rect.left(), y),
+            Align2::LEFT_CENTER,
+            title,
+            &style,
+        );
+    }
+    let text = p.engraved_text(
+        Pos2::new(rect.center().x, y),
+        Align2::CENTER_CENTER,
+        title,
+        &style,
+    );
+    // Engraved rules either side.
+    let ink = crate::paint::alpha(theme.palette.text, 0.55);
+    for (a, b) in [
+        (rect.left() + 4.0, text.left() - 12.0),
+        (text.right() + 12.0, rect.right() - 4.0),
+    ] {
+        if b > a {
+            p.line_segment([Pos2::new(a, y), Pos2::new(b, y)], Stroke::new(1.2, ink));
+        }
+    }
+    text
 }
 
 /// Draws a surface of `kind` (chassis, module, screen or well) without a
