@@ -91,23 +91,25 @@ fn draw_all(ui: &mut crate::Ui<'_>) {
 #[test]
 #[ignore = "renders on the GPU; run by hand to look at the skins"]
 fn gallery() {
-    let themes = [
-        ("skeuo-slate", Theme::skeuomorphic()),
-        (
-            "skeuo-amber",
-            Theme::skeuomorphic().with_palette(Palette::amber()),
-        ),
-        (
-            "flat-daylight",
-            Theme::flat().with_palette(Palette::daylight()),
-        ),
-        (
-            "flat-graphite",
-            Theme::flat().with_palette(Palette::graphite()),
-        ),
+    let palettes = [
+        ("slate", Palette::slate()),
+        ("amber", Palette::amber()),
+        ("graphite", Palette::graphite()),
+        ("vintage", Palette::vintage()),
+        ("scifi", Palette::scifi()),
+        ("daylight", Palette::daylight()),
     ];
+    let mut themes = Vec::new();
+    for (skin, base) in [("skeuo", Theme::skeuomorphic()), ("flat", Theme::flat())] {
+        for (palette, colours) in &palettes {
+            themes.push((
+                format!("{skin}-{palette}"),
+                base.clone().with_palette(colours.clone()),
+            ));
+        }
+    }
     for (name, theme) in themes {
-        let drawn = snapshot(name, (640, 400), |ui| {
+        let drawn = snapshot(&name, (640, 400), |ui| {
             ui.set_theme(theme);
             draw_all(ui);
         });
