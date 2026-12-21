@@ -435,8 +435,16 @@ impl<'a> Knob<'a> {
             0.0
         };
         if let Some((lo, hi)) = &self.range_labels {
-            let y = center.y + r * 0.78;
-            let dx = r + side * 0.5 + 2.0;
+            // Under the two ends of the travel, clear of any rings.
+            let reach = r + self.ring(r) * 0.55;
+            let end = Vec2::new(
+                std::f32::consts::FRAC_1_SQRT_2,
+                std::f32::consts::FRAC_1_SQRT_2,
+            );
+            let (dx, y) = (
+                (reach * end.x).max(r + side * 0.5 + 2.0),
+                center.y + (reach * end.y).max(r * 0.78),
+            );
             let style = ty.scale().color(pal.text_dim);
             p.text(Pos2::new(center.x - dx, y), Align2::CENTER_TOP, lo, &style);
             p.text(Pos2::new(center.x + dx, y), Align2::CENTER_TOP, hi, &style);
