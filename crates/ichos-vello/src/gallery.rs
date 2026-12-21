@@ -137,3 +137,17 @@ fn vintage_console() {
         console::draw(ui, &params, 1.0);
     });
 }
+
+#[path = "../examples/controls/panel.rs"]
+#[allow(dead_code)]
+mod controls;
+
+#[test]
+#[ignore = "renders on the GPU; run by hand to look at every control"]
+fn every_control() {
+    let mut state = controls::controls();
+    snapshot("controls-skeuo", (1120, 760), |ui| {
+        ui.set_theme(Theme::skeuomorphic());
+        controls::draw(ui, &mut state, 1.0);
+    });
+}
