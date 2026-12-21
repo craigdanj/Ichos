@@ -12,6 +12,9 @@
 use std::cell::{Cell, RefCell};
 use std::time::{Duration, Instant};
 
+/// How soon to try again when the window has no frame to draw into.
+const RETRY_INTERVAL: Duration = Duration::from_millis(50);
+
 use baseview::dpi::{LogicalSize, PhysicalSize, Size};
 use baseview::{
     Event, EventStatus, HandlerError, ParentWindowHandle, TimerHandle, Window, WindowContext,
@@ -311,6 +314,14 @@ impl<A: App> Handler<A> {
         }
     }
 
+    /// Asks for a frame after a skipped one, once per retry interval.
+    fn retry_later(&self) {
+        if !self.next_wake.get().is_some_and(|due| due > Instant::now()) {
+            self.next_wake.set(Some(Instant::now() + RETRY_INTERVAL));
+            self.window.request_redraw_after(RETRY_INTERVAL);
+        }
+    }
+
     /// Asks for the next frame, no sooner than the frame-rate cap allows.
     fn schedule_redraw(&self, frame_start: Instant) {
         let wait = self
@@ -344,10 +355,12 @@ impl<A: App> WindowHandler for Handler<A> {
                 self.window.request_redraw();
                 return Ok(());
             }
-            // Hidden or busy: try again next frame.
+            // Hidden or busy (a window that isn't on screen yet is too):
+            // try again shortly, or it would stay blank until an event.
             status @ (wgpu::CurrentSurfaceTexture::Timeout
             | wgpu::CurrentSurfaceTexture::Occluded) => {
                 log::trace!("no frame to draw into ({status:?}): the window is hidden or busy");
+                self.retry_later();
                 return Ok(());
             }
             wgpu::CurrentSurfaceTexture::Validation => {
