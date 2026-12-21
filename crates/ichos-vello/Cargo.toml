@@ -14,8 +14,10 @@ ichos-params.workspace = true
 ichos-dsp.workspace = true
 ichos-wgpu-baseview = { path = "../ichos-wgpu-baseview", version = "0.2.0" }
 vello = "0.12.1"
-# Decodes the PNG artwork skins use (walnut, toggles).
+# Decodes the PNG artwork skins use (walnut, toggles); saves offscreen renders.
 png = "0.18"
+# Offscreen rendering waits on the GPU.
+pollster = "0.4"
 vello_svg = { version = "0.12.0", default-features = false, features = ["vello"] }
 parley = { version = "0.13", default-features = false, features = ["std"] }
 # The version baseview uses for its event modifiers.
@@ -39,8 +41,7 @@ egui = ["dep:ichos-egui", "dep:ichos-egui-baseview", "dep:egui", "dep:egui-wgpu"
 
 [dev-dependencies]
 env_logger = "0.11"
-# Snapshot tests render on the GPU without a window.
-pollster = "0.4"
+
 ichos-host.workspace = true
 
 [lints]

@@ -53,6 +53,7 @@ mod input;
 mod knob;
 pub mod layout;
 mod meter;
+pub mod offscreen;
 #[cfg(feature = "egui")]
 mod overlay;
 pub mod paint;
