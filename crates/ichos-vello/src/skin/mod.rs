@@ -29,13 +29,13 @@
 //! ```
 
 pub mod basic;
+mod chroma_metallic;
 mod flat;
-mod neon;
 mod skeuo;
 mod vintage;
 
+pub use chroma_metallic::ChromaMetallicSkin;
 pub use flat::FlatSkin;
-pub use neon::NeonSkin;
 pub use skeuo::SkeuoSkin;
 pub use vintage::VintageSkin;
 

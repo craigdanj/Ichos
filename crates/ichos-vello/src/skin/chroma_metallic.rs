@@ -1,4 +1,4 @@
-//! Neon skin: dark brushed-metal hardware where each module glows in its
+//! Chroma-metallic skin: dark brushed-metal hardware where each module glows in its
 //! own colour.
 //!
 //! Visual language:
@@ -19,9 +19,9 @@ use emath::{Pos2, Rect, Vec2};
 use std::f32::consts::PI;
 use vello::kurbo;
 
-/// The neon skin. Tunable via its fields.
+/// The chroma-metallic skin. Tunable via its fields.
 #[derive(Clone, Debug)]
-pub struct NeonSkin {
+pub struct ChromaMetallicSkin {
     /// Multiplier for glows around lit elements (0 = none).
     pub glow_strength: f32,
     /// How strongly a module takes its tint (0 = plain dark metal).
@@ -32,7 +32,7 @@ pub struct NeonSkin {
     pub base: SkeuoSkin,
 }
 
-impl Default for NeonSkin {
+impl Default for ChromaMetallicSkin {
     fn default() -> Self {
         Self {
             glow_strength: 1.0,
@@ -55,7 +55,7 @@ fn hash(i: u32) -> f32 {
     (x & 0xFFFF) as f32 / 65535.0
 }
 
-impl NeonSkin {
+impl ChromaMetallicSkin {
     /// Fine horizontal streaks over `rect`, as on brushed metal.
     fn brushed(&self, p: &mut Painter<'_>, rect: Rect, radius: f32, strength: f32) {
         let mut y = rect.top() + 3.0;
@@ -247,9 +247,9 @@ impl NeonSkin {
     }
 }
 
-impl Skin for NeonSkin {
+impl Skin for ChromaMetallicSkin {
     fn name(&self) -> &'static str {
-        "neon"
+        "chroma-metallic"
     }
 
     fn glow(&self) -> f32 {

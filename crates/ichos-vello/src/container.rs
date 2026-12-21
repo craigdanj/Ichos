@@ -138,7 +138,7 @@ impl Module {
     }
 
     /// Tints the panel `color`, for skins that colour their modules (the
-    /// neon skin). Other skins ignore it.
+    /// chroma-metallic skin). Other skins ignore it.
     pub fn tint(mut self, color: Color32) -> Self {
         self.tint = Some(color);
         self

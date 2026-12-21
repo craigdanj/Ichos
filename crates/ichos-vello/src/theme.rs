@@ -172,9 +172,9 @@ impl Palette {
         }
     }
 
-    /// Near-black brushed metal for the neon skin: modules take their own
+    /// Near-black brushed metal for the chroma-metallic skin: modules take their own
     /// colour from [`Module::tint`](crate::Module::tint).
-    pub fn neon() -> Self {
+    pub fn chroma_metallic() -> Self {
         Self {
             background: Color32::from_rgb(12, 13, 15),
             chassis: Color32::from_rgb(30, 32, 36),
@@ -351,11 +351,11 @@ impl Theme {
         }
     }
 
-    /// The neon skin: dark brushed metal, each module glowing in its tint.
-    pub fn neon() -> Self {
+    /// The chroma-metallic skin: dark brushed metal, each module glowing in its tint.
+    pub fn chroma_metallic() -> Self {
         Self {
-            palette: Palette::neon(),
-            skin: Arc::new(crate::skin::NeonSkin::default()),
+            palette: Palette::chroma_metallic(),
+            skin: Arc::new(crate::skin::ChromaMetallicSkin::default()),
             typography: Typography {
                 heading_size: 19.0,
                 heading_weight: 760.0,
