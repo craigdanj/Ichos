@@ -1,7 +1,7 @@
 //! Backlit displays: a value readout, a stepping selector and a small
 //! scope, drawn on the theme's display glass.
 
-use crate::drag::{Axis, drag_value};
+use crate::drag::{Axis, Place, drag_value};
 use crate::icons::{Icon, paint_icon};
 use crate::paint::{Stroke, alpha, mix, shade};
 use crate::skin::{DisplayLook, Interaction};
@@ -197,6 +197,7 @@ impl<'a> ValueDisplay<'a> {
                     |p| rect.contains(p) && !on_tab(p),
                     Axis::Vertical,
                     DRAG_PIXELS,
+                    Place::new(rect, None),
                 );
                 state.hovered = act.hovered;
                 state.active = act.dragged;
@@ -420,6 +421,11 @@ impl<'a> Selector<'a> {
             };
             changed = self.choice.select(ui.host(), next as usize);
         }
+        let id = match self.choice.param() {
+            Some(p) => Id::param(p),
+            None => Id::new(("selector", rect.min.x.to_bits(), rect.min.y.to_bits())),
+        };
+        changed |= crate::access::choice(ui, id, rect, self.caption, &mut self.choice, clicked);
         if hovered {
             ui.set_cursor(MouseCursor::Hand);
         }

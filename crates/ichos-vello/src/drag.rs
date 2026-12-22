@@ -4,7 +4,7 @@
 
 use crate::ui::{Drag, Id, Ui};
 use crate::value::Binding;
-use emath::Pos2;
+use emath::{Pos2, Rect};
 use ichos_wgpu_baseview::baseview::MouseCursor;
 
 /// How much slower a drag or scroll goes with Shift held.
@@ -45,11 +45,29 @@ pub(crate) struct Act {
     pub(crate) dragged: bool,
     pub(crate) changed: bool,
     pub(crate) clicked: bool,
+    /// It has keyboard focus, outlined.
+    pub(crate) focused: bool,
+}
+
+/// Where a value control is and what it's called, for screen readers and
+/// keyboard focus.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Place<'a> {
+    pub(crate) rect: Rect,
+    /// `None` uses the parameter's name.
+    pub(crate) label: Option<&'a str>,
+}
+
+impl<'a> Place<'a> {
+    pub(crate) fn new(rect: Rect, label: Option<&'a str>) -> Self {
+        Self { rect, label }
+    }
 }
 
 /// Handles the mouse for a control that changes `value` when dragged along
 /// `axis`, where `pixels` of drag sweep the whole range and `hit` says
-/// whether a point is on the control.
+/// whether a point is on the control; and the keyboard and screen readers,
+/// for the control at `place`.
 pub(crate) fn drag_value(
     ui: &mut Ui<'_>,
     value: &mut Binding<'_>,
@@ -57,6 +75,7 @@ pub(crate) fn drag_value(
     hit: impl Fn(Pos2) -> bool,
     axis: Axis,
     pixels: f32,
+    place: Place<'_>,
 ) -> Act {
     let (_, input, memory, host) = ui.parts();
     let hovered = input.pointer.is_some_and(&hit);
@@ -116,10 +135,12 @@ pub(crate) fn drag_value(
     if hovered || dragged {
         ui.set_cursor(axis.cursor());
     }
+    changed |= crate::access::value(ui, id, place.rect, place.label, value, clicked);
     Act {
         hovered,
         dragged,
         changed,
         clicked,
+        focused: ui.shows_focus(id),
     }
 }

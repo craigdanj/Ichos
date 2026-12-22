@@ -143,6 +143,7 @@ impl<'a> RailSelector<'a> {
         {
             changed = self.choice.select(ui.host(), nearest(p.y));
         }
+        changed |= crate::access::choice(ui, id, rect, None, &mut self.choice, drag.started);
         if drag.hovered || drag.dragging {
             ui.set_cursor(MouseCursor::Hand);
         }

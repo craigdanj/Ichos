@@ -1,9 +1,10 @@
 //! Buttons: round icon buttons, pill-shaped text buttons and small letter
 //! chips, latching or momentary, drawn by the theme's skin.
 
+use crate::access::{self, AccessRole};
 use crate::icons::{Icon, paint_icon};
 use crate::skin::{ButtonLook, ButtonShape, Interaction, PadKind, PadLook};
-use crate::ui::{Response, Ui};
+use crate::ui::{Id, Response, Ui};
 use crate::value::Flag;
 use ecolor::Color32;
 use emath::{Align2, Pos2, Rect, Vec2};
@@ -11,18 +12,37 @@ use ichos_wgpu_baseview::baseview::MouseCursor;
 
 /// The mouse for a button in `rect`: whether it's hovered, pressed this
 /// frame, and held, and whether a latching button's flag changed.
-fn press(ui: &mut Ui<'_>, rect: Rect, flag: Option<&mut Flag<'_>>) -> (Interaction, bool, bool) {
+/// The mouse, keyboard and screen reader for a button called `label`:
+/// latching with a `flag`, momentary without. Returns its state, whether it
+/// was pressed, and whether its flag changed.
+fn press(
+    ui: &mut Ui<'_>,
+    rect: Rect,
+    flag: Option<&mut Flag<'_>>,
+    label: &str,
+) -> (Interaction, bool, bool) {
     let hovered = ui.hovers(rect);
-    let clicked = ui.pressed_in(rect);
+    let mut clicked = ui.pressed_in(rect);
     let held = hovered && ui.input().primary_down;
-    let changed = clicked && flag.is_some_and(|f| f.toggle(ui.host()));
+    let id = match flag.as_ref().and_then(|f| f.param()) {
+        Some(p) => Id::param(p),
+        None => Id::new(("button", rect.min.x.to_bits(), rect.min.y.to_bits())),
+    };
+    let mut changed = false;
+    match flag {
+        Some(f) => {
+            changed = clicked && f.toggle(ui.host());
+            changed |= access::flag(ui, id, rect, Some(label), AccessRole::Switch, f, clicked);
+        }
+        None => clicked |= access::button(ui, id, rect, label, clicked),
+    }
     if hovered {
         ui.set_cursor(MouseCursor::Hand);
     }
     let state = Interaction {
         hovered,
         active: held,
-        focused: false,
+        focused: ui.shows_focus(id),
         enabled: true,
     };
     (state, clicked, changed)
@@ -115,7 +135,8 @@ impl<'a> IconButton<'a> {
     pub fn show_at(mut self, ui: &mut Ui<'_>, center: Pos2) -> Response {
         let rect = Rect::from_center_size(center, Vec2::splat(self.diameter));
         let theme = ui.theme().clone();
-        let (state, clicked, changed) = press(ui, rect, self.flag.as_mut());
+        let name = format!("{:?}", self.icon);
+        let (state, clicked, changed) = press(ui, rect, self.flag.as_mut(), &name);
         let on = self.flag.as_ref().is_some_and(Flag::is_on);
         let look = ButtonLook {
             rect,
@@ -212,7 +233,7 @@ impl<'a> PillButton<'a> {
     pub fn show(mut self, ui: &mut Ui<'_>, at: Pos2) -> Response {
         let rect = Rect::from_min_size(at, self.measure(ui));
         let theme = ui.theme().clone();
-        let (state, clicked, changed) = press(ui, rect, self.flag.as_mut());
+        let (state, clicked, changed) = press(ui, rect, self.flag.as_mut(), &self.text);
         let on = self.flag.as_ref().is_some_and(Flag::is_on);
         let look = ButtonLook {
             rect,
@@ -287,7 +308,7 @@ impl<'a> ToggleChip<'a> {
         let rect = Rect::from_min_size(at, self.size);
         let theme = ui.theme().clone();
         let pal = &theme.palette;
-        let (state, clicked, changed) = press(ui, rect, Some(&mut self.flag));
+        let (state, clicked, changed) = press(ui, rect, Some(&mut self.flag), &self.text);
         let on = self.flag.is_on();
         let accent = self.accent.unwrap_or(pal.accent);
         let mut p = ui.painter();

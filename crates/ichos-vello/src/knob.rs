@@ -1,6 +1,6 @@
 //! A rotary knob, drawn by the theme's skin.
 
-use crate::drag::{Act, Axis, drag_value};
+use crate::drag::{Act, Axis, Place, drag_value};
 use crate::skin::{self, Interaction, KnobLook, KnobSize};
 use crate::svg::Svg;
 use crate::ui::{Id, Response, Ui};
@@ -373,6 +373,10 @@ impl<'a> Knob<'a> {
             |p| p.distance(center) <= r,
             Axis::Vertical,
             DRAG_PIXELS,
+            Place::new(
+                Rect::from_center_size(center, Vec2::splat(d)),
+                self.label.as_deref(),
+            ),
         );
         let value = self.value.normalized();
         let accent = self.accent.unwrap_or(pal.accent);
@@ -399,7 +403,7 @@ impl<'a> Knob<'a> {
             state: Interaction {
                 hovered: act.hovered,
                 active: act.dragged,
-                focused: false,
+                focused: act.focused,
                 enabled: true,
             },
         };

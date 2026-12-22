@@ -67,6 +67,12 @@ impl<'a> Segmented<'a> {
         if clicked && let Some(p) = ui.input().pressed {
             changed = self.choice.select(ui.host(), index_at(p));
         }
+        let id = match self.choice.param() {
+            Some(p) => crate::ui::Id::param(p),
+            None => crate::ui::Id::new(("segmented", rect.min.x.to_bits(), rect.min.y.to_bits())),
+        };
+        changed |= crate::access::choice(ui, id, rect, None, &mut self.choice, clicked);
+        let focused = ui.shows_focus(id);
         if hovered {
             ui.set_cursor(MouseCursor::Hand);
         }
@@ -88,7 +94,7 @@ impl<'a> Segmented<'a> {
                 state: Interaction {
                     hovered,
                     active: false,
-                    focused: false,
+                    focused,
                     enabled: true,
                 },
             },

@@ -1,6 +1,6 @@
 //! A linear fader, drawn by the theme's skin.
 
-use crate::drag::{Axis, drag_value};
+use crate::drag::{Axis, Place, drag_value};
 use crate::skin::{FaderLook, Interaction, Orientation};
 use crate::ui::{Id, Response, Ui};
 use crate::value::{Binding, Scale};
@@ -147,12 +147,13 @@ impl<'a> Fader<'a> {
             |p| track.contains(p),
             axis,
             (t1 - t0).length(),
+            Place::new(track, self.label.as_deref()),
         );
         look.value = self.value.normalized();
         look.state = Interaction {
             hovered: act.hovered,
             active: act.dragged,
-            focused: false,
+            focused: act.focused,
             enabled: true,
         };
         let mut p = ui.painter();

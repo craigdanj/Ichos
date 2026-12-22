@@ -1,5 +1,6 @@
 //! The [`Ui`] a [`VelloEditor`](crate::VelloEditor) draws with each frame.
 
+use crate::access::{AccessAction, Description};
 use crate::input::Input;
 use crate::paint::Painter;
 use crate::text::{Fonts, TextStyle};
@@ -34,6 +35,16 @@ impl Id {
     /// is the usual case; give a second one its own [`Id::new`].
     pub fn param(param: &dyn Param) -> Self {
         Self(1 << 63 | u64::from(param.hash()))
+    }
+
+    #[cfg(feature = "accessibility")]
+    pub(crate) fn raw(self) -> u64 {
+        self.0
+    }
+
+    #[cfg(feature = "accessibility")]
+    pub(crate) fn from_raw(raw: u64) -> Self {
+        Self(raw)
     }
 }
 
@@ -90,6 +101,8 @@ pub(crate) struct Memory {
     pub(crate) popup: Option<crate::overlay::Popup>,
     /// Keep every key press from the window behind the editor.
     pub(crate) capture_keys: bool,
+    /// Keyboard focus and what widgets told screen readers.
+    pub(crate) access: crate::access::AccessState,
 }
 
 /// What a widget did this frame.
@@ -166,6 +179,7 @@ impl<'a> Ui<'a> {
         (width, height): (f32, f32),
         scale: f32,
     ) -> Self {
+        memory.access.begin(&input.keys, input.pressed.is_some());
         Self {
             scene,
             input,
@@ -316,6 +330,36 @@ impl<'a> Ui<'a> {
 
     pub(crate) fn cursor(&self) -> MouseCursor {
         self.cursor
+    }
+
+    /// Tells screen readers what the widget `id` in `rect` is, and makes it
+    /// a stop for Tab if it's [focusable](Description::focusable). Call it
+    /// every frame the widget is drawn. Returns what the keyboard or a
+    /// screen reader asked of the widget since the last frame: apply them.
+    /// See [`crate::access`].
+    pub fn describe(&mut self, id: Id, rect: Rect, description: Description) -> Vec<AccessAction> {
+        self.memory.access.describe(id, rect, description)
+    }
+
+    /// Whether `id` has keyboard focus (with Tab, or a screen reader's).
+    /// The built-in widgets outline themselves; your own can too.
+    pub fn has_focus(&self, id: Id) -> bool {
+        self.memory.access.focus == Some(id)
+    }
+
+    /// Gives `id` keyboard focus, as a click on it does, without outlining
+    /// it. Call it when your own widget is pressed.
+    pub fn take_focus(&mut self, id: Id) {
+        self.memory.access.pressed(id);
+    }
+
+    /// Whether `id` has the focus and is outlined for it.
+    pub(crate) fn shows_focus(&self, id: Id) -> bool {
+        self.memory.access.shows_focus(id)
+    }
+
+    pub(crate) fn memory_mut(&mut self) -> &mut Memory {
+        self.memory
     }
 
     /// The scene, input, memory and host together, for widgets that need
@@ -472,6 +516,9 @@ impl Drop for Ui<'_> {
         // so a later press isn't taken for it.
         if self.input.released && !self.nested {
             self.memory.drag = None;
+        }
+        if !self.nested {
+            self.memory.access.end();
         }
     }
 }

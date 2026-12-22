@@ -86,7 +86,21 @@ impl<'a> Switch<'a> {
         }
         let hovered = ui.hovers(rect);
         let clicked = ui.pressed_in(rect);
-        let changed = clicked && self.flag.toggle(ui.host());
+        let mut changed = clicked && self.flag.toggle(ui.host());
+        let id = match self.flag.param() {
+            Some(p) => crate::ui::Id::param(p),
+            None => crate::ui::Id::new(("switch", at.x.to_bits(), at.y.to_bits())),
+        };
+        changed |= crate::access::flag(
+            ui,
+            id,
+            rect,
+            self.label.as_deref(),
+            crate::access::AccessRole::Switch,
+            &mut self.flag,
+            clicked,
+        );
+        let focused = ui.shows_focus(id);
         if hovered {
             ui.set_cursor(MouseCursor::Hand);
         }
@@ -100,7 +114,7 @@ impl<'a> Switch<'a> {
             state: Interaction {
                 hovered,
                 active: false,
-                focused: false,
+                focused,
                 enabled: true,
             },
         };

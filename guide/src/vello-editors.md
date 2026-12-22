@@ -295,6 +295,45 @@ egui gets the mouse only over its own widgets; everywhere else it goes to
 the Vello widgets. Keys go to egui while one of its text fields has focus,
 and on to the DAW otherwise, so the DAW's shortcuts keep working.
 
+## Screen readers and the keyboard
+
+Vello editors work with screen readers: VoiceOver on macOS, Narrator and
+NVDA on Windows, Orca on Linux. The built-in parameter widgets (knobs,
+faders, switches, buttons, segmented switches, selectors, value displays)
+tell the screen reader what they are, their parameter's name and its value,
+and a screen reader can change them. Changes reach the host as ordinary
+edits, so they're automated and undoable like mouse edits.
+
+The keyboard works too. Tab and Shift-Tab move between controls, outlining
+the focused one. The arrow keys nudge it (Shift for fine steps), Page Up and
+Page Down move it further, Home and End go to its ends, and Space or Return
+toggles or presses it. Escape leaves it. While no control has focus, keys
+other than Tab go on to the host, so its shortcuts keep working.
+
+A widget of your own describes itself each frame and applies what comes
+back:
+
+```rust,ignore
+use ichos_vello::{AccessAction, AccessRole, Description, Id};
+
+let id = Id::new("hold");
+let desc = Description::new(AccessRole::Switch, "Hold").toggled(*on);
+for action in ui.describe(id, rect, desc) {
+    if action == AccessAction::Activate {
+        *on = !*on;
+    }
+}
+if ui.pressed_in(rect) {
+    ui.take_focus(id);
+}
+```
+
+Meters aren't announced: their values change every frame. Widgets drawn in
+the egui overlay (the preset bar, parameter menus) aren't in the tree yet.
+Screen reader support is the `accessibility` feature, on by default; turn it
+off with `default-features = false, features = ["egui"]`. The keyboard
+works either way.
+
 ## When there's no GPU
 
 wgpu needs a GPU it can draw with: Metal on macOS, Vulkan, DirectX 12 or

@@ -13,6 +13,8 @@ use crate::ui::{Memory, Ui};
 use ecolor::Color32;
 use emath::Vec2;
 use ichos_core::UndoHost;
+#[cfg(feature = "accessibility")]
+use ichos_wgpu_baseview::baseview::WindowEvent;
 use ichos_wgpu_baseview::baseview::{
     DropEffect, Event, EventStatus, MouseCursor, MouseEvent, WindowContext,
 };
@@ -188,6 +190,45 @@ pub(crate) struct VelloApp<S> {
     scene: Scene,
     #[cfg(feature = "egui")]
     overlay: Overlay,
+    #[cfg(feature = "accessibility")]
+    access: Access,
+}
+
+/// The screen reader's connection to the window.
+#[cfg(feature = "accessibility")]
+#[derive(Default)]
+struct Access {
+    adapter: Option<crate::access::platform::Adapter>,
+    /// An adapter has been tried for, made or not.
+    tried: bool,
+    requests: crate::access::platform::Requests,
+    latest: crate::access::platform::Latest,
+}
+
+#[cfg(feature = "accessibility")]
+impl Access {
+    /// Attaches to the window's view, the first time it's called: from the
+    /// first frame or the first poll, whichever comes first (a window that
+    /// starts hidden draws nothing until shown).
+    fn attach(&mut self, window: &WindowContext) {
+        if self.tried {
+            return;
+        }
+        self.tried = true;
+        self.adapter = crate::access::platform::Adapter::new(
+            window,
+            self.requests.clone(),
+            self.latest.clone(),
+        );
+        log::debug!(
+            "screen reader support: {}",
+            if self.adapter.is_some() {
+                "on"
+            } else {
+                "unavailable"
+            }
+        );
+    }
 }
 
 impl<S> VelloApp<S> {
@@ -220,6 +261,8 @@ impl<S> VelloApp<S> {
             scene: Scene::new(),
             #[cfg(feature = "egui")]
             overlay: Overlay::new(),
+            #[cfg(feature = "accessibility")]
+            access: Access::default(),
         }
     }
 
@@ -297,6 +340,24 @@ impl<S: Send + 'static> App for VelloApp<S> {
         self.offset = offset / zoom;
         #[allow(unused_mut)]
         let mut input = self.input.take();
+        // A text field in egui has the keys.
+        #[cfg(feature = "egui")]
+        if self.overlay.ctx.egui_wants_keyboard_input() {
+            input.keys.clear();
+        }
+        #[cfg(feature = "accessibility")]
+        {
+            let access = &mut self.access;
+            access.attach(frame.window);
+            let requests = access
+                .requests
+                .lock()
+                .map(|mut q| std::mem::take(&mut *q))
+                .unwrap_or_default();
+            for request in requests {
+                self.memory.access.request(request);
+            }
+        }
 
         // egui gets the pointer while it's over an egui area, unless a
         // Vello widget is mid-drag; the widgets then see no pointer.
@@ -341,6 +402,21 @@ impl<S: Send + 'static> App for VelloApp<S> {
             }
             ui.cursor()
         };
+        #[cfg(feature = "accessibility")]
+        {
+            // panel pixels to the window's physical pixels
+            let s = frame.scale;
+            let z = s * zoom as f64;
+            let transform = [z, 0.0, 0.0, z, s * offset.x as f64, s * offset.y as f64];
+            if let Some(tree) = self.memory.access.tree(transform, logical) {
+                if let Ok(mut latest) = self.access.latest.lock() {
+                    *latest = Some(tree.clone());
+                }
+                if let Some(adapter) = &mut self.access.adapter {
+                    adapter.update(|| tree);
+                }
+            }
+        }
         self.scene.reset();
         let place = Affine::scale(frame.scale)
             * Affine::translate((offset.x as f64, offset.y as f64))
@@ -402,6 +478,14 @@ impl<S: Send + 'static> App for VelloApp<S> {
         if redraw {
             window.request_redraw();
         }
+        #[cfg(feature = "accessibility")]
+        if let (Event::Window(e), Some(adapter)) = (event, &mut self.access.adapter) {
+            match e {
+                WindowEvent::Focused => adapter.focused(true),
+                WindowEvent::Unfocused => adapter.focused(false),
+                _ => {}
+            }
+        }
         match event {
             // Files dragged over the editor can be dropped on it.
             Event::Mouse(
@@ -417,6 +501,13 @@ impl<S: Send + 'static> App for VelloApp<S> {
             Event::Keyboard(_) if self.overlay.ctx.egui_wants_keyboard_input() => {
                 EventStatus::Captured
             }
+            // Tab, and the arrows and the rest while a widget has focus.
+            Event::Keyboard(key)
+                if crate::input::nav_key(key)
+                    .is_some_and(|press| self.memory.access.wants_key(press.key)) =>
+            {
+                EventStatus::Captured
+            }
             Event::Keyboard(_)
                 if self.memory.capture_keys || ichos_core::GuiHost::is_standalone(&*self.host) =>
             {
@@ -427,6 +518,8 @@ impl<S: Send + 'static> App for VelloApp<S> {
     }
 
     fn poll(&mut self, window: &WindowContext) {
+        #[cfg(feature = "accessibility")]
+        self.access.attach(window);
         // Parameters can change from outside the editor (host automation,
         // MIDI), so redraw at the poll rate, as the egui editors do.
         window.request_redraw();

@@ -38,6 +38,7 @@
 //! # }
 //! ```
 
+pub mod access;
 mod analyzer;
 mod arrange;
 mod button;
@@ -86,6 +87,7 @@ mod ui;
 pub mod value;
 mod waveform;
 
+pub use access::{AccessAction, AccessRole, Description, NavKey, NavPress, Numeric};
 pub use analyzer::{Analyzer, Band};
 pub use arrange::{
     AutoPoint, ClipContent, Lane, LaneKind, Ruler, RulerEvent, Timeline, TimelineClip,

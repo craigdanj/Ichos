@@ -1,7 +1,7 @@
 //! Metering: a stereo level meter with a gain fader, an analogue VU meter,
 //! a correlation meter, a goniometer and a tuner.
 
-use crate::drag::{Axis, drag_value};
+use crate::drag::{Axis, Place, drag_value};
 use crate::paint::{Stroke, alpha, mix, shade};
 use crate::rail::LabelSide;
 use crate::skin::{
@@ -156,6 +156,7 @@ impl<'a> LevelFader<'a> {
             |p| hit.contains(p),
             Axis::Vertical,
             col.height(),
+            Place::new(col, self.label.as_deref()),
         );
         let t = self.gain.normalized();
         let text = match self.gain.param() {

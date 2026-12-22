@@ -32,9 +32,23 @@ ichos-egui = { workspace = true, optional = true }
 ichos-egui-baseview = { path = "../ichos-egui-baseview", version = "0.2.0", optional = true }
 egui = { workspace = true, optional = true }
 egui-wgpu = { version = "0.38", default-features = false, optional = true }
+# Screen readers (feature "accessibility").
+accesskit = { version = "0.25", optional = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+accesskit_macos = { version = "0.27", optional = true }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+accesskit_windows = { version = "0.35", optional = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+accesskit_unix = { version = "0.24", optional = true }
 
 [features]
-default = ["egui"]
+default = ["egui", "accessibility"]
+## Screen readers (VoiceOver, Narrator, NVDA, Orca) through AccessKit.
+## Keyboard focus and control work without it.
+accessibility = ["dep:accesskit", "dep:accesskit_macos", "dep:accesskit_windows", "dep:accesskit_unix"]
 ## egui drawn over the Vello scene: the preset bar and other ichos-egui
 ## widgets, parameter menus (MIDI learn, typing a value) and keyboard input.
 egui = ["dep:ichos-egui", "dep:ichos-egui-baseview", "dep:egui", "dep:egui-wgpu"]

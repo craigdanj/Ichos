@@ -1,7 +1,7 @@
 //! A waveform view with zoom, scroll, selection and a playhead, and a 3-D
 //! wavetable view.
 
-use crate::drag::{Axis, drag_value};
+use crate::drag::{Axis, Place, drag_value};
 use crate::paint::{Stroke, alpha, mix, shade};
 use crate::skin::{SurfaceKind, SurfaceLook};
 use crate::ui::{Id, Response, Ui};
@@ -370,6 +370,7 @@ impl<'a> WavetableView<'a> {
             |p| rect.contains(p),
             Axis::Vertical,
             rect.height() * 1.5,
+            Place::new(rect, self.label.or(Some("Wavetable position"))),
         );
         let pos = self.position.normalized();
         screen(ui, rect, 12.0);

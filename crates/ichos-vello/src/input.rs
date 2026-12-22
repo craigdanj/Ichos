@@ -1,7 +1,9 @@
 //! Mouse input, gathered from window events between frames.
 
+use crate::access::{NavKey, NavPress};
 use emath::{Pos2, Vec2};
 use ichos_wgpu_baseview::baseview::{DropData, Event, MouseButton, MouseEvent, ScrollDelta};
+use keyboard_types::{Key, KeyState, NamedKey};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -40,6 +42,9 @@ pub struct Input {
     /// Files dropped on the window this frame, from the desktop or another
     /// app; [`pointer`](Self::pointer) is where they landed.
     pub dropped: Vec<PathBuf>,
+    /// Keys that move the keyboard focus or act on the focused widget,
+    /// pressed this frame: see [`crate::access`].
+    pub keys: Vec<NavPress>,
 }
 
 /// Collects window events into the next frame's [`Input`].
@@ -54,6 +59,15 @@ impl InputCollector {
     /// `offset` is the panel's top left in the window, in panel pixels.
     /// Returns whether it was a mouse event (so worth a redraw).
     pub(crate) fn event(&mut self, event: &Event, scale: f64, offset: Vec2) -> bool {
+        if let Event::Keyboard(key) = event {
+            return match nav_key(key) {
+                Some(press) => {
+                    self.next.keys.push(press);
+                    true
+                }
+                None => false,
+            };
+        }
         let Event::Mouse(event) = event else {
             return false;
         };
@@ -144,6 +158,35 @@ impl InputCollector {
         self.next.double_clicked = false;
         self.next.scroll = 0.0;
         self.next.dropped.clear();
+        self.next.keys.clear();
         frame
     }
+}
+
+/// The navigation key a key press is, if it is one. Presses with Command,
+/// Control or Alt are left for the host's shortcuts.
+pub(crate) fn nav_key(event: &keyboard_types::KeyboardEvent) -> Option<NavPress> {
+    let m = event.modifiers;
+    if event.state != KeyState::Down || m.ctrl() || m.meta() || m.alt() || event.is_composing {
+        return None;
+    }
+    let key = match &event.key {
+        Key::Named(NamedKey::Tab) => NavKey::Tab,
+        Key::Named(NamedKey::ArrowUp) => NavKey::Up,
+        Key::Named(NamedKey::ArrowDown) => NavKey::Down,
+        Key::Named(NamedKey::ArrowLeft) => NavKey::Left,
+        Key::Named(NamedKey::ArrowRight) => NavKey::Right,
+        Key::Named(NamedKey::PageUp) => NavKey::PageUp,
+        Key::Named(NamedKey::PageDown) => NavKey::PageDown,
+        Key::Named(NamedKey::Home) => NavKey::Home,
+        Key::Named(NamedKey::End) => NavKey::End,
+        Key::Named(NamedKey::Enter) => NavKey::Activate,
+        Key::Named(NamedKey::Escape) => NavKey::Escape,
+        Key::Character(c) if c == " " => NavKey::Activate,
+        _ => return None,
+    };
+    Some(NavPress {
+        key,
+        shift: m.shift(),
+    })
 }
