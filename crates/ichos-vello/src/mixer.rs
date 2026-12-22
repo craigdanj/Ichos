@@ -100,7 +100,6 @@ impl<'a> ChannelStrip<'a> {
                     .diameter(24.0)
                     .ticks(0)
                     .label(send_name(i))
-                    .accent(Accent::VIOLET)
                     .show_labelled(ui, cell)
                     .changed;
             }
@@ -110,7 +109,6 @@ impl<'a> ChannelStrip<'a> {
                     .diameter(26.0)
                     .ticks(0)
                     .label(format!("SEND {}", send_name(i)))
-                    .accent(Accent::VIOLET)
                     .show_labelled(ui, take(52.0))
                     .changed;
             }

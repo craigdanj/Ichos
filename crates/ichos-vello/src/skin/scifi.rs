@@ -135,6 +135,133 @@ impl SciFiSkin {
         );
     }
 
+    /// A tall VU face: a dial over a dark plate, with a domed pivot on the
+    /// seam lit from behind in the meter's tint, a steel scale running into
+    /// a red zone, a cream needle and an amber peak lamp.
+    fn vu_panel(&self, p: &mut Painter<'_>, v: &VuLook<'_>, pal: &Palette) {
+        use std::f32::consts::PI;
+        let rect = v.rect;
+        let w = rect.width();
+        let glow = self.glow_strength;
+        let red = Color32::from_rgb(255, 84, 104);
+        let steel = Color32::from_rgb(0xA6, 0xBE, 0xD6);
+        let amber = Color32::from_rgb(255, 176, 48);
+        p.rrect_gradient(rect, 6.0, shade(pal.screen, 0.08), shade(pal.screen, -0.1));
+        let seam = rect.top() + (rect.height() * 0.6).min(w * 1.05);
+        let pivot = Pos2::new(rect.center().x, seam);
+        let dial = Rect::from_min_max(rect.min, Pos2::new(rect.right(), seam));
+        let hump = (w * 0.15).max(8.0);
+        let radius = (w * 0.58).min((seam - rect.top() - 12.0) / 1.28);
+        let ang = basic::vu_angle;
+        p.clipped(dial.shrink(1.0), |p| {
+            // The backlight rising behind the pivot.
+            if glow > 0.0 {
+                p.soft_circle(pivot, w * 0.3, alpha(v.tint, 0.28 * glow), w * 0.3);
+            }
+            // The scale: a steel band to 0, a red one past it, a fine inner
+            // arc and the marks.
+            p.arc(
+                pivot,
+                radius,
+                ang(0.0),
+                ang(v.zero),
+                Stroke::new(3.0, steel),
+            );
+            p.arc(pivot, radius, ang(v.zero), ang(1.0), Stroke::new(4.0, red));
+            p.arc(
+                pivot,
+                radius * 0.86,
+                ang(0.0),
+                ang(1.0),
+                Stroke::new(1.0, alpha(pal.text_dim, 0.6)),
+            );
+            for (t, label) in v.marks {
+                let d = angled(ang(*t));
+                let major = !label.is_empty();
+                let hot = *t > v.zero;
+                let col = if hot { red } else { steel };
+                let (r0, r1) = if major {
+                    (radius * 0.9, radius * 1.08)
+                } else {
+                    (radius * 0.94, radius * 1.04)
+                };
+                p.line_segment(
+                    [pivot + d * r0, pivot + d * r1],
+                    Stroke::new(if major { 1.5 } else { 1.0 }, col),
+                );
+                if major {
+                    let ink = if hot { red } else { pal.text };
+                    p.text(
+                        pivot + d * radius * 1.2,
+                        Align2::CENTER_CENTER,
+                        label,
+                        &v.scale_font.color(ink),
+                    );
+                }
+            }
+            p.text(
+                Pos2::new(pivot.x, pivot.y - radius * 0.56),
+                Align2::CENTER_CENTER,
+                v.label,
+                &v.label_font.color(alpha(pal.text, 0.85)),
+            );
+            // The needle, from the dome to just past the scale.
+            let d = angled(ang(v.needle));
+            let (base, tip) = (pivot + d * hump * 0.8, pivot + d * radius * 1.06);
+            let cream = Color32::from_rgb(255, 238, 205);
+            if glow > 0.0 {
+                p.line_round([base, tip], Stroke::new(5.0, alpha(amber, 0.18 * glow)));
+            }
+            p.line_round([base, tip], Stroke::new(1.8, cream));
+        });
+        // The plate below the seam, with two screws.
+        let plate = Rect::from_min_max(Pos2::new(rect.left(), seam), rect.max);
+        p.clipped_rounded(rect, 6.0, |p| {
+            p.rect_filled(plate, 0.0, shade(pal.screen, -0.12));
+        });
+        p.line_segment(
+            [
+                Pos2::new(rect.left() + 1.0, seam),
+                Pos2::new(rect.right() - 1.0, seam),
+            ],
+            Stroke::new(1.0, alpha(pal.highlight, 0.9)),
+        );
+        for x in [rect.left() + w * 0.15, rect.right() - w * 0.15] {
+            let c = Pos2::new(x, seam + (w * 0.11).min(plate.height() * 0.4));
+            p.circle_filled(c, (w * 0.035).max(2.5), shade(pal.highlight, 0.1));
+        }
+        // The dome over the needle's root.
+        p.clipped(dial.expand2(Vec2::new(0.0, 0.0)), |p| {
+            p.circle_filled(pivot, hump, shade(pal.screen, -0.12));
+        });
+        p.arc(
+            pivot,
+            hump,
+            -PI,
+            0.0,
+            Stroke::new(1.5, alpha(pal.highlight, 1.0)),
+        );
+        p.circle_filled(
+            Pos2::new(pivot.x, pivot.y - hump * 0.45),
+            (hump * 0.22).max(2.0),
+            shade(pal.highlight, 0.2),
+        );
+        edge(p, rect, 6.0, 1.0, alpha(pal.highlight, 0.9));
+        // The peak lamp, always faintly warm.
+        let lamp = Pos2::new(rect.right() - 12.0, rect.top() + 12.0);
+        let level = if v.peak { 1.0 } else { 0.35 };
+        self.led(
+            p,
+            &LedLook {
+                center: lamp,
+                radius: 4.0,
+                color: amber,
+                level,
+            },
+            pal,
+        );
+    }
+
     /// Pills and circles stay round; everything else is squared off.
     fn radius(&self, r: f32, rect: Rect) -> f32 {
         let half = rect.width().min(rect.height()) * 0.5;
@@ -223,8 +350,8 @@ impl Skin for SciFiSkin {
                     p,
                     rect,
                     r,
-                    shade(module, 0.05),
-                    shade(module, -0.14),
+                    shade(module, 0.12),
+                    shade(module, -0.1),
                     alpha(pal.highlight, 0.95),
                 );
             }
@@ -292,28 +419,65 @@ impl Skin for SciFiSkin {
             }
         }
 
-        // The value arc: a dim track and the lit span.
-        let ar = if small || !self.knob_ticks {
-            r * 0.86
-        } else {
+        // A small knob that asks for its arc shows it like a larger one.
+        let dashes = small && !k.arc;
+        let small = small && !k.arc;
+        // Small knobs get a ring of dashes outside, like a dial's marks.
+        if dashes {
+            let n = 11;
+            for i in 0..n {
+                let t = i as f32 / (n - 1) as f32;
+                let d = angled(k.angle(t));
+                let on = t >= lo - 1e-4 && t <= hi + 1e-4 && hi > lo;
+                let col = if on {
+                    alpha(accent, 0.9)
+                } else {
+                    alpha(pal.text_dim, 0.55)
+                };
+                p.line_segment([c + d * r * 0.94, c + d * r * 1.14], Stroke::new(1.0, col));
+            }
+        }
+
+        // The value arc: a faintly lit track and the bright span.
+        let ar = if small {
+            r * 0.84
+        } else if self.knob_ticks {
             r * 0.78
+        } else {
+            r * 0.86
         };
-        let aw = (r * 0.09).clamp(2.0, 4.5);
-        p.arc(
-            c,
-            ar,
-            k.angle(0.0),
-            k.angle(1.0),
-            Stroke::new(aw, shade(pal.well, 0.25)),
-        );
+        let aw = if small {
+            (r * 0.1).clamp(1.5, 2.5)
+        } else {
+            (r * 0.09).clamp(2.0, 4.5)
+        };
+        if !small {
+            p.arc(
+                c,
+                ar,
+                k.angle(0.0),
+                k.angle(1.0),
+                Stroke::new(aw, mix(shade(pal.well, 0.3), accent, 0.18)),
+            );
+        }
         if hi > lo {
             let pts = arc_points(c, ar, k.angle(lo), k.angle(hi));
             lit_line(p, &pts, aw, accent, glow);
-            // A brighter core along the leading half.
-            let n = pts.len();
-            p.line_rounded(
-                &pts[n / 2..],
-                Stroke::new(aw * 0.45, mix(accent, Color32::WHITE, 0.45)),
+            if !small {
+                // A brighter core along the leading half.
+                let n = pts.len();
+                p.line_rounded(
+                    &pts[n / 2..],
+                    Stroke::new(aw * 0.45, mix(accent, Color32::WHITE, 0.45)),
+                );
+            }
+        }
+        // A bright mark at the origin of a centred knob.
+        if !small && k.origin > 0.01 && k.origin < 0.99 {
+            let d = angled(k.angle(k.origin));
+            p.line_round(
+                [c + d * (ar - aw), c + d * (ar + aw * 1.6)],
+                Stroke::new(2.0, mix(accent, Color32::WHITE, 0.3)),
             );
         }
 
@@ -329,46 +493,52 @@ impl Skin for SciFiSkin {
         basic::knob_ring(p, &rings, pal, glow);
         basic::knob_mod(p, k, pal, glow);
 
-        // The cap: a dark glass disc with a cobalt rim and a soft top sheen.
-        let cap = if small || !self.knob_ticks {
-            r * 0.68
+        // The cap: a dark face in a brushed-steel bezel, with a soft sheen.
+        let cap = if small {
+            r * 0.66
+        } else if self.knob_ticks {
+            r * 0.6
         } else {
-            r * 0.62
+            r * 0.66
         };
         let hover = if k.state.hovered && enabled {
             0.08
         } else {
             0.0
         };
-        p.disc_gradient(
-            c,
-            cap + 1.5,
-            alpha(pal.highlight, 0.9),
-            shade(pal.well, -0.2),
+        let bezel = (cap * 0.12).clamp(1.5, 3.5);
+        p.soft_circle(
+            c + Vec2::new(0.0, cap * 0.15),
+            cap + bezel,
+            alpha(pal.shadow, 0.8),
+            cap * 0.3,
         );
         p.disc_gradient(
             c,
-            cap,
-            shade(pal.knob, 0.22 + hover),
-            shade(pal.knob, -0.35),
+            cap + bezel,
+            shade(Color32::from_rgb(0x9A, 0xB0, 0xC8), hover),
+            Color32::from_rgb(0x22, 0x2E, 0x3E),
         );
+        p.disc_gradient(c, cap, shade(pal.knob, 0.14 + hover), shade(pal.knob, -0.5));
         p.disc_radial(
-            c + Vec2::new(0.0, -cap * 0.35),
-            cap * 0.75,
-            Color32::from_rgba_unmultiplied(140, 210, 255, 22),
+            c + Vec2::new(0.0, -cap * 0.4),
+            cap * 0.7,
+            Color32::from_rgba_unmultiplied(160, 215, 255, 26),
             Color32::TRANSPARENT,
         );
-        let rim = if k.state.active { 0.7 } else { 0.18 };
-        p.circle_stroke(c, cap, Stroke::new(1.0, alpha(accent, rim)));
-
-        // The pointer: a short bar of light near the cap's rim.
-        let dir = angled(k.angle(k.value));
-        let pw = (r * 0.06).clamp(1.6, 2.8);
-        let (p0, p1) = (c + dir * cap * 0.42, c + dir * cap * 0.88);
-        if glow > 0.0 {
-            p.line_round([p0, p1], Stroke::new(pw + 3.0, alpha(accent, 0.2 * glow)));
+        p.circle_stroke(c, cap + bezel, Stroke::new(1.0, alpha(Color32::BLACK, 0.6)));
+        if k.state.active {
+            p.circle_stroke(c, cap, Stroke::new(1.0, alpha(accent, 0.7)));
         }
-        p.line_round([p0, p1], Stroke::new(pw, mix(accent, Color32::WHITE, 0.55)));
+
+        // The pointer: a line of light from near the centre to the rim.
+        let dir = angled(k.angle(k.value));
+        let pw = (r * 0.075).clamp(1.6, 3.0);
+        let (p0, p1) = (c + dir * cap * 0.22, c + dir * cap * 0.9);
+        if glow > 0.0 {
+            p.line_round([p0, p1], Stroke::new(pw + 3.0, alpha(accent, 0.22 * glow)));
+        }
+        p.line_round([p0, p1], Stroke::new(pw, mix(accent, Color32::WHITE, 0.35)));
         if k.end_dots {
             for v in [0.0, 1.0] {
                 p.circle_filled(c + angled(k.angle(v)) * (r + 4.0), 1.4, pal.text_dim);
@@ -483,22 +653,37 @@ impl Skin for SciFiSkin {
                 let c = rect.center();
                 let r = rect.width().min(rect.height()) * 0.5 - 1.0;
                 let glow = self.glow_strength;
+                p.soft_circle(c + Vec2::new(0.0, 2.0), r, alpha(pal.shadow, 0.8), 5.0);
                 if b.on {
-                    p.soft_circle(c, r, alpha(accent, 0.3 * glow), 9.0);
+                    p.soft_circle(c, r + 1.0, alpha(accent, 0.35 * glow), 10.0);
                 }
-                // A steel bezel, then a dark glass face inside it.
-                p.disc_gradient(c, r, shade(pal.highlight, 0.25), shade(pal.well, -0.1));
-                let face = r - 3.0;
-                p.disc_gradient(c, face, shade(pal.module, 0.1), shade(pal.well, -0.15));
-                if b.on {
-                    p.circle_stroke(c, r - 0.5, Stroke::new(1.5, accent));
-                    p.circle_stroke(c, face - 1.0, Stroke::new(1.0, alpha(accent, 0.5)));
+                // A brushed-steel bezel, then a dark glass face inside it.
+                let lift = if b.state.hovered { 0.08 } else { 0.0 };
+                p.disc_gradient(
+                    c,
+                    r,
+                    shade(Color32::from_rgb(0xAE, 0xC2, 0xD8), lift),
+                    Color32::from_rgb(0x2A, 0x38, 0x4A),
+                );
+                let face = r - (r * 0.17).clamp(3.0, 6.0);
+                let (top, bottom) = if b.on {
+                    (
+                        mix(Color32::from_rgb(0x1E, 0x2C, 0x40), accent, 0.12),
+                        Color32::from_rgb(0x0A, 0x12, 0x1E),
+                    )
                 } else {
-                    p.circle_stroke(c, r - 0.5, Stroke::new(1.0, alpha(Color32::BLACK, 0.5)));
-                    p.circle_stroke(c, face, Stroke::new(1.0, alpha(pal.highlight, 0.6)));
-                }
-                if b.state.hovered {
-                    p.circle_filled(c, face, alpha(accent, 0.07));
+                    (
+                        shade(Color32::from_rgb(0x22, 0x31, 0x46), lift),
+                        Color32::from_rgb(0x0C, 0x14, 0x20),
+                    )
+                };
+                p.disc_gradient(c, face, top, bottom);
+                p.circle_stroke(c, r - 0.5, Stroke::new(1.0, alpha(Color32::BLACK, 0.55)));
+                if b.on {
+                    p.circle_stroke(c, face, Stroke::new(2.0, accent));
+                    p.circle_stroke(c, r - 0.5, Stroke::new(1.0, alpha(accent, 0.6)));
+                } else {
+                    p.circle_stroke(c, face, Stroke::new(1.0, alpha(Color32::BLACK, 0.6)));
                 }
             }
             ButtonShape::Pill => {
@@ -521,12 +706,16 @@ impl Skin for SciFiSkin {
                 }
             }
         }
+        let own_colour = accent != pal.accent;
         if b.on {
             mix(accent, Color32::WHITE, 0.2)
+        } else if b.shape == ButtonShape::Round && own_colour {
+            // A transport's record or play keeps its colour when off.
+            mix(accent, pal.text, 0.2)
         } else if b.state.hovered {
             pal.text
         } else {
-            pal.text_dim
+            mix(pal.text_dim, pal.text, 0.55)
         }
     }
 
@@ -560,6 +749,17 @@ impl Skin for SciFiSkin {
         );
         if d.lit && self.glow_strength > 0.0 {
             p.soft_rect(rect, r, alpha(tint, 0.05 * self.glow_strength), 10.0);
+        }
+        // A wide readout (a counter, a clock) is bracketed.
+        if d.lit && rect.width() > rect.height() * 3.0 {
+            let len = (rect.height() * 0.35).clamp(6.0, 14.0);
+            brackets(
+                p,
+                rect.expand(3.0),
+                len,
+                2.0,
+                mix(tint, Color32::WHITE, 0.15),
+            );
         }
     }
 
@@ -672,7 +872,7 @@ impl Skin for SciFiSkin {
                 let steel = mix(pal.knob, Color32::from_rgb(0x8C, 0xA6, 0xC2), 0.42);
                 (shade(steel, 0.08 + lift), shade(steel, -0.3 + lift))
             }
-            (PadKind::Chip, false) => (shade(pal.module, 0.16 + lift), shade(pal.module, -0.06)),
+            (PadKind::Chip, false) => (shade(pal.module, 0.3 + lift), shade(pal.module, 0.02)),
             (_, true) if raised => {
                 let lit = mix(pal.well, d.accent, 0.35 + 0.55 * lvl);
                 (shade(lit, 0.15), shade(lit, -0.15))
@@ -980,6 +1180,9 @@ impl Skin for SciFiSkin {
     }
 
     fn vu_meter(&self, p: &mut Painter<'_>, v: &VuLook<'_>, pal: &Palette) {
+        if v.rect.height() > v.rect.width() * 1.1 {
+            return self.vu_panel(p, v, pal);
+        }
         // A dark glass dial: a cobalt scale, a red zone above 0, and a line
         // of light for the needle.
         let rect = v.rect;
@@ -1076,7 +1279,7 @@ impl Skin for SciFiSkin {
         } else if hovered {
             pal.text
         } else {
-            pal.text_dim
+            mix(pal.text_dim, pal.text, 0.7)
         }
     }
 }

@@ -150,17 +150,17 @@ impl Palette {
     /// cards, cobalt guides, steel type and luminous cyan.
     pub fn scifi() -> Self {
         Self {
-            background: Color32::from_rgb(0x07, 0x0B, 0x13),
-            chassis: Color32::from_rgb(0x0B, 0x13, 0x22),
-            chassis_rim: Color32::from_rgb(0x22, 0x3A, 0x5C),
-            module: Color32::from_rgb(0x12, 0x22, 0x38),
-            highlight: Color32::from_rgb(0x26, 0x41, 0x63),
-            well: Color32::from_rgb(0x09, 0x12, 0x21),
-            knob: Color32::from_rgb(0x18, 0x2C, 0x48),
-            screen: Color32::from_rgb(0x08, 0x10, 0x1C),
-            grid: Color32::from_rgb(0x13, 0x33, 0x5C),
-            text: Color32::from_rgb(0xD8, 0xE6, 0xF4),
-            text_dim: Color32::from_rgb(0x75, 0x8C, 0xA2),
+            background: Color32::from_rgb(0x0C, 0x14, 0x1D),
+            chassis: Color32::from_rgb(0x0F, 0x19, 0x24),
+            chassis_rim: Color32::from_rgb(0x2A, 0x3B, 0x4E),
+            module: Color32::from_rgb(0x17, 0x25, 0x33),
+            highlight: Color32::from_rgb(0x2F, 0x43, 0x57),
+            well: Color32::from_rgb(0x0B, 0x14, 0x1E),
+            knob: Color32::from_rgb(0x1E, 0x2D, 0x3E),
+            screen: Color32::from_rgb(0x0A, 0x12, 0x1B),
+            grid: Color32::from_rgb(0x1A, 0x33, 0x48),
+            text: Color32::from_rgb(0xEC, 0xF6, 0xFE),
+            text_dim: Color32::from_rgb(0x9B, 0xAA, 0xBC),
             shadow: Color32::from_black_alpha(190),
             accent: Color32::from_rgb(0x00, 0xE5, 0xFF),
             accents: [
