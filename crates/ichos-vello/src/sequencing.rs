@@ -368,6 +368,8 @@ pub struct ModMatrix<'a> {
     sources: &'a [&'a str],
     dests: &'a [&'a str],
     accent: Option<Color32>,
+    row_colors: Option<&'a [Color32]>,
+    ticks: bool,
     id: Option<Id>,
 }
 
@@ -386,12 +388,28 @@ impl<'a> ModMatrix<'a> {
             sources,
             dests,
             accent: None,
+            row_colors: None,
+            ticks: false,
             id: None,
         }
     }
 
     pub fn accent(mut self, c: Color32) -> Self {
         self.accent = Some(c);
+        self
+    }
+
+    /// A colour for each source's row, in place of the accent for positive
+    /// amounts. Rows past the end of the list use the accent.
+    pub fn row_colors(mut self, colors: &'a [Color32]) -> Self {
+        self.row_colors = Some(colors);
+        self
+    }
+
+    /// Draws each cell as a fine scale with a lit centre mark, the amount a
+    /// slim bar over it, in place of a plain bar.
+    pub fn ticks(mut self, on: bool) -> Self {
+        self.ticks = on;
         self
     }
 
@@ -499,15 +517,41 @@ impl<'a> ModMatrix<'a> {
                     },
                     pal,
                 );
-                let bar = r.shrink2(Vec2::new(6.0, (r.height() * 0.5 - 4.0).max(2.0)));
+                let row = self
+                    .row_colors
+                    .and_then(|c| c.get(s).copied())
+                    .unwrap_or(accent);
+                let bar = if self.ticks {
+                    r.shrink2(Vec2::new(6.0, (r.height() * 0.5 - 2.0).max(1.0)))
+                } else {
+                    r.shrink2(Vec2::new(6.0, (r.height() * 0.5 - 4.0).max(2.0)))
+                };
                 let cx = bar.center().x;
-                p.line_segment(
-                    [Pos2::new(cx, bar.top()), Pos2::new(cx, bar.bottom())],
-                    Stroke::new(1.0, alpha(pal.text_dim, 0.3)),
-                );
+                if self.ticks {
+                    // a fine scale, longer at the quarters, lit at the centre
+                    let n = 20;
+                    let cy = r.center().y;
+                    for i in 0..=n {
+                        let x = bar.left() + bar.width() * i as f32 / n as f32;
+                        let h = if i % 5 == 0 { 4.0 } else { 2.0 };
+                        p.line_segment(
+                            [Pos2::new(x, cy - h), Pos2::new(x, cy + h)],
+                            Stroke::new(1.0, alpha(pal.text_dim, 0.22)),
+                        );
+                    }
+                    p.line_segment(
+                        [Pos2::new(cx, cy - 6.0), Pos2::new(cx, cy + 6.0)],
+                        Stroke::new(1.5, alpha(row, 0.75)),
+                    );
+                } else {
+                    p.line_segment(
+                        [Pos2::new(cx, bar.top()), Pos2::new(cx, bar.bottom())],
+                        Stroke::new(1.0, alpha(pal.text_dim, 0.3)),
+                    );
+                }
                 if v.abs() > 0.001 {
                     let x = cx + bar.width() * 0.5 * v;
-                    let c = if v > 0.0 { accent } else { Accent::ORANGE };
+                    let c = if v > 0.0 { row } else { Accent::ORANGE };
                     let br = Rect::from_min_max(
                         Pos2::new(cx.min(x), bar.top()),
                         Pos2::new(cx.max(x), bar.bottom()),
