@@ -8,11 +8,13 @@
 //! - [`start_recording`]: record from the audio thread to disk. The audio side
 //!   only copies into a ring buffer; a background thread does the writing.
 //! - [`FilePlayer`]: real-time-safe playback of a loaded file.
+//! - [`midi_file`]: read and write Standard MIDI Files.
 
 mod aiff;
 mod data;
 #[cfg(feature = "flac")]
 mod flac;
+pub mod midi_file;
 mod player;
 mod recorder;
 mod resample;
