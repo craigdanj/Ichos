@@ -335,6 +335,18 @@ impl<'a> Ui<'a> {
         self.input.pressed.is_some_and(|p| rect.contains(p)) && self.memory.drag.is_none()
     }
 
+    /// For a widget of your own bound to `param`: a right-click in `rect`
+    /// opens the parameter's menu (type a value, reset to default, MIDI
+    /// learn), as on the built-in widgets, and the widget is outlined while
+    /// MIDI learn waits for a controller. Call it after handling the mouse.
+    /// Without the `egui` feature it does nothing.
+    pub fn param_menu(&mut self, param: &dyn Param, rect: Rect) {
+        #[cfg(feature = "egui")]
+        crate::overlay::param_popup(self, param, Id::param(param), rect, None);
+        #[cfg(not(feature = "egui"))]
+        let _ = (param, rect);
+    }
+
     /// Whether `id` is the widget being dragged.
     pub fn is_dragging_id(&self, id: Id) -> bool {
         self.memory.drag.is_some_and(|d| d.id == id)

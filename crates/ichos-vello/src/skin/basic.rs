@@ -1,4 +1,4 @@
-//! Neutral default implementations for the optional [`Skin`](super::Skin) methods.
+//! Neutral default implementations for the optional [`Skin`] methods.
 //!
 //! They only use the palette and simple shapes, so a custom skin gets a
 //! reasonable look for every control without implementing everything.

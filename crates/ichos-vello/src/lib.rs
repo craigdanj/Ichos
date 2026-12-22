@@ -135,6 +135,8 @@ pub use egui;
 pub use emath::{Align2, Pos2, Rect, Vec2, pos2, vec2};
 #[cfg(feature = "egui")]
 pub use ichos_egui;
+/// The pointer's shape, for [`Ui::set_cursor`].
+pub use ichos_wgpu_baseview::baseview::MouseCursor;
 pub use vello;
 pub use vello::Scene;
 pub use vello::kurbo;
