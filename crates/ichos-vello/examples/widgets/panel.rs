@@ -3,17 +3,18 @@
 
 use ichos_params::{BoolParam, IntParam};
 use ichos_vello::{
-    Accent, Analyzer, Band, Binding, Chassis, Choice, CompressorCurve, CorrelationMeter,
-    Goniometer, Icon, IconButton, LabelSide, Led, LevelFader, ListRow, MacroRing, MbBand, Module,
-    Multiband, ParameterList, PillButton, Pos2, RailSelector, Rect, RingSegment, Scope, Segmented,
-    Selector, Switch, Theme, ToggleChip, Tuner, Ui, ValueDisplay, Vec2, VuBallistics, VuMeter,
-    layout,
+    Accent, Adsr, Analyzer, Band, Binding, Chassis, Choice, CompressorCurve, CorrelationMeter,
+    DrumPads, EnvelopeEditor, EqBand, EqEditor, FilterKind, Goniometer, Icon, IconButton, Keyboard,
+    LabelSide, Led, LevelFader, LfoDisplay, LfoShape, ListRow, MacroRing, MbBand, ModMatrix,
+    Module, Multiband, Note, ParameterList, PianoRoll, PillButton, Pos2, RailSelector, Rect,
+    RingSegment, Scope, Segmented, Selector, StepSequencer, Switch, Theme, ToggleChip, Tuner, Ui,
+    ValueDisplay, Vec2, VuBallistics, VuMeter, WaveformView, WavetableView, Wheel, XyPad, layout,
 };
 
 /// The tour's size, in logical pixels.
 pub const SIZE: (u32, u32) = (1180, 760);
 
-pub const PAGES: [&str; 2] = ["CONTROLS", "METERING"];
+pub const PAGES: [&str; 3] = ["CONTROLS", "METERING", "EDITORS"];
 pub const THEMES: [&str; 4] = ["SKEUO", "FLAT", "VINTAGE", "CHROMA"];
 
 /// Everything the tour's widgets change.
@@ -47,6 +48,19 @@ pub struct State {
     mb: Vec<MbBand>,
     ring: Vec<RingSegment>,
     macro_value: f32,
+    eq: Vec<EqBand>,
+    env: Adsr,
+    xy: (f32, f32),
+    lfo: usize,
+    bend: f32,
+    modulation: f32,
+    notes: Vec<Note>,
+    clip: Vec<f32>,
+    selection: Option<(f32, f32)>,
+    table: Vec<Vec<f32>>,
+    table_pos: f32,
+    steps: Vec<Vec<f32>>,
+    matrix: Vec<Vec<f32>>,
 }
 
 impl State {
@@ -125,6 +139,75 @@ impl State {
                 RingSegment::new(0.7, 0.9, Accent::GREEN),
             ],
             macro_value: 0.6,
+            eq: vec![
+                EqBand::new(FilterKind::LowCut, 40.0, 0.0, 0.7, Accent::BLUE),
+                EqBand::new(FilterKind::LowShelf, 120.0, 3.5, 0.7, Accent::VIOLET),
+                EqBand::new(FilterKind::Bell, 900.0, -4.0, 1.4, Accent::PINK),
+                EqBand::new(FilterKind::Bell, 3200.0, 5.0, 2.0, Accent::ORANGE),
+                EqBand::new(FilterKind::HighShelf, 9000.0, -2.5, 0.7, Accent::GREEN),
+            ],
+            env: Adsr::default(),
+            xy: (0.35, 0.65),
+            lfo: 0,
+            bend: 0.0,
+            modulation: 0.4,
+            notes: [
+                (60, 0.0, 1.0),
+                (64, 1.0, 0.5),
+                (67, 1.5, 0.5),
+                (72, 2.0, 2.0),
+                (65, 4.0, 1.0),
+                (69, 5.0, 1.0),
+                (72, 6.0, 1.5),
+                (67, 8.0, 3.0),
+            ]
+            .iter()
+            .map(|&(key, start, len)| Note {
+                key,
+                start,
+                len,
+                velocity: 0.5 + (key % 5) as f32 * 0.1,
+            })
+            .collect(),
+            clip: (0..12_000)
+                .map(|i| {
+                    let t = i as f32 / 12_000.0;
+                    let env = (-(t * 4.0).fract() * 5.0).exp();
+                    env * ((i as f32 * 0.05).sin() * 0.7 + (i as f32 * 0.31).sin() * 0.3)
+                })
+                .collect(),
+            selection: Some((0.3, 0.45)),
+            table: (0..16)
+                .map(|f| {
+                    let k = f as f32 / 15.0;
+                    (0..96)
+                        .map(|i| {
+                            let a = i as f32 / 96.0 * std::f32::consts::TAU;
+                            (a.sin() + k * (2.0 * a).sin() * 0.5 + k * k * (3.0 * a).sin() * 0.33)
+                                / (1.0 + k * 0.6)
+                        })
+                        .collect()
+                })
+                .collect(),
+            table_pos: 0.4,
+            steps: [
+                "1000100010001000",
+                "0000100000001000",
+                "1010101010101011",
+                "0001000000010010",
+            ]
+            .iter()
+            .map(|r| {
+                r.chars()
+                    .map(|c| if c == '1' { 0.8 } else { 0.0 })
+                    .collect()
+            })
+            .collect(),
+            matrix: vec![
+                vec![0.6, 0.0, -0.3],
+                vec![0.0, 0.45, 0.0],
+                vec![-0.7, 0.0, 0.25],
+            ],
         }
     }
 }
@@ -157,6 +240,7 @@ pub fn draw(ui: &mut Ui<'_>, s: &mut State, t: f32) {
     Segmented::new(Choice::index(&mut s.theme, &THEMES)).show(ui, themes);
     match s.page {
         1 => metering(ui, s, body, t),
+        2 => editors(ui, s, body, t),
         _ => controls(ui, s, body, t),
     }
 }
@@ -363,4 +447,101 @@ fn metering(ui: &mut Ui<'_>, s: &mut State, body: Rect, t: f32) {
     MacroRing::new(&mut s.ring)
         .center_value(Binding::value(&mut s.macro_value, 0.0..=1.0))
         .show(ui, m.body);
+}
+
+fn editors(ui: &mut Ui<'_>, s: &mut State, body: Rect, t: f32) {
+    let (top, keys) = layout::split_bottom(body, 150.0, 12.0);
+    let cols = layout::columns_weighted(top, &[1.5, 1.6, 1.1], 12.0);
+
+    // The left: an EQ, an envelope and an LFO.
+    let rows = layout::rows_weighted(cols[0], &[1.4, 1.0], 12.0);
+    let m = Module::new("EQ").screen().show(ui, rows[0]);
+    let spectrum: Vec<f32> = (0..96)
+        .map(|i| {
+            let x = i as f32 / 95.0;
+            (0.7 - 0.45 * x + 0.1 * (x * 25.0 + t * 2.0).sin() * wobble(t, x * 7.0)).clamp(0.0, 1.0)
+        })
+        .collect();
+    EqEditor::new(&mut s.eq)
+        .spectrum(&spectrum)
+        .show(ui, m.body);
+    let row = layout::columns(rows[1], 2, 12.0);
+    let m = Module::new("ENVELOPE").screen().show(ui, row[0]);
+    EnvelopeEditor::new(&mut s.env).show(ui, m.body);
+    let m = Module::new("LFO").screen().show(ui, row[1]);
+    let (shape, lfo) = layout::split_top(m.body, 30.0, 6.0);
+    let names = ["SINE", "TRIANGLE", "SAW", "RAMP", "SQUARE", "S & H"];
+    Selector::new(Choice::index(&mut s.lfo, &names))
+        .wrap(true)
+        .show(ui, shape);
+    LfoDisplay::new(LfoShape::ALL[s.lfo], t * 0.5)
+        .cycles(2.0)
+        .show(ui, lfo);
+
+    // The middle: a piano roll, a waveform and a step sequencer.
+    let rows = layout::rows_weighted(cols[1], &[1.25, 0.8, 1.0], 12.0);
+    let m = Module::new("PIANO ROLL").show(ui, rows[0]);
+    PianoRoll::new(&mut s.notes)
+        .playhead((t * 2.0) % 16.0)
+        .row_height(10.0)
+        .show(ui, m.body);
+    let m = Module::new("SAMPLE").show(ui, rows[1]);
+    WaveformView::new(&s.clip)
+        .selection(&mut s.selection)
+        .duration(2.0)
+        .playhead((t * 0.25).fract())
+        .show(ui, m.body);
+    let m = Module::new("STEPS").show(ui, rows[2]);
+    StepSequencer::new(&mut s.steps)
+        .labels(&["KICK", "SNARE", "HAT", "PERC"])
+        .colors(&[Accent::ORANGE, Accent::PINK, Accent::BLUE, Accent::GREEN])
+        .playhead((t * 4.0) as usize % 16)
+        .show(ui, m.body);
+
+    // The right: a wavetable, an XY pad, pads and a mod matrix.
+    let rows = layout::rows_weighted(cols[2], &[0.9, 1.15, 0.8], 12.0);
+    let m = Module::new("WAVETABLE").show(ui, rows[0]);
+    let live = (s.table_pos + 0.2 * (t * 1.3).sin()).clamp(0.0, 1.0);
+    WavetableView::value(&s.table, &mut s.table_pos)
+        .live(live)
+        .label("HARMONIC")
+        .show(ui, m.body);
+    let row = layout::columns(rows[1], 2, 12.0);
+    let m = Module::new("XY").screen().show(ui, row[0]);
+    XyPad::values(&mut s.xy.0, &mut s.xy.1)
+        .labels("CUTOFF", "RES")
+        .show(ui, m.body);
+    let m = Module::new("PADS").show(ui, row[1]);
+    let lit: Vec<f32> = (0..9)
+        .map(|i| {
+            if (t * 4.0) as usize % 9 == i {
+                1.0
+            } else {
+                0.0
+            }
+        })
+        .collect();
+    DrumPads::new(3, 3)
+        .lit(&lit)
+        .colors(&[Accent::ORANGE, Accent::PINK, Accent::BLUE])
+        .show(ui, m.body);
+    let m = Module::new("MOD MATRIX").show(ui, rows[2]);
+    ModMatrix::new(
+        &mut s.matrix,
+        &["LFO", "ENV", "VEL"],
+        &["CUT", "RES", "PAN"],
+    )
+    .show(ui, m.body);
+
+    // The bottom: wheels and a keyboard.
+    let m = Module::new("KEYS").show(ui, keys);
+    let (wheels, kb) = layout::split_left(m.body, 76.0, 12.0);
+    let w = layout::columns(wheels, 2, 8.0);
+    Wheel::pitch(&mut s.bend).show(ui, w[0]);
+    Wheel::modulation(&mut s.modulation).show(ui, w[1]);
+    let held = [60 + ((t * 2.0) as u8 % 3) * 4];
+    Keyboard::new(36..=96)
+        .held(&held)
+        .scale(4, &[0, 2, 4, 5, 7, 9, 11])
+        .show(ui, kb.shrink2(Vec2::new(4.0, 4.0)));
 }

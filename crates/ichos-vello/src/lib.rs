@@ -44,6 +44,7 @@ mod container;
 mod display;
 mod drag;
 mod dynamics;
+mod editors;
 mod embed;
 mod fader;
 // Lets shared example code name this crate as its users do, in tests.
@@ -54,6 +55,7 @@ mod gallery;
 pub mod icons;
 mod image;
 mod input;
+mod keys;
 mod knob;
 pub mod layout;
 mod led;
@@ -67,6 +69,7 @@ mod param_list;
 mod rail;
 mod render;
 mod segmented;
+mod sequencing;
 pub mod skin;
 mod svg;
 mod switch;
@@ -76,6 +79,7 @@ mod text;
 pub mod theme;
 mod ui;
 pub mod value;
+mod waveform;
 
 pub use analyzer::{Analyzer, Band};
 pub use button::{IconButton, PillButton, ToggleChip};
@@ -84,10 +88,14 @@ pub use container::{
 };
 pub use display::{Scope, Selector, ValueDisplay};
 pub use dynamics::{CompressorCurve, MacroRing, MbBand, Multiband, RingSegment, compressor_gain};
+pub use editors::{
+    Adsr, EnvelopeEditor, EqBand, EqEditor, FilterKind, LfoDisplay, LfoShape, XyPad,
+};
 pub use fader::Fader;
 pub use icons::{Icon, paint_icon};
 pub use image::Image;
 pub use input::Input;
+pub use keys::{Keyboard, Note, NoteEvent, PianoRoll, Wheel, is_black};
 pub use knob::{Knob, KnobStyle};
 pub use led::Led;
 pub use meter::{LevelMeter, Meter, db_to_level};
@@ -98,12 +106,14 @@ pub use paint::{Painter, Stroke};
 pub use param_list::{ListRow, ParamEdit, ParameterList};
 pub use rail::{LabelSide, RailSelector};
 pub use segmented::Segmented;
+pub use sequencing::{DrumPads, ModMatrix, StepSequencer};
 pub use svg::{Svg, SvgError};
 pub use switch::Switch;
 pub use text::{DEFAULT_FAMILY, TextStyle};
 pub use theme::{Accent, Palette, Theme, Typography};
 pub use ui::{Id, PointerDrag, Response, Ui};
 pub use value::{Binding, Choice, Flag, Scale, format_hz, format_value};
+pub use waveform::{WaveformView, WavetableView};
 
 pub use ecolor::Color32;
 #[cfg(feature = "egui")]
