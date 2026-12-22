@@ -119,8 +119,7 @@ impl<'a> ChannelStrip<'a> {
             .arc(true)
             .label("PAN")
             .default_value(0.0)
-            .formatter(|t| {
-                let v = t * 2.0 - 1.0;
+            .formatter(|v| {
                 if v.abs() < 0.01 {
                     "C".into()
                 } else if v < 0.0 {

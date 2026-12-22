@@ -607,7 +607,7 @@ fn metering(ui: &mut Ui<'_>, s: &mut State, body: Rect, t: f32) {
     let d = layout::columns(m.body, 3, 8.0);
     ValueDisplay::value(&mut s.freq, 20.0..=20_000.0)
         .scale(ichos_vello::Scale::Log)
-        .formatter(|t| ichos_vello::format_hz(20.0 * 1000f32.powf(t)))
+        .formatter(ichos_vello::format_hz)
         .tabs(&["FREQ", "NOTE"], &mut s.tab)
         .show(ui, d[0]);
     Selector::new(Choice::index(&mut s.shape, &["SINE", "SAW", "SQUARE"]))

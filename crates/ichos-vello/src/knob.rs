@@ -235,8 +235,8 @@ impl<'a> Knob<'a> {
         self.show_value = on;
         self
     }
-    /// How the value reads, given its position (0 to 1). A parameter
-    /// formats itself by default.
+    /// How the value reads, given the value in its own units (a parameter's
+    /// plain value). A parameter formats itself by default.
     pub fn formatter(mut self, f: impl Fn(f32) -> String + 'a) -> Self {
         self.formatter = Some(Box::new(f));
         self
@@ -404,7 +404,7 @@ impl<'a> Knob<'a> {
             },
         };
         let text = match &self.formatter {
-            Some(f) => f(value),
+            Some(f) => f(self.value.plain_at(value)),
             None => self.value.text(),
         };
         match self.svg {

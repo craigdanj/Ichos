@@ -204,6 +204,14 @@ impl<'a> Binding<'a> {
         }
     }
 
+    /// The value at position `t`, in its own units.
+    pub fn plain_at(&self, t: f32) -> f32 {
+        match self {
+            Binding::Param(p) => p.plain_of(t),
+            Binding::Value { range, .. } => range.denorm(t),
+        }
+    }
+
     /// The value at position `t` as text.
     pub fn text_at(&self, t: f32) -> String {
         match self {

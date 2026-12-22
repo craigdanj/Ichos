@@ -132,8 +132,8 @@ impl<'a> ValueDisplay<'a> {
         self
     }
 
-    /// How the value reads, given its position (0 to 1). A parameter
-    /// formats itself by default.
+    /// How the value reads, given the value in its own units (a parameter's
+    /// plain value). A parameter formats itself by default.
     pub fn formatter(mut self, f: impl Fn(f32) -> String + 'a) -> Self {
         self.formatter = Some(Box::new(f));
         self
@@ -205,7 +205,7 @@ impl<'a> ValueDisplay<'a> {
                 dragged = act.dragged;
                 let t = binding.normalized();
                 let text = match &self.formatter {
-                    Some(f) => f(t),
+                    Some(f) => f(binding.plain_at(t)),
                     None => binding.text(),
                 };
                 #[cfg(feature = "egui")]
