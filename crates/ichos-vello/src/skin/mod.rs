@@ -299,7 +299,7 @@ pub struct SegmentedLook {
     pub state: Interaction,
 }
 
-/// One row's value bar in a [`ParamList`](crate::ParamList). The list draws
+/// One row's value bar in a [`ParameterList`](crate::ParameterList). The list draws
 /// the name and value text; the skin draws the bar and anything between.
 #[derive(Clone, Copy, Debug)]
 pub struct ListBarLook {
