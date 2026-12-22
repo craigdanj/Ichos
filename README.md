@@ -7,7 +7,7 @@ Write your audio code once as a `Plugin`, and run it as:
 - a **desktop app** for macOS, Windows and Linux
 - a **CLAP, VST3, LV2 or AU plugin** for Ableton Live, Logic Pro, Reaper, Bitwig and other DAWs
 
-and Ichos can also **host** CLAP, VST3 and LV2 plugins, for building DAWs and effect racks.
+and Ichos can also **host** CLAP, VST3, LV2 and AU plugins, for building DAWs and effect racks.
 
 Ichos handles audio and MIDI devices, thread-safe parameters with sample-accurate
 automation, presets, recording, audio files, plugin windows and bundling. You write

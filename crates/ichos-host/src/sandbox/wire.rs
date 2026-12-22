@@ -263,6 +263,7 @@ impl Out {
             PluginFormat::Clap => 0,
             PluginFormat::Vst3 => 1,
             PluginFormat::Lv2 => 2,
+            PluginFormat::Au => 3,
         })
         .str(&d.path.to_string_lossy())
         .str(&d.id)
@@ -556,6 +557,7 @@ impl In {
             0 => PluginFormat::Clap,
             1 => PluginFormat::Vst3,
             2 => PluginFormat::Lv2,
+            3 => PluginFormat::Au,
             _ => return Err(bad()),
         };
         Ok(PluginDescription {

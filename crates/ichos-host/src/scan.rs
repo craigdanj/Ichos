@@ -69,13 +69,17 @@ pub fn standard_paths() -> Vec<PathBuf> {
     paths
 }
 
-/// Finds every plugin in the standard folders.
+/// Finds every plugin in the standard folders, and on macOS the system's
+/// Audio Units.
 ///
 /// This loads each library to read its metadata, in this process: a plugin
 /// that crashes while loading takes the caller down with it. Hosts should
 /// use [`IsolatedScan`] instead.
 pub fn scan() -> Vec<PluginDescription> {
-    scan_paths(&standard_paths())
+    let found = scan_paths(&standard_paths());
+    #[cfg(target_os = "macos")]
+    let found = [found, crate::audio_units()].concat();
+    found
 }
 
 /// Finds every plugin under `roots` (searched recursively, bundles not
@@ -204,6 +208,8 @@ impl IsolatedScan {
     }
 
     /// Scans every plugin under `roots` (as [`scan_paths`] finds them).
+    /// Audio Units aren't files: add [`audio_units`](crate::audio_units),
+    /// which runs no plugin code, on macOS.
     pub fn scan(&self, roots: &[PathBuf]) -> ScanReport {
         self.scan_files(&plugin_files(roots))
     }
@@ -312,6 +318,7 @@ fn scan_one(program: &Path, file: &Path, timeout: Duration) -> FileResult {
                 format: match fields[1].as_str() {
                     "vst3" => PluginFormat::Vst3,
                     "lv2" => PluginFormat::Lv2,
+                    "au" => PluginFormat::Au,
                     _ => PluginFormat::Clap,
                 },
                 path: PathBuf::from(OsString::from(&fields[2])),
@@ -400,6 +407,7 @@ pub fn scan_helper_main() {
                     match d.format {
                         PluginFormat::Vst3 => "vst3",
                         PluginFormat::Lv2 => "lv2",
+                        PluginFormat::Au => "au",
                         _ => "clap",
                     }
                     .to_owned(),

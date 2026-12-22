@@ -18,7 +18,7 @@ the whole framework:
 | [`ichos::dsp`](https://craigdanj.github.io/Ichos/api/ichos_dsp/) | oscillators, filters, effects and analysis |
 | [`ichos::gui`](https://craigdanj.github.io/Ichos/api/ichos_egui/) | egui editors and widgets |
 | [`ichos::io`](https://craigdanj.github.io/Ichos/api/ichos_io/) | audio files and recording |
-| [`ichos::host`](https://craigdanj.github.io/Ichos/api/ichos_host/) | hosting CLAP, VST3 and LV2 plugins |
+| [`ichos::host`](https://craigdanj.github.io/Ichos/api/ichos_host/) | hosting CLAP, VST3, LV2 and AU plugins |
 
 To read the reference offline, for the version you're using:
 

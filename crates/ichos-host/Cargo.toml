@@ -1,6 +1,6 @@
 [package]
 name = "ichos-host"
-description = "Load and run CLAP, VST3 and LV2 plugins (for DAWs and hosts built on Ichos)"
+description = "Load and run CLAP, VST3, LV2 and AU plugins (for DAWs and hosts built on Ichos)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

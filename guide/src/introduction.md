@@ -8,7 +8,7 @@ audio code once, as a type that implements [`Plugin`], and Ichos runs it as:
 - a **CLAP, VST3, LV2 or AU plugin** for Ableton Live, Logic Pro, Reaper,
   Bitwig and other DAWs.
 
-It can also **host** CLAP, VST3 and LV2 plugins, for building DAWs, effect racks
+It can also **host** CLAP, VST3, LV2 and AU plugins, for building DAWs, effect racks
 and test tools.
 
 Ichos handles the parts every plugin needs and nobody wants to write twice:

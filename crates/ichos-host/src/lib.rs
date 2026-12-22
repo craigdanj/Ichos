@@ -1,4 +1,5 @@
-//! Load and run third-party CLAP, VST3 and LV2 plugins.
+//! Load and run third-party CLAP, VST3 and LV2 plugins, and Audio Units on
+//! macOS.
 //!
 //! ```no_run
 //! use ichos_host::{scan, load};
@@ -28,6 +29,8 @@
 
 #![allow(unsafe_code)] // Loading and calling plugin libraries.
 
+#[cfg(target_os = "macos")]
+mod au;
 mod clap;
 pub mod graph;
 mod lv2;
@@ -35,6 +38,8 @@ pub mod sandbox;
 mod scan;
 mod vst3;
 
+#[cfg(target_os = "macos")]
+pub use au::audio_units;
 pub use scan::{
     IsolatedScan, ScanFailure, ScanReport, plugin_files, scan, scan_helper_main, scan_paths,
     standard_paths,
@@ -50,15 +55,19 @@ pub enum PluginFormat {
     Clap,
     Vst3,
     Lv2,
+    /// An Audio Unit (macOS): found with `audio_units`, not on disk.
+    Au,
 }
 
 /// A plugin found on disk.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PluginDescription {
     pub format: PluginFormat,
-    /// The `.clap` file, or the `.vst3` or `.lv2` bundle.
+    /// The `.clap` file, or the `.vst3` or `.lv2` bundle. Empty for Audio
+    /// Units, which the system keeps track of.
     pub path: PathBuf,
-    /// The CLAP ID, the VST3 class ID as 32 hex digits, or the LV2 URI.
+    /// The CLAP ID, the VST3 class ID as 32 hex digits, the LV2 URI, or the
+    /// Audio Unit's type, subtype and manufacturer codes (`aufx:dely:appl`).
     pub id: String,
     pub name: String,
     pub vendor: String,
@@ -166,6 +175,10 @@ pub fn load(description: &PluginDescription) -> Result<Box<dyn HostedPlugin>, Ho
         PluginFormat::Clap => clap::load(description).map(|p| Box::new(p) as Box<dyn HostedPlugin>),
         PluginFormat::Vst3 => vst3::load(description).map(|p| Box::new(p) as Box<dyn HostedPlugin>),
         PluginFormat::Lv2 => lv2::load(description).map(|p| Box::new(p) as Box<dyn HostedPlugin>),
+        #[cfg(target_os = "macos")]
+        PluginFormat::Au => au::load(description).map(|p| Box::new(p) as Box<dyn HostedPlugin>),
+        #[cfg(not(target_os = "macos"))]
+        PluginFormat::Au => Err(err("Audio Units only run on macOS")),
     }
 }
 

@@ -1,8 +1,9 @@
-# Loading CLAP, VST3 and LV2 plugins
+# Loading CLAP, VST3, LV2 and AU plugins
 
 `ichos::host` loads and runs other people's CLAP, VST3 and LV2 plugins,
-for building a DAW, an effect rack, a batch processor or a test tool. One
-trait, `HostedPlugin`, covers every format.
+and Audio Units on macOS. It's for building a DAW, an effect rack, a
+batch processor or a test tool. One trait, `HostedPlugin`, covers every
+format.
 
 ## Finding and loading plugins
 
@@ -133,6 +134,22 @@ feature the host doesn't have is refused with a list of what's missing.
 
 Not yet supported: plugin UIs, `time:Position` (so tempo-synced plugins
 don't see the transport), presets, and state that saves files.
+
+## Audio Units
+
+On macOS, `audio_units()` lists the system's Audio Units: effects,
+instruments, MIDI-controlled effects and generators. `scan()` includes
+them; add them to an `IsolatedScan` report yourself. Units aren't files, so a description's
+`path` is empty and its `id` holds the type, subtype and manufacturer
+codes (`aufx:dely:appl`). Listing them runs no plugin code.
+
+`load` opens a unit through the version 2 API, which also opens version 3
+units. Parameters use the unit's own value strings. Instruments and MIDI
+effects get MIDI, and units can read tempo, position and play state.
+Latency is reported, and state is saved as the unit's class info.
+
+Not yet supported: editors, sidechain inputs, MIDI out, and change
+notifications for parameters the unit changes itself.
 
 ## Plugins in their own process
 
