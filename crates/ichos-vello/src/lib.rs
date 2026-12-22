@@ -38,6 +38,7 @@
 //! # }
 //! ```
 
+mod button;
 mod container;
 mod drag;
 mod embed;
@@ -52,11 +53,14 @@ mod image;
 mod input;
 mod knob;
 pub mod layout;
+mod led;
 mod meter;
 pub mod offscreen;
 #[cfg(feature = "egui")]
 mod overlay;
 pub mod paint;
+mod param_list;
+mod rail;
 mod render;
 mod segmented;
 pub mod skin;
@@ -69,6 +73,7 @@ pub mod theme;
 mod ui;
 pub mod value;
 
+pub use button::{IconButton, PillButton, ToggleChip};
 pub use container::{
     Chassis, Margin, Module, ModuleRects, caption, heading, paint_surface, paint_surface_tinted,
 };
@@ -77,14 +82,17 @@ pub use icons::{Icon, paint_icon};
 pub use image::Image;
 pub use input::Input;
 pub use knob::{Knob, KnobStyle};
+pub use led::Led;
 pub use meter::{LevelMeter, Meter, db_to_level};
 pub use paint::{Painter, Stroke};
+pub use param_list::{ListRow, ParamEdit, ParameterList};
+pub use rail::{LabelSide, RailSelector};
 pub use segmented::Segmented;
 pub use svg::{Svg, SvgError};
 pub use switch::Switch;
 pub use text::{DEFAULT_FAMILY, TextStyle};
 pub use theme::{Accent, Palette, Theme, Typography};
-pub use ui::{Id, Response, Ui};
+pub use ui::{Id, PointerDrag, Response, Ui};
 pub use value::{Binding, Choice, Flag, Scale, format_hz, format_value};
 
 pub use ecolor::Color32;

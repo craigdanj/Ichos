@@ -75,6 +75,8 @@ pub(crate) fn drag_value(
                 last: axis.along(at),
                 raw: value.normalized(),
                 begun: false,
+                origin: at,
+                pos: at,
             });
         }
     }

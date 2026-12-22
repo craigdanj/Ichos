@@ -49,6 +49,31 @@ pub(crate) struct Drag {
     /// The host gesture has begun: it starts at the first change, so a
     /// click that moves nothing sends nothing.
     pub(crate) begun: bool,
+    /// Where the press that started it landed.
+    pub(crate) origin: Pos2,
+    /// The pointer when last seen.
+    pub(crate) pos: Pos2,
+}
+
+/// What the pointer did to an area this frame: see [`Ui::drag_area`].
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct PointerDrag {
+    /// The pointer is over it and nothing else is being dragged.
+    pub hovered: bool,
+    /// A press landed on it this frame, starting a drag.
+    pub started: bool,
+    /// That press was the second of a double-click.
+    pub double_clicked: bool,
+    /// It's being dragged (including the frame the drag starts and ends).
+    pub dragging: bool,
+    /// The button came up this frame, ending its drag.
+    pub stopped: bool,
+    /// Where the pointer is.
+    pub pos: Option<Pos2>,
+    /// Where the press that started the drag landed.
+    pub origin: Option<Pos2>,
+    /// How far the pointer moved since the last frame, while dragged.
+    pub delta: Vec2,
 }
 
 /// What the UI remembers between frames.
@@ -318,6 +343,47 @@ impl<'a> Ui<'a> {
     /// Whether any widget is being dragged.
     pub fn is_dragging(&self) -> bool {
         self.memory.drag.is_some()
+    }
+
+    /// Handles the pointer for an area that can be pressed and dragged,
+    /// identified by `id`, where `hit` says whether a point is on it. A
+    /// press on it takes the drag until the button comes up, and no other
+    /// widget hovers or takes presses meanwhile. For widgets that move
+    /// freely (an XY pad, an envelope's points); value widgets use their
+    /// own handling.
+    pub fn drag_area(&mut self, id: Id, hit: impl Fn(Pos2) -> bool) -> PointerDrag {
+        let input = self.input;
+        let mut out = PointerDrag {
+            pos: input.pointer,
+            ..PointerDrag::default()
+        };
+        let free = self.memory.drag.is_none_or(|d| d.id == id);
+        out.hovered = free && input.pointer.is_some_and(&hit);
+        if let Some(at) = input.pressed.filter(|&at| free && hit(at)) {
+            out.started = true;
+            out.double_clicked = input.double_clicked;
+            self.memory.drag = Some(Drag {
+                id,
+                last: 0.0,
+                raw: 0.0,
+                begun: false,
+                origin: at,
+                pos: at,
+            });
+        }
+        if let Some(drag) = self.memory.drag.as_mut().filter(|d| d.id == id) {
+            out.dragging = true;
+            out.origin = Some(drag.origin);
+            if let Some(p) = input.pointer {
+                out.delta = p - drag.pos;
+                drag.pos = p;
+            }
+            if input.released || !input.primary_down {
+                out.stopped = true;
+                self.memory.drag = None;
+            }
+        }
+        out
     }
 }
 

@@ -151,3 +151,26 @@ fn every_control() {
         controls::draw(ui, &mut state, 1.0);
     });
 }
+
+#[path = "../examples/widgets/panel.rs"]
+#[allow(dead_code)]
+mod widgets;
+
+#[test]
+#[ignore = "renders on the GPU; run by hand to look at the widget tour"]
+fn widget_tour() {
+    let mut state = widgets::State::new();
+    for (page, name) in widgets::PAGES.iter().enumerate() {
+        for (theme, skin) in widgets::THEMES.iter().enumerate() {
+            state.page = page;
+            state.theme = theme;
+            let file = format!("tour-{}-{}", name.to_lowercase(), skin.to_lowercase());
+            if !snapshot(&file, widgets::SIZE, |ui| {
+                widgets::draw(ui, &mut state, 1.0)
+            }) {
+                eprintln!("no GPU: nothing rendered");
+                return;
+            }
+        }
+    }
+}
