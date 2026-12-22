@@ -104,6 +104,7 @@ fn gallery() {
         ("skeuo", Theme::skeuomorphic()),
         ("flat", Theme::flat()),
         ("vintage", Theme::vintage()),
+        ("scifi", Theme::scifi()),
     ] {
         for (palette, colours) in &palettes {
             themes.push((

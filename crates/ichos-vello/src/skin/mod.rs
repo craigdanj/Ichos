@@ -31,11 +31,13 @@
 pub mod basic;
 mod chroma_metallic;
 mod flat;
+mod scifi;
 mod skeuo;
 mod vintage;
 
 pub use chroma_metallic::ChromaMetallicSkin;
 pub use flat::FlatSkin;
+pub use scifi::SciFiSkin;
 pub use skeuo::SkeuoSkin;
 pub use vintage::VintageSkin;
 

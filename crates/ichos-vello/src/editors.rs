@@ -331,6 +331,8 @@ impl<'a> EqEditor<'a> {
         let mut p = ui.painter();
         p.clipped(rect.shrink(2.0), |p| {
             let font = ty.scale();
+            // Labels that would run into the one before are left out.
+            let mut last_right = f32::MIN;
             for f in [
                 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10_000.0, 20_000.0,
             ] {
@@ -344,15 +346,16 @@ impl<'a> EqEditor<'a> {
                 } else {
                     format!("{f}")
                 };
+                let w = p.text_size(&label, &font).x;
                 // The last label sits inside its line, so it isn't clipped.
-                let (at, anchor) = if f >= 20_000.0 {
-                    (x - 3.0, Align2::RIGHT_TOP)
-                } else {
-                    (x + 3.0, Align2::LEFT_TOP)
-                };
+                let left = if f >= 20_000.0 { x - 3.0 - w } else { x + 3.0 };
+                if left < last_right + 4.0 {
+                    continue;
+                }
+                last_right = left + w;
                 p.text(
-                    Pos2::new(at, plot.bottom() + 2.0),
-                    anchor,
+                    Pos2::new(left, plot.bottom() + 2.0),
+                    Align2::LEFT_TOP,
                     &label,
                     &font.color(alpha(pal.text_dim, 0.8)),
                 );

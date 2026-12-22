@@ -382,6 +382,19 @@ impl Theme {
         }
     }
 
+    /// The sci-fi skin on its palette: navy glass panels, cobalt hairlines,
+    /// cyan light.
+    pub fn scifi() -> Self {
+        Self {
+            palette: Palette::scifi(),
+            skin: Arc::new(crate::skin::SciFiSkin::default()),
+            typography: Typography {
+                heading_size: 15.0,
+                ..Typography::default()
+            },
+        }
+    }
+
     /// A minimal flat skin.
     pub fn flat() -> Self {
         Self {
