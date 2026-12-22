@@ -6,12 +6,12 @@ use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-/// Standard plugin folders for this OS, CLAP then VST3, plus `CLAP_PATH` and
-/// `VST3_PATH` if set.
+/// Standard plugin folders for this OS, CLAP, VST3 then LV2, plus
+/// `CLAP_PATH`, `VST3_PATH` and `LV2_PATH` if set.
 pub fn standard_paths() -> Vec<PathBuf> {
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let mut paths = Vec::new();
-    for var in ["CLAP_PATH", "VST3_PATH"] {
+    for var in ["CLAP_PATH", "VST3_PATH", "LV2_PATH"] {
         if let Some(list) = std::env::var_os(var) {
             paths.extend(std::env::split_paths(&list));
         }
@@ -24,6 +24,10 @@ pub fn standard_paths() -> Vec<PathBuf> {
         }
         paths.push("/Library/Audio/Plug-Ins/CLAP".into());
         paths.push("/Library/Audio/Plug-Ins/VST3".into());
+        if let Some(h) = &home {
+            paths.push(h.join("Library/Audio/Plug-Ins/LV2"));
+        }
+        paths.push("/Library/Audio/Plug-Ins/LV2".into());
     }
     #[cfg(target_os = "windows")]
     {
@@ -36,12 +40,19 @@ pub fn standard_paths() -> Vec<PathBuf> {
             paths.push(local.join("Programs/Common/CLAP"));
             paths.push(local.join("Programs/Common/VST3"));
         }
+        if let Some(appdata) = std::env::var_os("APPDATA").map(PathBuf::from) {
+            paths.push(appdata.join("LV2"));
+        }
+        if let Some(common) = std::env::var_os("COMMONPROGRAMFILES").map(PathBuf::from) {
+            paths.push(common.join("LV2"));
+        }
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
         if let Some(h) = &home {
             paths.push(h.join(".clap"));
             paths.push(h.join(".vst3"));
+            paths.push(h.join(".lv2"));
         }
         paths.extend(
             [
@@ -49,6 +60,8 @@ pub fn standard_paths() -> Vec<PathBuf> {
                 "/usr/local/lib/clap",
                 "/usr/lib/vst3",
                 "/usr/local/lib/vst3",
+                "/usr/lib/lv2",
+                "/usr/local/lib/lv2",
             ]
             .map(PathBuf::from),
         );
@@ -75,7 +88,7 @@ pub fn scan_paths(roots: &[PathBuf]) -> Vec<PluginDescription> {
         .collect()
 }
 
-/// Every `.clap` file and `.vst3` bundle under `roots`, sorted.
+/// Every `.clap` file and `.vst3` and `.lv2` bundle under `roots`, sorted.
 pub fn plugin_files(roots: &[PathBuf]) -> Vec<PathBuf> {
     let mut files = Vec::new();
     for root in roots {
@@ -296,10 +309,10 @@ fn scan_one(program: &Path, file: &Path, timeout: Duration) -> FileResult {
         let fields: Vec<String> = line.split('\t').map(unescape).collect();
         match fields.first().map(String::as_str) {
             Some("plugin") if fields.len() == 8 => found.push(PluginDescription {
-                format: if fields[1] == "vst3" {
-                    PluginFormat::Vst3
-                } else {
-                    PluginFormat::Clap
+                format: match fields[1].as_str() {
+                    "vst3" => PluginFormat::Vst3,
+                    "lv2" => PluginFormat::Lv2,
+                    _ => PluginFormat::Clap,
                 },
                 path: PathBuf::from(OsString::from(&fields[2])),
                 id: fields[3].clone(),
@@ -384,10 +397,10 @@ pub fn scan_helper_main() {
             .iter()
             .map(|d| {
                 let fields = [
-                    if d.format == PluginFormat::Vst3 {
-                        "vst3"
-                    } else {
-                        "clap"
+                    match d.format {
+                        PluginFormat::Vst3 => "vst3",
+                        PluginFormat::Lv2 => "lv2",
+                        _ => "clap",
                     }
                     .to_owned(),
                     d.path.to_string_lossy().into_owned(),
@@ -428,7 +441,7 @@ fn collect(dir: &Path, out: &mut Vec<PathBuf>, depth: usize) {
     for entry in entries.flatten() {
         let path = entry.path();
         match path.extension().and_then(|e| e.to_str()) {
-            Some("clap") | Some("vst3") => out.push(path),
+            Some("clap") | Some("vst3") | Some("lv2") => out.push(path),
             _ if path.is_dir() => collect(&path, out, depth + 1),
             _ => {}
         }
@@ -467,7 +480,7 @@ mod tests {
     }
 
     #[test]
-    fn standard_paths_cover_both_formats() {
+    fn standard_paths_cover_every_format() {
         let paths = standard_paths();
         assert!(
             paths
@@ -478,6 +491,11 @@ mod tests {
             paths
                 .iter()
                 .any(|p| p.to_string_lossy().to_lowercase().contains("vst3"))
+        );
+        assert!(
+            paths
+                .iter()
+                .any(|p| p.to_string_lossy().to_lowercase().contains("lv2"))
         );
     }
 }

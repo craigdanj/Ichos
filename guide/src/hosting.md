@@ -1,8 +1,8 @@
-# Loading CLAP and VST3 plugins
+# Loading CLAP, VST3 and LV2 plugins
 
-`ichos::host` loads and runs other people's CLAP and VST3 plugins, for
-building a DAW, an effect rack, a batch processor or a test tool. One trait,
-`HostedPlugin`, covers both formats.
+`ichos::host` loads and runs other people's CLAP, VST3 and LV2 plugins,
+for building a DAW, an effect rack, a batch processor or a test tool. One
+trait, `HostedPlugin`, covers every format.
 
 ## Finding and loading plugins
 
@@ -116,6 +116,23 @@ two so they can message each other, and keeps them in step:
 `tests/vst3_separate_controller.rs` checks this against Steinberg's own
 example plugins (AGain, ADelay, and all 34 mda plugins), which you build
 from the VST3 SDK; the file says how.
+
+## LV2 plugins
+
+LV2 bundles (`.lv2` folders) are found, described and loaded like the
+other formats, with `PluginFormat::Lv2` and the plugin's URI as its id.
+Bundles are read with Ichos's own Turtle reader, so no C libraries (lilv,
+serd, sord) are needed.
+
+Each control input port becomes a parameter, normalized over its range,
+logarithmically where the port says so. A port designated `lv2:enabled`
+becomes the bypass parameter. MIDI reaches the plugin through its atom
+input, and MIDI it sends comes back as output events. Sidechain ports,
+latency ports, the worker and state work too. A plugin that requires a
+feature the host doesn't have is refused with a list of what's missing.
+
+Not yet supported: plugin UIs, `time:Position` (so tempo-synced plugins
+don't see the transport), presets, and state that saves files.
 
 ## Plugins in their own process
 

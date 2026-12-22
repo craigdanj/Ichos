@@ -39,7 +39,7 @@
 
 # Hosting plugins
 
-- [Loading CLAP and VST3 plugins](hosting.md)
+- [Loading CLAP, VST3 and LV2 plugins](hosting.md)
 
 # Reference
 

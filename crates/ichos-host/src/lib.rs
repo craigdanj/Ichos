@@ -1,4 +1,4 @@
-//! Load and run third-party CLAP and VST3 plugins.
+//! Load and run third-party CLAP, VST3 and LV2 plugins.
 //!
 //! ```no_run
 //! use ichos_host::{scan, load};
@@ -30,6 +30,7 @@
 
 mod clap;
 pub mod graph;
+mod lv2;
 pub mod sandbox;
 mod scan;
 mod vst3;
@@ -48,15 +49,16 @@ use std::path::PathBuf;
 pub enum PluginFormat {
     Clap,
     Vst3,
+    Lv2,
 }
 
 /// A plugin found on disk.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PluginDescription {
     pub format: PluginFormat,
-    /// The `.clap` file or `.vst3` bundle.
+    /// The `.clap` file, or the `.vst3` or `.lv2` bundle.
     pub path: PathBuf,
-    /// CLAP ID, or the VST3 class ID as 32 hex digits.
+    /// The CLAP ID, the VST3 class ID as 32 hex digits, or the LV2 URI.
     pub id: String,
     pub name: String,
     pub vendor: String,
@@ -163,15 +165,21 @@ pub fn load(description: &PluginDescription) -> Result<Box<dyn HostedPlugin>, Ho
     match description.format {
         PluginFormat::Clap => clap::load(description).map(|p| Box::new(p) as Box<dyn HostedPlugin>),
         PluginFormat::Vst3 => vst3::load(description).map(|p| Box::new(p) as Box<dyn HostedPlugin>),
+        PluginFormat::Lv2 => lv2::load(description).map(|p| Box::new(p) as Box<dyn HostedPlugin>),
     }
 }
 
-/// Reads what's inside one `.clap` file or `.vst3` bundle without instantiating it.
+/// Reads what's inside one `.clap` file or `.vst3` or `.lv2` bundle without
+/// instantiating it. (LV2 bundles are read from their Turtle files alone.)
 pub fn describe(path: impl Into<PathBuf>) -> Result<Vec<PluginDescription>, HostError> {
     let path = path.into();
     match path.extension().and_then(|e| e.to_str()) {
         Some("clap") => clap::describe(&path),
         Some("vst3") => vst3::describe(&path),
-        _ => Err(err(format!("{}: not a .clap or .vst3", path.display()))),
+        Some("lv2") => lv2::describe(&path),
+        _ => Err(err(format!(
+            "{}: not a .clap, .vst3 or .lv2",
+            path.display()
+        ))),
     }
 }
