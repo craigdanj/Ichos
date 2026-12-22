@@ -377,12 +377,52 @@ pub fn draw(ui: &mut Ui<'_>, s: &mut State, t: f32) {
         Rect::from_min_size(pages.min, Vec2::new(pw, bar.height())),
     );
     Segmented::new(Choice::index(&mut s.theme, &THEMES)).show(ui, themes);
+    if s.theme == 4 {
+        status_line(ui, s.page, t);
+    }
     match s.page {
         1 => metering(ui, s, body, t),
         2 => editors(ui, s, body, t),
         3 => arrange(ui, s, body, t),
         _ => controls(ui, s, body, t),
     }
+}
+
+/// The sci-fi panel's readouts along the top edge, in the chassis margin.
+fn status_line(ui: &mut Ui<'_>, page: usize, t: f32) {
+    let style = ui.theme().typography.label().size(8.5);
+    let dim = style.color(ui.theme().palette.text_dim);
+    let y = ui.rect().top() + 7.5;
+    let state = ["CONFIG", "MONITORING", "ACTIVE", "ACTIVE"][page.min(3)];
+    let at = ui.text(
+        Pos2::new(ui.rect().left() + 16.0, y),
+        ichos_vello::Align2::LEFT_CENTER,
+        "SYS: ",
+        &dim,
+    );
+    ui.text(
+        Pos2::new(at.right(), y),
+        ichos_vello::Align2::LEFT_CENTER,
+        state,
+        &style.color(if page == 0 {
+            ui.theme().palette.text_dim
+        } else {
+            Accent::GREEN
+        }),
+    );
+    let dsp = 14.0 + 4.0 * (t * 0.7).sin().abs();
+    let module = [
+        "MODULE: IO_MATRIX v4.2",
+        "AUDIO ENGINE: 96kHz",
+        "EDIT MODE: MATRIX",
+        "LATENCY: 1.4ms",
+    ][page.min(3)];
+    ui.text(
+        Pos2::new(ui.rect().right() - 16.0, y),
+        ichos_vello::Align2::RIGHT_CENTER,
+        &format!("{module}    DSP: {dsp:.1}%"),
+        &dim,
+    );
 }
 
 fn controls(ui: &mut Ui<'_>, s: &mut State, body: Rect, t: f32) {

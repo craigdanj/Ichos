@@ -304,7 +304,9 @@ impl<'a> ToggleChip<'a> {
             },
             pal,
         );
-        let c = theme.skin.label_color(on, state.hovered, accent, pal);
+        let c = theme
+            .skin
+            .tinted_label_color(on, state.hovered, accent, pal);
         let font = theme
             .typography
             .label()

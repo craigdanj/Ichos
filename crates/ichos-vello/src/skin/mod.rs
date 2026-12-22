@@ -479,6 +479,19 @@ pub trait Skin: Send + Sync + 'static {
         }
     }
 
+    /// Colour for the label of a chip or rail stop, which carries its own
+    /// colour (a red record arm, an orange mode). The usual label colour by
+    /// default.
+    fn tinted_label_color(
+        &self,
+        on: bool,
+        hovered: bool,
+        accent: Color32,
+        pal: &Palette,
+    ) -> Color32 {
+        self.label_color(on, hovered, accent, pal)
+    }
+
     /// Keyboard-focus indicator. Override for a custom look.
     fn focus_ring(&self, p: &mut Painter<'_>, rect: Rect, radius: f32, pal: &Palette) {
         p.rect_stroke(

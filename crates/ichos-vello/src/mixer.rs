@@ -119,7 +119,6 @@ impl<'a> ChannelStrip<'a> {
             .arc(true)
             .label("PAN")
             .default_value(0.0)
-            .accent(ch.color)
             .formatter(|t| {
                 let v = t * 2.0 - 1.0;
                 if v.abs() < 0.01 {
@@ -137,7 +136,7 @@ impl<'a> ChannelStrip<'a> {
         let x0 = chips.center().x - (3.0 * chip.x + 8.0) * 0.5;
         for (i, (flag, text, accent)) in [
             (&mut ch.mute, "M", Accent::ORANGE),
-            (&mut ch.solo, "S", Color32::from_rgb(240, 210, 80)),
+            (&mut ch.solo, "S", Accent::BLUE),
             (&mut ch.arm, "R", Accent::RED),
         ]
         .into_iter()

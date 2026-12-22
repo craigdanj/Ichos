@@ -169,7 +169,7 @@ impl<'a> RailSelector<'a> {
         for (i, (label, s)) in labels.iter().zip(&stops).enumerate() {
             let c = theme
                 .skin
-                .label_color(i == selected, hovered == Some(i), accent, pal);
+                .tinted_label_color(i == selected, hovered == Some(i), accent, pal);
             let (pos, anchor) = if left {
                 (Pos2::new(s.x - LABEL_GAP, s.y), Align2::RIGHT_CENTER)
             } else {

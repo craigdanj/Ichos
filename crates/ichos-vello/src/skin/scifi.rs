@@ -1140,7 +1140,14 @@ impl Skin for SciFiSkin {
     }
 
     fn rail(&self, p: &mut Painter<'_>, r: &RailLook<'_>, pal: &Palette) {
-        p.line_rounded(r.path, Stroke::new(2.0, pal.highlight));
+        // A rail in its own colour is lit in it throughout.
+        let own = r.accent != pal.accent;
+        let line = if own {
+            alpha(r.accent, 0.45)
+        } else {
+            pal.highlight
+        };
+        p.line_rounded(r.path, Stroke::new(if own { 1.5 } else { 2.0 }, line));
         for (i, q) in r.stops.iter().enumerate() {
             if i == r.selected {
                 p.soft_circle(*q, 6.0, alpha(r.accent, 0.4 * self.glow_strength), 8.0);
@@ -1150,6 +1157,8 @@ impl Skin for SciFiSkin {
                 p.circle_filled(*q, 4.0, pal.well);
                 let ring = if r.hovered == Some(i) {
                     pal.text
+                } else if own {
+                    alpha(r.accent, 0.85)
                 } else {
                     pal.text_dim
                 };
@@ -1271,6 +1280,70 @@ impl Skin for SciFiSkin {
             },
             pal,
         );
+    }
+
+    fn tinted_label_color(
+        &self,
+        on: bool,
+        hovered: bool,
+        accent: Color32,
+        pal: &Palette,
+    ) -> Color32 {
+        if !on && !hovered && accent != pal.accent {
+            mix(accent, pal.text, 0.2)
+        } else {
+            self.label_color(on, hovered, accent, pal)
+        }
+    }
+
+    fn switch(&self, p: &mut Painter<'_>, s: &SwitchLook, pal: &Palette) {
+        let rect = s.rect;
+        if rect.height() <= rect.width() {
+            return basic::switch(self, p, s, pal);
+        }
+        // A toggle lever: a dark slot with a steel ball that travels in it.
+        let w = rect.width();
+        let r = w * 0.5;
+        let glow = self.glow_strength;
+        if s.on && glow > 0.0 {
+            p.soft_rect(rect, r, alpha(s.accent, 0.25 * glow * s.t), 8.0);
+        }
+        p.rrect_gradient(rect, r, shade(pal.well, -0.2), shade(pal.well, 0.15));
+        p.inner_shadow(rect, r, 0.7);
+        let rim = if s.on {
+            alpha(s.accent, 0.8)
+        } else {
+            alpha(pal.highlight, 0.95)
+        };
+        edge(p, rect, r, 1.0, rim);
+        let slot =
+            Rect::from_center_size(rect.center(), Vec2::new(w * 0.22, rect.height() - w * 0.7));
+        p.rect_filled(slot, w * 0.11, Color32::from_black_alpha(200));
+        let head = r * 0.72;
+        let y = emath::lerp(rect.top() + r..=rect.bottom() - r, s.t);
+        let c = Pos2::new(rect.center().x, y);
+        // The stem from the slot's middle to the ball.
+        p.line_round(
+            [rect.center(), c],
+            Stroke::new(w * 0.2, Color32::from_rgb(0x7E, 0x90, 0xA4)),
+        );
+        p.soft_circle(c + Vec2::new(0.0, 2.0), head, alpha(pal.shadow, 0.8), 4.0);
+        let lift = if s.state.hovered { 0.08 } else { 0.0 };
+        p.disc_gradient(
+            c,
+            head,
+            shade(Color32::from_rgb(0xC4, 0xD2, 0xE2), lift),
+            Color32::from_rgb(0x3A, 0x48, 0x5A),
+        );
+        p.circle_stroke(c, head, Stroke::new(1.0, alpha(Color32::BLACK, 0.6)));
+        p.circle_filled(
+            c + Vec2::new(-head * 0.3, -head * 0.35),
+            head * 0.28,
+            Color32::from_rgba_unmultiplied(255, 255, 255, 110),
+        );
+        if s.on {
+            p.circle_stroke(c, head + 1.5, Stroke::new(1.0, alpha(s.accent, 0.7)));
+        }
     }
 
     fn label_color(&self, on: bool, hovered: bool, accent: Color32, pal: &Palette) -> Color32 {
