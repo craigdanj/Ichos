@@ -150,7 +150,7 @@ fn render(
         || !name
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
-        || name.starts_with(|c: char| c.is_ascii_digit())
+        || !name.starts_with(|c: char| c.is_ascii_alphabetic())
     {
         return Err("use letters, digits, - and _ in the name, starting with a letter".into());
     }
@@ -247,6 +247,8 @@ mod tests {
         assert_eq!(pascal("my-cool_synth"), "MyCoolSynth");
         assert!(render("9lives", Template::Synth, Gui::Egui, "").is_err());
         assert!(render("has space", Template::Synth, Gui::Egui, "").is_err());
+        assert!(render("--help", Template::Synth, Gui::Egui, "").is_err());
+        assert!(render("_x", Template::Synth, Gui::Egui, "").is_err());
     }
 
     #[test]

@@ -155,6 +155,10 @@ fn run(mut args: Vec<String>) -> Result<()> {
         args.remove(0)
     };
     match command.as_str() {
+        "new" if args.iter().any(|a| a == "--help" || a == "-h") => {
+            println!("{USAGE}");
+            Ok(())
+        }
         "new" => {
             // --instrument and --effect are the older spellings
             let mut template = new::Template::Synth;
@@ -170,6 +174,9 @@ fn run(mut args: Vec<String>) -> Result<()> {
                 None => new::Gui::Egui,
             };
             let ichos_path = take_value(&mut args, "--ichos-path")?.map(PathBuf::from);
+            if let Some(flag) = args.iter().find(|a| a.starts_with('-')) {
+                return Err(format!("unknown option {flag:?} for new\n{USAGE}"));
+            }
             let name = args.first().ok_or("missing project name")?;
             new::create(name, template, gui, ichos_path.as_deref())
         }
