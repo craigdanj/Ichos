@@ -310,6 +310,15 @@ impl<'a> Knob<'a> {
         )
     }
 
+    /// The size [`show_labelled`](Self::show_labelled) draws the knob at,
+    /// label included, for its [`diameter`](Self::diameter) (56 unless set).
+    /// Give knobs of different sizes cells this tall, standing on one line,
+    /// and their labels share a baseline.
+    pub fn labelled_size(&self, ui: &Ui<'_>) -> Vec2 {
+        let (w, h, _) = self.extent(ui, self.diameter.unwrap_or(56.0));
+        Vec2::new(w, h)
+    }
+
     /// Handles the mouse and draws the knob centred on `center`, without its
     /// label. Its diameter is 56 unless set.
     pub fn show(self, ui: &mut Ui<'_>, center: Pos2) -> Response {

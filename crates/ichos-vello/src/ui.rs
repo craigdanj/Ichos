@@ -213,9 +213,10 @@ impl<'a> Ui<'a> {
             .expect("the egui overlay runs only inside a VelloEditor's frame")
     }
 
-    /// The egui context, if this frame has one.
+    /// The egui context, if this frame has one: an
+    /// [offscreen render](crate::offscreen) has none.
     #[cfg(feature = "egui")]
-    pub(crate) fn egui_ctx(&self) -> Option<&'a egui::Context> {
+    pub fn egui_ctx(&self) -> Option<&'a egui::Context> {
         self.egui
     }
 
