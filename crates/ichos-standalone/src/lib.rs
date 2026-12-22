@@ -305,4 +305,7 @@ impl ichos_core::GuiHost for AppHost {
     fn process_load(&self) -> Option<&ichos_core::ProcessLoad> {
         Some(&self.load)
     }
+    fn is_standalone(&self) -> bool {
+        true
+    }
 }

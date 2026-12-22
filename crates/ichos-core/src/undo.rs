@@ -327,6 +327,10 @@ impl GuiHost for UndoHost {
     fn preset_changed(&self) {
         self.inner.preset_changed();
     }
+
+    fn is_standalone(&self) -> bool {
+        self.inner.is_standalone()
+    }
 }
 
 #[cfg(test)]

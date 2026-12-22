@@ -241,10 +241,10 @@ impl<'a> Ui<'a> {
 
     /// Whether the editor keeps every key press for itself, from the next
     /// key on. Off by default: keys the editor doesn't need for a text field
-    /// go on to the host, so a DAW's shortcuts keep working. Turn it on
-    /// where nothing sits behind the editor, such as a standalone app that
-    /// plays notes from the computer keyboard; otherwise the system plays
-    /// its alert for every key that nobody handled.
+    /// go on to the host, so a DAW's shortcuts keep working. In a standalone
+    /// app (see [`GuiHost::is_standalone`](ichos_core::GuiHost::is_standalone))
+    /// the editor keeps them all anyway, so the system plays no alert for
+    /// keys nobody handled; turn this on where an app's host doesn't say so.
     pub fn capture_keys(&mut self, on: bool) {
         self.memory.capture_keys = on;
     }

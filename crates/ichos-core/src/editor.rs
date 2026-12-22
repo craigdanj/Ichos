@@ -188,6 +188,13 @@ pub trait GuiHost: Send + Sync {
     /// The editor changed [`presets`](Self::presets) (loaded, saved or
     /// deleted a preset), so the wrapper can tell the DAW.
     fn preset_changed(&self) {}
+
+    /// The editor is in a standalone app, with no DAW behind it. An editor
+    /// keeps every key press for itself there: passed on, a key nobody
+    /// handles makes the system play its alert.
+    fn is_standalone(&self) -> bool {
+        false
+    }
 }
 
 /// A [`GuiHost`] with no host behind it: edits just set the parameter.
@@ -196,6 +203,9 @@ pub trait GuiHost: Send + Sync {
 pub struct DirectHost;
 
 impl GuiHost for DirectHost {
+    fn is_standalone(&self) -> bool {
+        true
+    }
     fn begin_edit(&self, _: &dyn Param) {}
     fn set_param(&self, param: &dyn Param, normalized: f32) {
         param.set_normalized(normalized);
