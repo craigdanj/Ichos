@@ -39,6 +39,7 @@
 //! ```
 
 mod analyzer;
+mod arrange;
 mod button;
 mod container;
 mod display;
@@ -61,12 +62,15 @@ pub mod layout;
 mod led;
 mod meter;
 mod metering;
+mod mixer;
 pub mod offscreen;
 #[cfg(feature = "egui")]
 mod overlay;
 pub mod paint;
 mod param_list;
+mod preset;
 mod rail;
+mod range;
 mod render;
 mod segmented;
 mod sequencing;
@@ -77,11 +81,17 @@ mod switch;
 mod testing;
 mod text;
 pub mod theme;
+mod transport;
 mod ui;
 pub mod value;
 mod waveform;
 
 pub use analyzer::{Analyzer, Band};
+pub use arrange::{
+    AutoPoint, ClipContent, Lane, LaneKind, Ruler, RulerEvent, Timeline, TimelineClip,
+    TimelineEvent, TimelineTool, TimelineView, TrackHeader, TrackHeaderResponse, VelocityLane,
+    automation_value,
+};
 pub use button::{IconButton, PillButton, ToggleChip};
 pub use container::{
     Chassis, Margin, Module, ModuleRects, caption, heading, paint_surface, paint_surface_tinted,
@@ -102,15 +112,19 @@ pub use meter::{LevelMeter, Meter, db_to_level};
 pub use metering::{
     CorrelationMeter, Goniometer, LevelFader, Tuner, VuBallistics, VuMeter, note_name,
 };
+pub use mixer::{Channel, ChannelStrip};
 pub use paint::{Painter, Stroke};
 pub use param_list::{ListRow, ParamEdit, ParameterList};
+pub use preset::{PresetAction, PresetBar};
 pub use rail::{LabelSide, RailSelector};
+pub use range::{FilterRange, RangeSlider};
 pub use segmented::Segmented;
 pub use sequencing::{DrumPads, ModMatrix, StepSequencer};
 pub use svg::{Svg, SvgError};
 pub use switch::Switch;
 pub use text::{DEFAULT_FAMILY, TextStyle};
 pub use theme::{Accent, Palette, Theme, Typography};
+pub use transport::{NumberBox, Transport, TransportAction, TransportBar};
 pub use ui::{Id, PointerDrag, Response, Ui};
 pub use value::{Binding, Choice, Flag, Scale, format_hz, format_value};
 pub use waveform::{WaveformView, WavetableView};

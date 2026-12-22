@@ -3,18 +3,21 @@
 
 use ichos_params::{BoolParam, IntParam};
 use ichos_vello::{
-    Accent, Adsr, Analyzer, Band, Binding, Chassis, Choice, CompressorCurve, CorrelationMeter,
-    DrumPads, EnvelopeEditor, EqBand, EqEditor, FilterKind, Goniometer, Icon, IconButton, Keyboard,
-    LabelSide, Led, LevelFader, LfoDisplay, LfoShape, ListRow, MacroRing, MbBand, ModMatrix,
-    Module, Multiband, Note, ParameterList, PianoRoll, PillButton, Pos2, RailSelector, Rect,
-    RingSegment, Scope, Segmented, Selector, StepSequencer, Switch, Theme, ToggleChip, Tuner, Ui,
-    ValueDisplay, Vec2, VuBallistics, VuMeter, WaveformView, WavetableView, Wheel, XyPad, layout,
+    Accent, Adsr, Analyzer, AutoPoint, Band, Binding, Channel, ChannelStrip, Chassis, Choice,
+    ClipContent, CompressorCurve, CorrelationMeter, DrumPads, EnvelopeEditor, EqBand, EqEditor,
+    FilterKind, FilterRange, Goniometer, Icon, IconButton, Keyboard, LabelSide, Lane, Led,
+    LevelFader, LfoDisplay, LfoShape, ListRow, MacroRing, MbBand, ModMatrix, Module, Multiband,
+    Note, NumberBox, ParameterList, PianoRoll, PillButton, Pos2, PresetAction, PresetBar,
+    RailSelector, RangeSlider, Rect, RingSegment, Ruler, RulerEvent, Scope, Segmented, Selector,
+    StepSequencer, Switch, Theme, Timeline, TimelineClip, TimelineEvent, TimelineView, ToggleChip,
+    TrackHeader, Transport, TransportBar, Tuner, Ui, ValueDisplay, Vec2, VelocityLane,
+    VuBallistics, VuMeter, WaveformView, WavetableView, Wheel, XyPad, layout,
 };
 
 /// The tour's size, in logical pixels.
 pub const SIZE: (u32, u32) = (1180, 760);
 
-pub const PAGES: [&str; 3] = ["CONTROLS", "METERING", "EDITORS"];
+pub const PAGES: [&str; 4] = ["CONTROLS", "METERING", "EDITORS", "ARRANGE"];
 pub const THEMES: [&str; 4] = ["SKEUO", "FLAT", "VINTAGE", "CHROMA"];
 
 /// Everything the tour's widgets change.
@@ -61,7 +64,42 @@ pub struct State {
     table_pos: f32,
     steps: Vec<Vec<f32>>,
     matrix: Vec<Vec<f32>>,
+    view: TimelineView,
+    loop_range: (f32, f32),
+    transport: Transport,
+    preset: usize,
+    tracks: Vec<Track>,
+    clips: Vec<Clip>,
+    automation: Vec<AutoPoint>,
+    channels: Vec<Channel>,
+    window: (f32, f32),
+    swing: f32,
+    hp: f32,
+    lp: f32,
 }
+
+/// A track on the ARRANGE page.
+struct Track {
+    name: String,
+    color: ichos_vello::Color32,
+    icon: Icon,
+    mute: bool,
+    solo: bool,
+    arm: bool,
+    volume: f32,
+}
+
+/// A clip on the ARRANGE page.
+struct Clip {
+    id: u64,
+    lane: usize,
+    start: f32,
+    len: f32,
+    name: &'static str,
+    selected: bool,
+}
+
+const PRESETS: [&str; 4] = ["Init", "Warm Pad", "Glass Keys", "Sub Bass"];
 
 impl State {
     pub fn new() -> Self {
@@ -208,6 +246,106 @@ impl State {
                 vec![0.0, 0.45, 0.0],
                 vec![-0.7, 0.0, 0.25],
             ],
+            view: TimelineView {
+                px_per_beat: 14.0,
+                ..TimelineView::default()
+            },
+            loop_range: (8.0, 24.0),
+            transport: Transport {
+                playing: true,
+                looping: true,
+                position: 13.25,
+                ..Transport::default()
+            },
+            preset: 1,
+            tracks: [
+                ("Drums", Accent::ORANGE, Icon::Drum),
+                ("Bass", Accent::BLUE, Icon::Waveform),
+                ("Keys", Accent::VIOLET, Icon::Keys),
+            ]
+            .into_iter()
+            .map(|(name, color, icon)| Track {
+                name: name.into(),
+                color,
+                icon,
+                mute: false,
+                solo: false,
+                arm: false,
+                volume: -6.0,
+            })
+            .collect(),
+            clips: vec![
+                Clip {
+                    id: 1,
+                    lane: 0,
+                    start: 0.0,
+                    len: 16.0,
+                    name: "Beat A",
+                    selected: false,
+                },
+                Clip {
+                    id: 2,
+                    lane: 0,
+                    start: 16.0,
+                    len: 16.0,
+                    name: "Beat B",
+                    selected: false,
+                },
+                Clip {
+                    id: 3,
+                    lane: 1,
+                    start: 8.0,
+                    len: 24.0,
+                    name: "Bassline",
+                    selected: true,
+                },
+                Clip {
+                    id: 4,
+                    lane: 2,
+                    start: 0.0,
+                    len: 12.0,
+                    name: "Chords",
+                    selected: false,
+                },
+                Clip {
+                    id: 5,
+                    lane: 2,
+                    start: 20.0,
+                    len: 16.0,
+                    name: "Lead",
+                    selected: false,
+                },
+            ],
+            automation: vec![
+                AutoPoint {
+                    beat: 0.0,
+                    value: 0.3,
+                },
+                AutoPoint {
+                    beat: 12.0,
+                    value: 0.8,
+                },
+                AutoPoint {
+                    beat: 20.0,
+                    value: 0.5,
+                },
+                AutoPoint {
+                    beat: 32.0,
+                    value: 0.9,
+                },
+            ],
+            channels: [
+                ("DRUMS", Accent::ORANGE),
+                ("BASS", Accent::BLUE),
+                ("KEYS", Accent::VIOLET),
+            ]
+            .into_iter()
+            .map(|(n, c)| Channel::new(n, c))
+            .collect(),
+            window: (0.2, 0.7),
+            swing: 54.0,
+            hp: 60.0,
+            lp: 9000.0,
         }
     }
 }
@@ -241,6 +379,7 @@ pub fn draw(ui: &mut Ui<'_>, s: &mut State, t: f32) {
     match s.page {
         1 => metering(ui, s, body, t),
         2 => editors(ui, s, body, t),
+        3 => arrange(ui, s, body, t),
         _ => controls(ui, s, body, t),
     }
 }
@@ -544,4 +683,200 @@ fn editors(ui: &mut Ui<'_>, s: &mut State, body: Rect, t: f32) {
         .held(&held)
         .scale(4, &[0, 2, 4, 5, 7, 9, 11])
         .show(ui, kb.shrink2(Vec2::new(4.0, 4.0)));
+}
+
+fn arrange(ui: &mut Ui<'_>, s: &mut State, body: Rect, t: f32) {
+    let (top, rest) = layout::split_top(body, 58.0, 12.0);
+    let (main, mixer) =
+        layout::split_right(rest, 3.0 * ChannelStrip::WIDTH + 2.0 * 10.0 + 36.0, 12.0);
+
+    // The top: presets and the transport.
+    let m = Module::new("").show(ui, top);
+    let (presets, transport) = layout::split_right(m.body, TransportBar::SIZE.x, 16.0);
+    let preset = Rect::from_center_size(presets.center(), Vec2::new(presets.width(), 34.0));
+    match PresetBar::new(PRESETS[s.preset]).show(ui, preset) {
+        Some(PresetAction::Next) => s.preset = (s.preset + 1) % PRESETS.len(),
+        Some(PresetAction::Previous) => s.preset = (s.preset + PRESETS.len() - 1) % PRESETS.len(),
+        _ => {}
+    }
+    if s.transport.playing {
+        s.transport.position = 13.25 + t * s.transport.bpm / 60.0 % 32.0;
+    }
+    let at = Pos2::new(
+        transport.left(),
+        transport.center().y - TransportBar::SIZE.y * 0.5,
+    );
+    TransportBar::new(&mut s.transport).show(ui, at);
+
+    // The arrangement: track headers, a ruler and the timeline.
+    let (arr, lower) = layout::split_bottom(main, 150.0, 12.0);
+    let m = Module::new("ARRANGEMENT").show(ui, arr);
+    let (heads, lanes_rect) = layout::split_left(m.body, 190.0, 0.0);
+    let (ruler, lanes_rect) = layout::split_top(lanes_rect, 30.0, 0.0);
+    let lane_h = ((lanes_rect.height() - 70.0) / 3.0).floor();
+    let mut y = lanes_rect.top();
+    for (i, tr) in s.tracks.iter_mut().enumerate() {
+        let r = Rect::from_min_size(Pos2::new(heads.left(), y), Vec2::new(heads.width(), lane_h));
+        let level = if tr.mute {
+            0.0
+        } else {
+            wobble(t * 2.0, i as f32 * 4.0)
+        };
+        TrackHeader::new(&mut tr.name, &mut tr.mute, &mut tr.solo)
+            .color(tr.color)
+            .icon(tr.icon)
+            .arm(&mut tr.arm)
+            .volume(&mut tr.volume)
+            .level(level)
+            .selected(i == 1)
+            .show(ui, r);
+        y += lane_h;
+    }
+    let auto_head = Rect::from_min_max(
+        Pos2::new(heads.left(), y),
+        Pos2::new(heads.right(), lanes_rect.bottom()),
+    );
+    {
+        let theme = ui.theme().clone();
+        let mut p = ui.painter();
+        p.rect_filled(
+            auto_head,
+            0.0,
+            ichos_vello::paint::alpha(theme.palette.module, 0.6),
+        );
+        p.text(
+            auto_head.left_center() + Vec2::new(32.0, 0.0),
+            ichos_vello::Align2::LEFT_CENTER,
+            "Cutoff",
+            &theme.typography.label().color(Accent::GREEN),
+        );
+    }
+    let playhead = s.transport.position;
+    let (_, ev) = Ruler::new(&mut s.view)
+        .playhead(playhead)
+        .loop_range(&mut s.loop_range, s.transport.looping)
+        .markers(&[(0.0, "Intro"), (16.0, "Drop")])
+        .show(
+            ui,
+            Rect::from_min_max(Pos2::new(lanes_rect.left(), ruler.top()), ruler.max),
+        );
+    match ev {
+        Some(RulerEvent::Seek(b)) => s.transport.position = b,
+        Some(RulerEvent::ToggleLoop) => s.transport.looping = !s.transport.looping,
+        _ => {}
+    }
+    let notes = s.notes.clone();
+    let peaks: Vec<[f32; 2]> = (0..96)
+        .map(|i| {
+            let a =
+                0.2 + 0.7 * ((i as f32 * 0.7).sin() * 0.5 + 0.5) * (-((i % 8) as f32) * 0.3).exp();
+            [-a, a]
+        })
+        .collect();
+    let clips: Vec<TimelineClip<'_>> = s
+        .clips
+        .iter()
+        .map(|c| TimelineClip {
+            id: c.id,
+            lane: c.lane,
+            start: c.start,
+            len: c.len,
+            name: c.name,
+            color: s.tracks[c.lane].color,
+            muted: s.tracks[c.lane].mute,
+            selected: c.selected,
+            content: match c.lane {
+                0 => ClipContent::Peaks {
+                    peaks: &peaks,
+                    beats_per_peak: 0.25,
+                    offset: 0.0,
+                },
+                _ => ClipContent::Notes(&notes),
+            },
+        })
+        .collect();
+    let mut lanes: Vec<Lane<'_>> = s
+        .tracks
+        .iter()
+        .enumerate()
+        .map(|(i, tr)| Lane::clips(lane_h, tr.color).selected(i == 1))
+        .collect();
+    lanes.push(Lane::automation(
+        lanes_rect.height() - 3.0 * lane_h,
+        &mut s.automation,
+        "CUTOFF",
+        Accent::GREEN,
+        0.5,
+    ));
+    let loop_range = s.transport.looping.then_some(s.loop_range);
+    let (_, events) = Timeline::new(&mut s.view, &mut lanes, &clips)
+        .playhead(playhead)
+        .loop_range(loop_range)
+        .show(ui, lanes_rect);
+    drop(lanes);
+    for e in events {
+        match e {
+            TimelineEvent::Select { id, additive } => {
+                for c in &mut s.clips {
+                    if c.id == id {
+                        c.selected = true;
+                    } else if !additive {
+                        c.selected = false;
+                    }
+                }
+            }
+            TimelineEvent::ClearSelection => s.clips.iter_mut().for_each(|c| c.selected = false),
+            TimelineEvent::Move { id, start, lane } => {
+                if let Some(c) = s.clips.iter_mut().find(|c| c.id == id) {
+                    (c.start, c.lane) = (start, lane);
+                }
+            }
+            TimelineEvent::Resize { id, start, len } => {
+                if let Some(c) = s.clips.iter_mut().find(|c| c.id == id) {
+                    (c.start, c.len) = (start, len);
+                }
+            }
+            TimelineEvent::Create { lane, start, len } => {
+                let id = s.clips.iter().map(|c| c.id).max().unwrap_or(0) + 1;
+                s.clips.push(Clip {
+                    id,
+                    lane,
+                    start,
+                    len,
+                    name: "New",
+                    selected: false,
+                });
+            }
+            _ => {}
+        }
+    }
+
+    // Under it: the smaller controls and a velocity lane.
+    let cols = layout::columns_weighted(lower, &[1.0, 1.3], 12.0);
+    let m = Module::new("RANGES").show(ui, cols[0]);
+    let rows = layout::rows_weighted(m.body, &[0.8, 1.2], 8.0);
+    let (slider, number) = layout::split_right(rows[0], 110.0, 12.0);
+    RangeSlider::values(&mut s.window.0, &mut s.window.1, 0.0..=1.0).show(ui, slider);
+    NumberBox::value(&mut s.swing, 50.0..=75.0)
+        .label("SWING")
+        .unit("%")
+        .decimals(0)
+        .show(
+            ui,
+            Rect::from_center_size(number.center(), Vec2::new(number.width(), 30.0)),
+        );
+    FilterRange::values(&mut s.hp, &mut s.lp).show(ui, rows[1]);
+    let m = Module::new("VELOCITY").show(ui, cols[1]);
+    VelocityLane::new(&mut s.notes).show(ui, m.body);
+
+    // The mixer.
+    let m = Module::new("MIXER").show(ui, mixer);
+    let strips = layout::columns(m.body, 3, 10.0);
+    for (i, (ch, r)) in s.channels.iter_mut().zip(strips).enumerate() {
+        ch.levels_db = [
+            -40.0 + 36.0 * wobble(t * 2.0, i as f32 * 3.0),
+            -40.0 + 36.0 * wobble(t * 2.0, i as f32 * 3.0 + 1.0),
+        ];
+        ChannelStrip::new(ch).show(ui, r);
+    }
 }

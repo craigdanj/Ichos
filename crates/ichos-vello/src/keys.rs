@@ -476,7 +476,7 @@ impl std::fmt::Debug for PianoRoll<'_> {
 }
 
 /// The width of a piano roll's keyboard column.
-const KEYS_W: f32 = 44.0;
+pub(crate) const KEYS_W: f32 = 44.0;
 
 impl<'a> PianoRoll<'a> {
     pub fn new(notes: &'a mut Vec<Note>) -> Self {
