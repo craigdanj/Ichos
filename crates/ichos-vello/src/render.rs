@@ -417,6 +417,7 @@ impl<S: Send + 'static> App for VelloApp<S> {
             Event::Keyboard(_) if self.overlay.ctx.egui_wants_keyboard_input() => {
                 EventStatus::Captured
             }
+            Event::Keyboard(_) if self.memory.capture_keys => EventStatus::Captured,
             _ => EventStatus::Ignored,
         }
     }

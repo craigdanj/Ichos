@@ -88,6 +88,8 @@ pub(crate) struct Memory {
     /// A widget's menu or value entry, open over the scene.
     #[cfg(feature = "egui")]
     pub(crate) popup: Option<crate::overlay::Popup>,
+    /// Keep every key press from the window behind the editor.
+    pub(crate) capture_keys: bool,
 }
 
 /// What a widget did this frame.
@@ -235,6 +237,16 @@ impl<'a> Ui<'a> {
     /// The theme widgets draw with.
     pub fn theme(&self) -> &Theme {
         &self.memory.theme
+    }
+
+    /// Whether the editor keeps every key press for itself, from the next
+    /// key on. Off by default: keys the editor doesn't need for a text field
+    /// go on to the host, so a DAW's shortcuts keep working. Turn it on
+    /// where nothing sits behind the editor, such as a standalone app that
+    /// plays notes from the computer keyboard; otherwise the system plays
+    /// its alert for every key that nobody handled.
+    pub fn capture_keys(&mut self, on: bool) {
+        self.memory.capture_keys = on;
     }
 
     /// Changes the theme, from this frame on. The editor starts with
