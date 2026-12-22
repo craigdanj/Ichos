@@ -3,6 +3,7 @@
 //!
 //! `cargo run -p ichos-vello --release --example widgets`
 //!
+//! `-- --theme N` opens on theme N of the picker (0–4, 4 is sci-fi).
 //! `-- --snapshot <folder> [--theme N]` draws each page without a window
 //! (theme N of the picker, 0–4) to `<folder>/<theme>-<page>.png` instead.
 
@@ -25,8 +26,12 @@ fn main() {
         snapshot(std::path::Path::new(&dir), theme);
         return;
     }
+    let mut state = panel::State::new();
+    if let Some(theme) = flag("--theme").and_then(|t| t.parse().ok()) {
+        state.theme = theme;
+    }
     let started = Instant::now();
-    VelloEditor::new(panel::SIZE, panel::State::new(), move |ui, state| {
+    VelloEditor::new(panel::SIZE, state, move |ui, state| {
         panel::draw(ui, state, started.elapsed().as_secs_f32());
     })
     .with_scaling(0.6)
