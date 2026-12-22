@@ -20,15 +20,17 @@
 //! closed on the main thread, and [`HostedPlugin::idle`] called there
 //! regularly (about 30 times a second) while one is open.
 //!
-//! Plugins run in this process: a crashing plugin crashes the host. Scan
-//! with [`IsolatedScan`], though, and plugins that crash or hang while
-//! loading are found in helper processes and reported, before the host
-//! ever loads them.
+//! [`load`] runs plugins in this process: a crashing plugin crashes the
+//! host. [`sandbox`] runs each in a helper process instead, so one that
+//! crashes or hangs only goes silent. Scan with [`IsolatedScan`], and
+//! plugins that crash or hang while loading are found in helper processes
+//! and reported, before the host ever loads them.
 
 #![allow(unsafe_code)] // Loading and calling plugin libraries.
 
 mod clap;
 pub mod graph;
+pub mod sandbox;
 mod scan;
 mod vst3;
 

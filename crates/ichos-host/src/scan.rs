@@ -364,11 +364,14 @@ fn unescape(s: &str) -> String {
     out
 }
 
-/// Makes this process a scan helper when an [`IsolatedScan`] started it:
-/// describes the plugin file it was given, prints the answer and exits.
-/// Otherwise returns at once. Call it first thing in `main` of a host that
+/// Makes this process a helper when an [`IsolatedScan`] or a
+/// [`Sandbox`](crate::sandbox::Sandbox) started it: describes the plugin
+/// file it was given, or runs the plugin, and exits. Otherwise returns at
+/// once. Call it first thing in `main` of a host that
 /// scans with its own executable, before anything else starts.
 pub fn scan_helper_main() {
+    // started by a `Sandbox`: run its plugin instead
+    crate::sandbox::main_if_helper();
     if std::env::var_os(HELPER_ENV).is_none() {
         return;
     }

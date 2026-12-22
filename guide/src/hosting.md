@@ -75,8 +75,10 @@ Keep the failures list to skip or flag those files next time.
 
 A `HostedPlugin` is `Send` but not `Sync`. Call `process` from one audio
 thread and everything else from the main thread, never at the same time.
-Plugins run in your process, so once loaded a crashing plugin crashes the
-host; that's what scanning in helpers guards against.
+Plugins loaded with `load` run in your process, so a crashing plugin
+crashes the host. Scanning in helpers catches the plugins that crash
+while loading, and [sandboxing](#plugins-in-their-own-process) guards
+against the rest.
 
 ## Editors
 
@@ -114,6 +116,39 @@ two so they can message each other, and keeps them in step:
 `tests/vst3_separate_controller.rs` checks this against Steinberg's own
 example plugins (AGain, ADelay, and all 34 mda plugins), which you build
 from the VST3 SDK; the file says how.
+
+## Plugins in their own process
+
+`load` runs a plugin inside your host, so a plugin that crashes takes the
+host down with it. `ichos_host::sandbox` runs each plugin in a helper
+process instead:
+
+```rust,ignore
+use ichos_host::sandbox::Sandbox;
+
+fn main() {
+    ichos_host::scan_helper_main(); // first thing: this may be a helper
+    // …
+    let mut plugin = Sandbox::new().load(&found)?;
+    plugin.activate(48_000.0, 512)?;
+}
+```
+
+A sandboxed plugin is a `HostedPlugin` like any other, so it also works
+as a graph node. If its helper crashes, or takes longer than
+`process_timeout` (half a second by default) over a block, `process`
+returns an error and outputs silence. `crashed()` then says why, and
+your host carries on. `restart()` starts a new helper and sets the
+parameters as they were. Saved state isn't restored by `restart()`: load
+it again afterwards.
+
+Each block goes to the helper over a local socket and back. In a release
+build a 256-frame stereo block takes about 90 µs more on an Apple-silicon
+Mac. Processing
+doesn't allocate in the host. Sandboxed plugins have no editor yet.
+
+The helper is your own executable unless `Sandbox::helper` names another;
+the `ichos-scan-helper` program works for both scanning and sandboxing.
 
 ## Graphs of plugins
 
