@@ -49,7 +49,92 @@ fn edge(p: &mut Painter<'_>, rect: Rect, r: f32, width: f32, color: Color32) {
     p.rect_stroke(rect.shrink(k), (r - k).max(0.0), Stroke::new(width, color));
 }
 
+/// Corner brackets on `rect`: an L of `len` at each corner.
+fn brackets(p: &mut Painter<'_>, rect: Rect, len: f32, width: f32, color: Color32) {
+    let (l, r, t, b) = (rect.left(), rect.right(), rect.top(), rect.bottom());
+    for (x, y, dx, dy) in [
+        (l, t, 1.0, 1.0),
+        (r, t, -1.0, 1.0),
+        (l, b, 1.0, -1.0),
+        (r, b, -1.0, -1.0),
+    ] {
+        p.line_rounded(
+            &[
+                Pos2::new(x, y + dy * len),
+                Pos2::new(x, y),
+                Pos2::new(x + dx * len, y),
+            ],
+            Stroke::new(width, color),
+        );
+    }
+}
+
+/// A raised lip with slanted ends along a panel's top (`down` = 1) or
+/// bottom (`down` = -1) edge, from `x0` to `x1`.
+fn lip(p: &mut Painter<'_>, y: f32, x0: f32, x1: f32, down: f32, fill: Color32, line: Color32) {
+    let d = 4.0 * down;
+    p.polygon(
+        &[
+            Pos2::new(x0, y),
+            Pos2::new(x1, y),
+            Pos2::new(x1 - 5.0, y + d),
+            Pos2::new(x0 + 5.0, y + d),
+        ],
+        fill,
+    );
+    p.line_segment(
+        [Pos2::new(x0 + 5.0, y + d), Pos2::new(x1 - 5.0, y + d)],
+        Stroke::new(1.0, line),
+    );
+}
+
 impl SciFiSkin {
+    /// A module's instrument frame: an inset hairline, corner brackets and
+    /// a lip along the top and bottom edges.
+    fn frame(&self, p: &mut Painter<'_>, rect: Rect, r: f32, pal: &Palette) {
+        let small = rect.width().min(rect.height());
+        if small < 70.0 {
+            return;
+        }
+        let inner = rect.shrink(6.0);
+        edge(
+            p,
+            inner,
+            (r - 3.0).max(2.0),
+            1.0,
+            alpha(pal.highlight, 0.45),
+        );
+        let len = (small * 0.1).clamp(7.0, 14.0);
+        brackets(
+            p,
+            inner,
+            len,
+            1.4,
+            alpha(mix(pal.highlight, pal.text_dim, 0.5), 0.9),
+        );
+        let fill = alpha(shade(pal.highlight, 0.05), 0.95);
+        let line = alpha(mix(pal.highlight, pal.text_dim, 0.35), 0.8);
+        let w = rect.width();
+        lip(
+            p,
+            rect.top() + 1.0,
+            rect.left() + w * 0.3,
+            rect.right() - w * 0.3,
+            1.0,
+            fill,
+            line,
+        );
+        lip(
+            p,
+            rect.bottom() - 1.0,
+            rect.left() + w * 0.36,
+            rect.right() - w * 0.36,
+            -1.0,
+            fill,
+            line,
+        );
+    }
+
     /// Pills and circles stay round; everything else is squared off.
     fn radius(&self, r: f32, rect: Rect) -> f32 {
         let half = rect.width().min(rect.height()) * 0.5;
@@ -109,13 +194,21 @@ impl Skin for SciFiSkin {
                     shade(pal.chassis, -0.12),
                     alpha(pal.chassis_rim, 0.9),
                 );
-                // A faint cyan edge-light, as if lit from within.
+                // A faint cyan edge-light, as if lit from within, and a
+                // second bevel line just inside.
                 edge(
                     p,
                     rect.shrink(1.0),
                     (r - 1.0).max(0.0),
                     1.0,
                     alpha(pal.accent, 0.06),
+                );
+                edge(
+                    p,
+                    rect.shrink(5.0),
+                    (r - 5.0).max(2.0),
+                    1.0,
+                    alpha(pal.highlight, 0.5),
                 );
             }
             SurfaceKind::Module => {
@@ -155,27 +248,8 @@ impl Skin for SciFiSkin {
         }
     }
 
-    fn module_header(&self, p: &mut Painter<'_>, band: Rect, pal: &Palette) {
-        // A lighter title strip, its top corners rounded, with a hairline
-        // under it.
-        let r = self.max_radius.min(band.height() * 0.5);
-        let strip = band.shrink(1.0);
-        let rounded = Rect::from_min_max(strip.min, Pos2::new(strip.right(), strip.bottom() + r));
-        p.clipped_rounded(rounded, r, |p| {
-            p.rrect_gradient(
-                strip,
-                0.0,
-                alpha(shade(pal.module, 0.12), 0.9),
-                alpha(shade(pal.module, 0.03), 0.9),
-            );
-        });
-        p.line_segment(
-            [
-                Pos2::new(band.left() + 1.0, band.bottom()),
-                Pos2::new(band.right() - 1.0, band.bottom()),
-            ],
-            Stroke::new(1.0, pal.highlight),
-        );
+    fn module_frame(&self, p: &mut Painter<'_>, rect: Rect, radius: f32, pal: &Palette) {
+        self.frame(p, rect, self.radius(radius, rect), pal);
     }
 
     fn knob(&self, p: &mut Painter<'_>, k: &KnobLook, pal: &Palette) {
@@ -408,14 +482,23 @@ impl Skin for SciFiSkin {
             ButtonShape::Round => {
                 let c = rect.center();
                 let r = rect.width().min(rect.height()) * 0.5 - 1.0;
+                let glow = self.glow_strength;
                 if b.on {
-                    p.soft_circle(c, r, alpha(accent, 0.25 * self.glow_strength), 8.0);
+                    p.soft_circle(c, r, alpha(accent, 0.3 * glow), 9.0);
                 }
-                p.disc_gradient(c, r, shade(pal.module, 0.12), shade(pal.well, -0.1));
-                let ring = if b.on { accent } else { pal.highlight };
-                p.circle_stroke(c, r - 0.5, Stroke::new(1.0, ring));
+                // A steel bezel, then a dark glass face inside it.
+                p.disc_gradient(c, r, shade(pal.highlight, 0.25), shade(pal.well, -0.1));
+                let face = r - 3.0;
+                p.disc_gradient(c, face, shade(pal.module, 0.1), shade(pal.well, -0.15));
+                if b.on {
+                    p.circle_stroke(c, r - 0.5, Stroke::new(1.5, accent));
+                    p.circle_stroke(c, face - 1.0, Stroke::new(1.0, alpha(accent, 0.5)));
+                } else {
+                    p.circle_stroke(c, r - 0.5, Stroke::new(1.0, alpha(Color32::BLACK, 0.5)));
+                    p.circle_stroke(c, face, Stroke::new(1.0, alpha(pal.highlight, 0.6)));
+                }
                 if b.state.hovered {
-                    p.circle_filled(c, r, alpha(accent, 0.06));
+                    p.circle_filled(c, face, alpha(accent, 0.07));
                 }
             }
             ButtonShape::Pill => {
@@ -564,80 +647,296 @@ impl Skin for SciFiSkin {
     fn pad(&self, p: &mut Painter<'_>, d: &PadLook, pal: &Palette) {
         let r = self.radius(d.radius, d.rect).min(4.0);
         let lvl = if d.on { d.level.clamp(0.25, 1.0) } else { 0.0 };
+        let rect = d.rect;
         if d.on && self.glow_strength > 0.0 && d.kind != PadKind::Cell {
             p.soft_rect(
-                d.rect,
+                rect,
                 r,
-                alpha(d.accent, 0.25 * lvl * self.glow_strength),
-                8.0,
+                alpha(d.accent, 0.3 * lvl * self.glow_strength),
+                10.0,
             );
         }
-        let fill = if d.on {
-            mix(pal.well, d.accent, 0.25 + 0.5 * lvl)
-        } else if d.state.hovered {
-            shade(pal.well, 0.25)
-        } else {
-            pal.well
+        let raised = d.kind != PadKind::Cell;
+        let lift = if d.state.hovered { 0.08 } else { 0.0 };
+        if raised {
+            p.soft_rect(
+                rect.translate(Vec2::new(0.0, 2.0)),
+                r,
+                alpha(pal.shadow, 0.6),
+                4.0,
+            );
+        }
+        let (top, bottom) = match (d.kind, d.on) {
+            (PadKind::Pad, false) => {
+                // Blue-steel glass.
+                let steel = mix(pal.knob, Color32::from_rgb(0x8C, 0xA6, 0xC2), 0.42);
+                (shade(steel, 0.08 + lift), shade(steel, -0.3 + lift))
+            }
+            (PadKind::Chip, false) => (shade(pal.module, 0.16 + lift), shade(pal.module, -0.06)),
+            (_, true) if raised => {
+                let lit = mix(pal.well, d.accent, 0.35 + 0.55 * lvl);
+                (shade(lit, 0.15), shade(lit, -0.15))
+            }
+            (_, true) => {
+                let lit = mix(pal.well, d.accent, 0.25 + 0.5 * lvl);
+                (lit, lit)
+            }
+            (_, false) => {
+                let well = if d.state.hovered {
+                    shade(pal.well, 0.25)
+                } else {
+                    pal.well
+                };
+                (well, well)
+            }
         };
-        p.rect_filled(d.rect, r, fill);
+        p.rrect_gradient(rect, r, top, bottom);
+        if d.kind == PadKind::Pad {
+            // A sheen over the upper half of the glass.
+            let sheen = Rect::from_min_max(
+                rect.min + Vec2::splat(2.0),
+                Pos2::new(rect.right() - 2.0, rect.center().y),
+            );
+            p.rrect_gradient(
+                sheen,
+                (r - 1.0).max(0.0),
+                Color32::from_rgba_unmultiplied(210, 235, 255, if d.on { 50 } else { 26 }),
+                Color32::TRANSPARENT,
+            );
+        }
+        if raised {
+            // A highlight along the top edge.
+            p.line_segment(
+                [
+                    Pos2::new(rect.left() + r, rect.top() + 1.0),
+                    Pos2::new(rect.right() - r, rect.top() + 1.0),
+                ],
+                Stroke::new(1.0, Color32::from_rgba_unmultiplied(200, 230, 255, 30)),
+            );
+        }
         let rim = if d.on {
             mix(d.accent, Color32::WHITE, 0.2)
+        } else if raised {
+            alpha(Color32::BLACK, 0.55)
         } else {
             alpha(pal.highlight, 0.9)
         };
-        edge(p, d.rect, r, 1.0, rim);
+        edge(p, rect, r, 1.0, rim);
     }
 
     fn key(&self, p: &mut Painter<'_>, k: &KeyLook, pal: &Palette) {
         let rect = k.rect;
         let accent = k.highlight.unwrap_or(pal.accent);
-        let rim = if k.pressed { accent } else { pal.highlight };
         if k.black {
             let (top, bottom) = if k.pressed {
-                (mix(pal.well, accent, 0.5), mix(pal.well, accent, 0.3))
+                (mix(pal.well, accent, 0.6), mix(pal.well, accent, 0.35))
+            } else if k.state.hovered {
+                (
+                    Color32::from_rgb(0x3A, 0x42, 0x4E),
+                    Color32::from_rgb(0x16, 0x1B, 0x22),
+                )
             } else {
-                (shade(pal.well, 0.3), shade(pal.background, -0.2))
+                (
+                    Color32::from_rgb(0x2E, 0x35, 0x40),
+                    Color32::from_rgb(0x0E, 0x12, 0x18),
+                )
+            };
+            p.soft_rect(
+                rect.translate(Vec2::new(1.0, 2.0)),
+                2.0,
+                alpha(pal.shadow, 0.7),
+                4.0,
+            );
+            p.rrect_gradient(rect, 2.0, top, bottom);
+            // A gloss down the middle and a lighter tip.
+            let gloss = Rect::from_min_max(
+                Pos2::new(rect.left() + rect.width() * 0.3, rect.top() + 2.0),
+                Pos2::new(rect.right() - rect.width() * 0.3, rect.bottom() - 6.0),
+            );
+            p.rect_filled(
+                gloss,
+                1.0,
+                Color32::from_rgba_unmultiplied(200, 220, 240, 14),
+            );
+            let tip = Rect::from_min_max(
+                Pos2::new(rect.left() + 2.0, rect.bottom() - 6.0),
+                Pos2::new(rect.right() - 2.0, rect.bottom() - 2.0),
+            );
+            p.rect_filled(tip, 1.0, Color32::from_rgba_unmultiplied(200, 220, 240, 22));
+            edge(p, rect, 2.0, 1.0, alpha(Color32::BLACK, 0.8));
+        } else {
+            let (top, bottom) = if k.pressed {
+                (
+                    mix(Color32::from_rgb(0x66, 0x74, 0x84), accent, 0.55),
+                    mix(Color32::from_rgb(0x48, 0x54, 0x62), accent, 0.4),
+                )
+            } else if k.state.hovered {
+                (
+                    Color32::from_rgb(0x74, 0x82, 0x92),
+                    Color32::from_rgb(0x52, 0x5E, 0x6C),
+                )
+            } else {
+                (
+                    Color32::from_rgb(0x66, 0x74, 0x84),
+                    Color32::from_rgb(0x46, 0x52, 0x60),
+                )
             };
             p.rrect_gradient(rect, 2.0, top, bottom);
-            edge(p, rect, 2.0, 1.0, alpha(rim, 0.9));
-        } else {
-            let base = if k.pressed {
-                mix(pal.module, accent, 0.4)
-            } else if k.state.hovered {
-                shade(pal.module, 0.18)
-            } else {
-                shade(pal.module, 0.08)
-            };
-            p.rrect_gradient(rect, 2.0, base, shade(base, -0.25));
             if let Some(h) = k.highlight.filter(|_| !k.pressed) {
                 let strip = Rect::from_min_max(
-                    Pos2::new(rect.left() + 2.0, rect.bottom() - 6.0),
-                    rect.max - Vec2::splat(2.0),
+                    Pos2::new(rect.left() + 3.0, rect.bottom() - 6.0),
+                    Pos2::new(rect.right() - 3.0, rect.bottom() - 3.0),
                 );
-                p.rect_filled(strip, 1.0, alpha(h, 0.7));
+                lit_line(
+                    p,
+                    &[strip.left_center(), strip.right_center()],
+                    3.0,
+                    h,
+                    self.glow_strength * 0.6,
+                );
             }
-            edge(p, rect, 2.0, 1.0, rim);
+            edge(p, rect, 2.0, 1.0, alpha(Color32::BLACK, 0.55));
         }
         if k.pressed && self.glow_strength > 0.0 {
-            p.soft_rect(rect, 2.0, alpha(accent, 0.18 * self.glow_strength), 8.0);
+            p.soft_rect(rect, 2.0, alpha(accent, 0.25 * self.glow_strength), 8.0);
+            edge(p, rect, 2.0, 1.0, accent);
+        }
+    }
+
+    fn keybed(&self, p: &mut Painter<'_>, strip: Rect, pal: &Palette) {
+        // A line of light across the back of the keys.
+        p.rect_filled(strip, 0.0, pal.well);
+        let y = strip.center().y;
+        lit_line(
+            p,
+            &[Pos2::new(strip.left(), y), Pos2::new(strip.right(), y)],
+            2.0,
+            pal.accent,
+            self.glow_strength,
+        );
+    }
+
+    fn list_bar(&self, p: &mut Painter<'_>, b: &ListBarLook, pal: &Palette) {
+        let dim = if b.read_only { 0.5 } else { 1.0 };
+        let y = b.row.center().y;
+        let bar = b.bar.shrink2(Vec2::new(6.0, 0.0));
+        let leader = Stroke::new(1.0, alpha(pal.highlight, 0.9 * dim));
+        // Leaders from the name to the bar and on to the value.
+        for (x0, x1) in [
+            (b.name_end + 10.0, bar.left() - 8.0),
+            (bar.right() + 8.0, b.text_start - 8.0),
+        ] {
+            if x1 > x0 {
+                p.line_segment([Pos2::new(x0, y), Pos2::new(x1, y)], leader);
+            }
+        }
+        // Brackets at each end.
+        let col = alpha(b.accent, 0.85 * dim);
+        let (t, bt) = (bar.top() - 1.0, bar.bottom() + 1.0);
+        for (x, dx) in [(bar.left() - 4.0, 3.0), (bar.right() + 4.0, -3.0)] {
+            p.line_rounded(
+                &[
+                    Pos2::new(x + dx, t),
+                    Pos2::new(x, t),
+                    Pos2::new(x, bt),
+                    Pos2::new(x + dx, bt),
+                ],
+                Stroke::new(1.3, col),
+            );
+        }
+        p.rect_filled(bar, 1.0, pal.well);
+        edge(p, bar, 1.0, 1.0, alpha(pal.highlight, 0.8));
+        let inner = bar.shrink(2.0);
+        let end = inner.left() + inner.width() * b.value;
+        // Graduations across the empty part, taller at the default.
+        let n = 24;
+        for i in 1..n {
+            let x = inner.left() + inner.width() * i as f32 / n as f32;
+            if x <= end + 2.0 {
+                continue;
+            }
+            let h = inner.height() * 0.3;
+            p.line_segment(
+                [Pos2::new(x, y - h), Pos2::new(x, y + h)],
+                Stroke::new(1.0, alpha(pal.text_dim, 0.3 * dim)),
+            );
+        }
+        let dx = inner.left() + inner.width() * b.default;
+        if dx > end + 1.0 {
+            p.line_segment(
+                [Pos2::new(dx, inner.top()), Pos2::new(dx, inner.bottom())],
+                Stroke::new(1.0, alpha(pal.text_dim, 0.8 * dim)),
+            );
+        }
+        if end > inner.left() + 0.5 {
+            let fill = Rect::from_min_max(inner.min, Pos2::new(end, inner.bottom()));
+            if self.glow_strength > 0.0 {
+                p.soft_rect(
+                    fill,
+                    1.0,
+                    alpha(b.accent, 0.25 * self.glow_strength * dim),
+                    5.0,
+                );
+            }
+            p.rrect_gradient(
+                fill,
+                1.0,
+                alpha(mix(b.accent, Color32::WHITE, 0.2), 0.95 * dim),
+                alpha(shade(b.accent, -0.25), 0.95 * dim),
+            );
         }
     }
 
     fn segmented(&self, p: &mut Painter<'_>, s: &SegmentedLook, pal: &Palette) {
-        let r = 4.0f32.min(s.rect.height() * 0.5);
-        p.rect_filled(s.rect, r, pal.well);
-        edge(p, s.rect, r, 1.0, pal.highlight);
+        let r = 3.0f32.min(s.rect.height() * 0.5);
+        p.rect_filled(s.rect, r + 1.0, pal.well);
+        edge(p, s.rect, r + 1.0, 1.0, alpha(pal.highlight, 0.8));
+        // Each segment is its own raised key.
+        let n = s.segments.max(1);
+        let inner = s.rect.shrink2(Vec2::new(3.0, 0.0));
+        let w = inner.width() / n as f32;
+        for i in 0..n {
+            let cell = Rect::from_min_size(
+                Pos2::new(inner.left() + w * i as f32, s.rect.top()),
+                Vec2::new(w, s.rect.height()),
+            )
+            .shrink(2.0);
+            p.rrect_gradient(cell, r, shade(pal.module, 0.1), shade(pal.module, -0.08));
+            edge(p, cell, r, 1.0, alpha(pal.highlight, 0.9));
+        }
         let sel = s.selected.shrink(2.0);
-        if self.glow_strength > 0.0 {
-            p.soft_rect(sel, r, alpha(s.accent, 0.12 * self.glow_strength), 8.0);
+        let glow = self.glow_strength;
+        if glow > 0.0 {
+            p.soft_rect(sel, r, alpha(s.accent, 0.2 * glow), 10.0);
         }
         p.rrect_gradient(
             sel,
-            r - 1.0,
-            mix(pal.module, s.accent, 0.22),
-            mix(pal.module, s.accent, 0.1),
+            r,
+            mix(pal.module, s.accent, 0.3),
+            mix(pal.well, s.accent, 0.16),
         );
-        edge(p, sel, r - 1.0, 1.0, alpha(s.accent, 0.8));
+        edge(p, sel, r, 1.0, alpha(s.accent, 0.9));
+        // Brackets just outside, and a bar of light along the bottom.
+        let len = (sel.height() * 0.3).clamp(5.0, 10.0);
+        brackets(
+            p,
+            sel.expand(2.5),
+            len,
+            1.5,
+            mix(s.accent, Color32::WHITE, 0.1),
+        );
+        let c = sel.center().x;
+        let half = sel.width() * 0.3;
+        lit_line(
+            p,
+            &[
+                Pos2::new(c - half, sel.bottom() - 2.5),
+                Pos2::new(c + half, sel.bottom() - 2.5),
+            ],
+            1.5,
+            mix(s.accent, Color32::WHITE, 0.3),
+            glow,
+        );
     }
 
     fn rail(&self, p: &mut Painter<'_>, r: &RailLook<'_>, pal: &Palette) {

@@ -208,18 +208,14 @@ impl<'a> Keyboard<'a> {
                             .typography
                             .label()
                             .size(9.0)
-                            .color(Color32::from_gray(110)),
+                            .color(Color32::from_black_alpha(150)),
                     );
                 }
             }
         }
         // The felt strip along the top.
         let felt = Rect::from_min_size(rect.min, Vec2::new(rect.width(), 4.0));
-        p.rect_filled(
-            felt,
-            0.0,
-            mix(Color32::from_rgb(120, 20, 30), pal.well, 0.4),
-        );
+        theme.skin.keybed(&mut p, felt, pal);
         let response = Response {
             rect,
             hovered: drag.hovered,

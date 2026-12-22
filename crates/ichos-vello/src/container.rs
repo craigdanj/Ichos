@@ -170,6 +170,9 @@ impl Module {
     pub fn show(self, ui: &mut Ui<'_>, rect: Rect) -> ModuleRects {
         let theme = ui.theme().clone();
         paint_surface_tinted(ui, rect, self.radius, self.kind, self.tint);
+        theme
+            .skin
+            .module_frame(&mut ui.painter(), rect, self.radius, &theme.palette);
         let inner = self.margin.inside(rect);
         if self.title.is_empty() {
             return ModuleRects {

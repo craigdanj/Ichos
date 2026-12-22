@@ -80,6 +80,36 @@ pub fn segmented(p: &mut Painter<'_>, s: &SegmentedLook, pal: &Palette) {
     );
 }
 
+/// A felt strip in dark red.
+pub fn keybed(p: &mut Painter<'_>, strip: Rect, pal: &Palette) {
+    p.rect_filled(
+        strip,
+        0.0,
+        mix(Color32::from_rgb(120, 20, 30), pal.well, 0.4),
+    );
+}
+
+/// A filled bar in a well, with a mark at the default.
+pub fn list_bar(p: &mut Painter<'_>, b: &ListBarLook, pal: &Palette) {
+    let dim = if b.read_only { 0.5 } else { 1.0 };
+    let bar = b.bar;
+    p.rect_filled(bar, 2.0, pal.well);
+    let fill = Rect::from_min_max(
+        bar.min,
+        Pos2::new(
+            bar.left() + bar.width() * b.value.clamp(0.0, 1.0),
+            bar.bottom(),
+        ),
+    );
+    p.rect_filled(fill, 2.0, alpha(b.accent, 0.75 * dim));
+    let dx = bar.left() + bar.width() * b.default;
+    p.line_segment(
+        [Pos2::new(dx, bar.top()), Pos2::new(dx, bar.bottom())],
+        Stroke::new(1.0, alpha(pal.text_dim, 0.6)),
+    );
+    p.rect_stroke(bar, 2.0, Stroke::new(1.0, pal.shadow));
+}
+
 pub fn rail(p: &mut Painter<'_>, r: &RailLook<'_>, pal: &Palette) {
     if r.path.len() >= 2 {
         p.line(r.path, Stroke::new(2.0, pal.well));

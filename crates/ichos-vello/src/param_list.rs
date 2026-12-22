@@ -1,7 +1,8 @@
 //! A scrolling, filterable list of parameters: for hosted plugins and any
 //! device with more parameters than fit as knobs.
 
-use crate::paint::{Stroke, alpha};
+use crate::paint::alpha;
+use crate::skin::ListBarLook;
 use crate::ui::{Id, Ui};
 use crate::value::Binding;
 use ecolor::Color32;
@@ -338,43 +339,51 @@ impl<'a> ParameterList<'a> {
                     p.rect_filled(row, 3.0, alpha(pal.highlight, 0.25));
                 }
                 let name_w = name_width(row);
+                let mut name_end = row.left() + 4.0;
                 p.clipped(
                     Rect::from_min_size(row.min, Vec2::new(name_w, row_h)),
                     |p| {
-                        p.text(
-                            Pos2::new(row.left() + 4.0, row.center().y),
-                            Align2::LEFT_CENTER,
-                            &self.rows.name(i),
-                            &font.color(alpha(pal.text, dim)),
-                        );
+                        name_end = p
+                            .text(
+                                Pos2::new(row.left() + 4.0, row.center().y),
+                                Align2::LEFT_CENTER,
+                                &self.rows.name(i),
+                                &font.color(alpha(pal.text, dim)),
+                            )
+                            .right()
+                            .min(row.left() + name_w);
                     },
                 );
-                let bar = bar_rect(row);
-                let v = self.rows.value(i).clamp(0.0, 1.0);
-                p.rect_filled(bar, 2.0, pal.well);
-                let fill = Rect::from_min_max(
-                    bar.min,
-                    Pos2::new(bar.left() + bar.width() * v, bar.bottom()),
-                );
-                p.rect_filled(fill, 2.0, alpha(accent, 0.75 * dim));
-                let dx = bar.left() + bar.width() * self.rows.default(i);
-                p.line_segment(
-                    [Pos2::new(dx, bar.top()), Pos2::new(dx, bar.bottom())],
-                    Stroke::new(1.0, alpha(pal.text_dim, 0.6)),
-                );
-                p.rect_stroke(bar, 2.0, Stroke::new(1.0, pal.shadow));
                 let text_rect = Rect::from_min_max(
                     Pos2::new(row.right() - text_width(row), row.top()),
                     row.max,
                 );
+                let mut text_start = row.right() - 4.0;
                 p.clipped(text_rect, |p| {
-                    p.text(
-                        Pos2::new(row.right() - 4.0, row.center().y),
-                        Align2::RIGHT_CENTER,
-                        &self.rows.text(i),
-                        &font.color(alpha(pal.text_dim, if dim < 1.0 { 0.7 } else { 1.0 })),
-                    );
+                    text_start = p
+                        .text(
+                            Pos2::new(row.right() - 4.0, row.center().y),
+                            Align2::RIGHT_CENTER,
+                            &self.rows.text(i),
+                            &font.color(alpha(pal.text_dim, if dim < 1.0 { 0.7 } else { 1.0 })),
+                        )
+                        .left()
+                        .max(text_rect.left());
                 });
+                theme.skin.list_bar(
+                    p,
+                    &ListBarLook {
+                        row,
+                        bar: bar_rect(row),
+                        name_end,
+                        text_start,
+                        value: self.rows.value(i).clamp(0.0, 1.0),
+                        default: self.rows.default(i),
+                        accent,
+                        read_only: dim < 1.0,
+                    },
+                    pal,
+                );
             }
         });
         if scrolls {

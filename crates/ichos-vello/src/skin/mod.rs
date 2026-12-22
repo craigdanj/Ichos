@@ -293,8 +293,27 @@ pub struct SegmentedLook {
     pub rect: Rect,
     /// The selected segment.
     pub selected: Rect,
+    /// How many segments share the width, inset 3 points at each end.
+    pub segments: usize,
     pub accent: Color32,
     pub state: Interaction,
+}
+
+/// One row's value bar in a [`ParamList`](crate::ParamList). The list draws
+/// the name and value text; the skin draws the bar and anything between.
+#[derive(Clone, Copy, Debug)]
+pub struct ListBarLook {
+    /// The whole row.
+    pub row: Rect,
+    pub bar: Rect,
+    /// Where the name's text ends, and where the value's text starts.
+    pub name_end: f32,
+    pub text_start: f32,
+    /// 0..=1.
+    pub value: f32,
+    pub default: f32,
+    pub accent: Color32,
+    pub read_only: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -375,6 +394,12 @@ pub trait Skin: Send + Sync + 'static {
         0.0
     }
 
+    /// Decorate a [`Module`](crate::Module)'s frame, over its surface and
+    /// under its contents: `rect` is the whole module. Nothing by default.
+    fn module_frame(&self, p: &mut Painter<'_>, rect: Rect, radius: f32, pal: &Palette) {
+        let _ = (p, rect, radius, pal);
+    }
+
     /// Decorate the title row of a titled [`Module`](crate::Module): `band`
     /// spans the module's full width from its top edge to just below the title.
     /// Drawn over the module surface, under the title text. Nothing by default.
@@ -406,6 +431,16 @@ pub trait Skin: Send + Sync + 'static {
     /// One piano key.
     fn key(&self, p: &mut Painter<'_>, k: &KeyLook, pal: &Palette) {
         basic::key(p, k, pal)
+    }
+
+    /// The strip along the top of a keyboard, over the keys' back ends.
+    fn keybed(&self, p: &mut Painter<'_>, strip: Rect, pal: &Palette) {
+        basic::keybed(p, strip, pal)
+    }
+
+    /// One row's bar in a parameter list.
+    fn list_bar(&self, p: &mut Painter<'_>, b: &ListBarLook, pal: &Palette) {
+        basic::list_bar(p, b, pal)
     }
 
     /// Track + selected segment of a segmented switch. The widget draws the labels.

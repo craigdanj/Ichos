@@ -83,6 +83,7 @@ impl<'a> Segmented<'a> {
             &SegmentedLook {
                 rect,
                 selected: segment(selected),
+                segments: n,
                 accent,
                 state: Interaction {
                     hovered,
