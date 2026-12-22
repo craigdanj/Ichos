@@ -62,8 +62,11 @@ fn editor(params: Arc<FilterParams>) -> Box<dyn Editor> {
 
 Geometry and colours are egui's types (`Pos2`, `Vec2`, `Rect`, `Color32`,
 `Align2`), re-exported from `ichos::vello`, so layout code moves easily
-between a Vello editor and an egui one. `with_resizing(min_size)` lets the
-window be resized, `with_theme` sets the starting [theme](#themes),
+between a Vello editor and an egui one. `with_scaling(min_scale)` makes the
+window resizable and scales the whole panel to fit, keeping its shape, down
+to `min_scale` of its size (0.75 is three quarters; the templates use it).
+`with_resizing(min_size)` instead lets the window take any size, and the
+drawing function lays the panel out to fit `ui.rect()`. `with_theme` sets the starting [theme](#themes),
 `with_background` the colour behind everything (the theme's by default),
 and `with_font` adds a font (see [Text](#text)).
 
@@ -89,6 +92,34 @@ for the editor's own undo.
 | `paint_icon(&mut ui.painter(), icon, rect, colour)` | one of 40-odd `Icon`s: power, play, loop, waveforms… |
 | `ui.text(pos, anchor, text, &style)` | text; `text_in` places it in a rect |
 | `ui.svg(&svg, rect)` | an SVG picture, fitted to a rect |
+
+Beyond those, `ichos::vello` has most of what a plugin's panel needs. Each
+works on a parameter, or on a value of your own (see below):
+
+| Group | Widgets |
+|---|---|
+| Buttons and lights | `PillButton`, `IconButton`, `ToggleChip`, `Led`, `Switch` |
+| Choosing | `Segmented`, `Selector` (a value with arrows), `RailSelector` (a rotary-style rail of stops), `ParameterList` (every parameter as an editable row) |
+| Displays | `ValueDisplay` (an LCD readout), `Scope`, `Analyzer` (a spectrum, with labelled bands) |
+| Metering | `LevelMeter`, `LevelFader` (a fader over a meter), `VuMeter` with `VuBallistics`, `Goniometer`, `CorrelationMeter`, `Tuner` |
+| Dynamics | `CompressorCurve`, `Multiband`, `MacroRing` (a knob with modulation segments around it) |
+| Editors | `EqEditor` with `EqBand`s, `EnvelopeEditor` (`Adsr`), `XyPad`, `LfoDisplay` |
+| Keys | `Keyboard` (returns `NoteEvent`s), `Wheel` (pitch and modulation), `PianoRoll` |
+| Samples | `WaveformView` (selection and playhead), `WavetableView` |
+| Sequencing | `StepSequencer`, `DrumPads`, `ModMatrix` |
+| Ranges | `RangeSlider`, `FilterRange` (a high-pass and low-pass pair on a log scale) |
+| Arranging | `TimelineView` with `Ruler`, `Timeline` (lanes of clips and automation, returning `TimelineEvent`s), `TrackHeader`, `VelocityLane` |
+| Mixing and transport | `ChannelStrip`, `TransportBar`, `NumberBox` (drag or type a number), `PresetBar` |
+
+Widgets that edit something bigger than a number (a keyboard, a timeline,
+a step sequencer) take your data by `&mut` and return what happened, for
+you to apply: notes played, a clip moved, a preset to load.
+
+The widgets example shows them all, a page per group, in each theme:
+
+```sh
+cargo run -p ichos-vello --release --example widgets
+```
 
 Knobs have options for the look: `.arc(true)` for a value arc,
 `.end_dots(true)`, `.ticks(n)` for scale dots, `.led_ring(true)`,
@@ -138,7 +169,9 @@ three parts:
   `graphite()`, `vintage()`, `scifi()` and `daylight()` come built in.
 - a `Skin`: how each kind of control is drawn. `Theme::skeuomorphic()`
   (machined panels, sculpted knobs, glowing lights) is the default;
-  `Theme::flat()` is minimal.
+  `Theme::flat()` is minimal, `Theme::vintage()` is cream panels and
+  scalloped Bakelite knobs, `Theme::chroma_metallic()` is chrome knobs on
+  deep, glowing colour, and `Theme::scifi()` is navy glass with cyan light.
 - `Typography`: the font and sizes.
 
 The palette and skin swap independently, and at any time:

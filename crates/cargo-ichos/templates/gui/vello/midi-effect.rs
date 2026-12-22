@@ -21,6 +21,8 @@ pub fn create(params: Arc<__TYPE__Params>) -> Box<dyn Editor> {
         choice(ui, &params.octaves, rows[2]);
         Knob::new(&params.gate).show_labelled(ui, gate);
     })
+    // Drag the window's corner to scale the whole panel, down to 75%.
+    .with_scaling(0.75)
     .with_fallback(fallback(params))
     .boxed()
 }
