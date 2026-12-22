@@ -24,6 +24,7 @@
 - [Tempo sync](tempo.md)
 - [Meters, scopes and spectra](meters.md)
 - [Double precision](double-precision.md)
+- [Surround and immersive audio](surround.md)
 
 # Real-time code
 

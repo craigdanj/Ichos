@@ -1,4 +1,4 @@
-use crate::{Buffer, Editor, Event, EventOutput, Preset, Transport};
+use crate::{Buffer, ChannelLayout, Editor, Event, EventOutput, Preset, Transport};
 use ichos_params::Params;
 use std::sync::Arc;
 
@@ -33,6 +33,12 @@ pub struct PluginInfo {
     pub output_channels: u32,
     /// Channels on an optional sidechain input bus. `0` for none.
     pub sidechain_channels: u32,
+    /// Which speaker each main input channel is. [`ChannelLayout::Auto`]
+    /// (the default) means mono, stereo or unnamed by count. Set it with
+    /// [`PluginInfo::with_layouts`], which keeps the counts in step.
+    pub input_layout: ChannelLayout,
+    /// Which speaker each main output channel is.
+    pub output_layout: ChannelLayout,
     /// Whether the plugin wants note and MIDI events.
     pub wants_midi: bool,
     /// Whether the plugin sends note and MIDI events (arpeggiators, sequencers).
@@ -56,6 +62,8 @@ impl PluginInfo {
             input_channels: 2,
             output_channels: 2,
             sidechain_channels: 0,
+            input_layout: ChannelLayout::Auto,
+            output_layout: ChannelLayout::Auto,
             wants_midi: false,
             produces_midi: false,
             note_expressions: false,
@@ -75,6 +83,40 @@ impl PluginInfo {
         }
     }
 
+    /// Sets the main input and output layouts, and their channel counts to
+    /// match. Pass [`ChannelLayout::Auto`] to leave a side as it is; an
+    /// instrument passes it for the input.
+    ///
+    /// # Panics
+    /// At compile time, in a `const`, for an invalid layout (ambisonics
+    /// above third order, or more than [`crate::MAX_CHANNELS`] channels).
+    pub const fn with_layouts(mut self, input: ChannelLayout, output: ChannelLayout) -> Self {
+        assert!(
+            input.is_valid() && output.is_valid(),
+            "invalid channel layout"
+        );
+        if let Some(n) = input.channels() {
+            self.input_channels = n;
+            self.input_layout = input;
+        }
+        if let Some(n) = output.channels() {
+            self.output_channels = n;
+            self.output_layout = output;
+        }
+        self
+    }
+
+    /// The main input's layout, with `Auto` resolved from the channel count.
+    /// A layout whose count doesn't match `input_channels` counts as `Auto`.
+    pub const fn input_layout(&self) -> ChannelLayout {
+        checked(self.input_layout, self.input_channels)
+    }
+
+    /// The main output's layout, resolved as [`PluginInfo::input_layout`] is.
+    pub const fn output_layout(&self) -> ChannelLayout {
+        checked(self.output_layout, self.output_channels)
+    }
+
     /// Like [`PluginInfo::effect`], for a stereo instrument that wants MIDI.
     pub const fn instrument() -> Self {
         Self {
@@ -83,6 +125,13 @@ impl PluginInfo {
             wants_midi: true,
             ..Self::effect()
         }
+    }
+}
+
+const fn checked(layout: ChannelLayout, channels: u32) -> ChannelLayout {
+    match layout.channels() {
+        Some(n) if n == channels => layout,
+        _ => ChannelLayout::Auto.resolve(channels),
     }
 }
 

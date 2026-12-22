@@ -108,6 +108,7 @@ pub fn ttl<P: Plugin>(binary: &str) -> (String, String) {
          @prefix foaf: <http://xmlns.com/foaf/0.1/> .\n\
          @prefix lv2: <http://lv2plug.in/ns/lv2core#> .\n\
          @prefix midi: <http://lv2plug.in/ns/ext/midi#> .\n\
+         @prefix pg: <http://lv2plug.in/ns/ext/port-groups#> .\n\
          @prefix pprops: <http://lv2plug.in/ns/ext/port-props#> .\n\
          @prefix pset: <http://lv2plug.in/ns/ext/presets#> .\n\
          @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .\n\
@@ -147,31 +148,47 @@ pub fn ttl<P: Plugin>(binary: &str) -> (String, String) {
                  index: u32,
                  input: bool,
                  name: &str,
-                 side: bool| {
+                 side: bool,
+                 role: Option<&str>| {
         let dir = if input {
             "lv2:InputPort"
         } else {
             "lv2:OutputPort"
         };
         let sym = symbol(&name.to_lowercase(), used);
-        let extra = if side {
-            " ;\n        lv2:portProperty lv2:isSideChain"
-        } else {
-            ""
-        };
+        let mut extra = String::new();
+        if side {
+            extra.push_str(" ;\n        lv2:portProperty lv2:isSideChain");
+        }
+        if let Some(role) = role {
+            let _ = write!(extra, " ;\n        lv2:designation pg:{role}");
+        }
         ports.push(format!(
             "    [\n        a lv2:AudioPort , {dir} ;\n        lv2:index {index} ;\n        lv2:symbol \"{sym}\" ;\n        lv2:name \"{name}\"{extra}\n    ]"
         ));
     };
+    // ports of a layout the plugin named get its speakers' names and roles
+    let speakers = |layout: ichos_core::ChannelLayout, set: bool| {
+        move |n: usize| {
+            let speaker = layout.speakers().get(n).copied().filter(|_| set);
+            let label = speaker
+                .map(|s| s.short_name())
+                .filter(|l| !l.is_empty() && *l != "ACN");
+            (label, speaker.and_then(|s| s.lv2_role()))
+        }
+    };
+    let ins = speakers(
+        info.input_layout(),
+        info.input_layout != ichos_core::ChannelLayout::Auto,
+    );
+    let outs = speakers(
+        info.output_layout(),
+        info.output_layout != ichos_core::ChannelLayout::Auto,
+    );
     for (n, i) in layout.audio_in.clone().enumerate() {
-        audio(
-            &mut ports,
-            &mut used,
-            i,
-            true,
-            &format!("In {}", n + 1),
-            false,
-        );
+        let (label, role) = ins(n);
+        let name = label.map_or_else(|| format!("In {}", n + 1), |l| format!("In {l}"));
+        audio(&mut ports, &mut used, i, true, &name, false, role);
     }
     for (n, i) in layout.sidechain.clone().enumerate() {
         audio(
@@ -181,17 +198,13 @@ pub fn ttl<P: Plugin>(binary: &str) -> (String, String) {
             true,
             &format!("Sidechain {}", n + 1),
             true,
+            None,
         );
     }
     for (n, i) in layout.audio_out.clone().enumerate() {
-        audio(
-            &mut ports,
-            &mut used,
-            i,
-            false,
-            &format!("Out {}", n + 1),
-            false,
-        );
+        let (label, role) = outs(n);
+        let name = label.map_or_else(|| format!("Out {}", n + 1), |l| format!("Out {l}"));
+        audio(&mut ports, &mut used, i, false, &name, false, role);
     }
     for (index, input) in [(layout.midi_in, true), (layout.midi_out, false)] {
         let Some(index) = index else { continue };
@@ -368,4 +381,46 @@ fn control_port(p: &dyn Param, index: u32, bypass: bool, sym: &str) -> String {
 pub(crate) fn ttl_name<P: Plugin>() -> String {
     let mut used = Vec::new();
     symbol(P::INFO.name, &mut used)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ichos_core::{Buffer, ChannelLayout, PluginInfo, ProcessContext, ProcessStatus};
+    use ichos_params::NoParams;
+    use std::sync::Arc;
+
+    #[derive(Default)]
+    struct Bed;
+    impl Plugin for Bed {
+        const INFO: PluginInfo = PluginInfo {
+            name: "Bed",
+            id: "dev.ichos.test.bed",
+            ..PluginInfo::effect()
+        }
+        .with_layouts(ChannelLayout::Stereo, ChannelLayout::Surround51);
+        type Params = NoParams;
+        fn params(&self) -> Arc<NoParams> {
+            Arc::new(NoParams)
+        }
+        fn process(&mut self, _: &mut Buffer<'_, '_>, _: &mut ProcessContext<'_>) -> ProcessStatus {
+            ProcessStatus::Normal
+        }
+    }
+
+    #[test]
+    fn surround_ports_carry_speaker_roles() {
+        let (_, plugin) = ttl::<Bed>("bed.so");
+        assert!(plugin.contains("@prefix pg:"));
+        assert!(plugin.contains("lv2:name \"In L\" ;\n        lv2:designation pg:left"));
+        assert!(
+            plugin
+                .contains("lv2:name \"Out LFE\" ;\n        lv2:designation pg:lowFrequencyEffects")
+        );
+        assert!(plugin.contains("lv2:designation pg:rearRight"));
+        assert_eq!(
+            plugin.matches("a lv2:AudioPort , lv2:OutputPort").count(),
+            6
+        );
+    }
 }

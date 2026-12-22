@@ -3,6 +3,9 @@ use crate::util::SendPtr;
 use crate::{params, state};
 use clap_sys::audio_buffer::clap_audio_buffer;
 use clap_sys::events::{clap_event_transport, *};
+use clap_sys::ext::ambisonic::{
+    CLAP_EXT_AMBISONIC, CLAP_EXT_AMBISONIC_COMPAT, clap_plugin_ambisonic,
+};
 use clap_sys::ext::audio_ports::*;
 use clap_sys::ext::latency::{CLAP_EXT_LATENCY, clap_plugin_latency};
 use clap_sys::ext::note_ports::*;
@@ -13,6 +16,7 @@ use clap_sys::ext::preset_load::{
     CLAP_EXT_PRESET_LOAD, CLAP_EXT_PRESET_LOAD_COMPAT, clap_plugin_preset_load,
 };
 use clap_sys::ext::state::{CLAP_EXT_STATE, clap_plugin_state};
+use clap_sys::ext::surround::{CLAP_EXT_SURROUND, CLAP_EXT_SURROUND_COMPAT, clap_plugin_surround};
 use clap_sys::ext::tail::{CLAP_EXT_TAIL, clap_plugin_tail};
 use clap_sys::fixedpoint::{CLAP_BEATTIME_FACTOR, CLAP_SECTIME_FACTOR};
 use clap_sys::host::clap_host;
@@ -55,6 +59,8 @@ pub(crate) struct Instance<P: Plugin> {
     pub ext_tail: clap_plugin_tail,
     pub ext_gui: clap_sys::ext::gui::clap_plugin_gui,
     pub ext_preset_load: clap_plugin_preset_load,
+    pub ext_surround: clap_sys::ext::surround::clap_plugin_surround,
+    pub ext_ambisonic: clap_sys::ext::ambisonic::clap_plugin_ambisonic,
 }
 
 /// Runs `f` with the instance behind `plugin`, or returns `default` if the
@@ -122,6 +128,8 @@ impl<P: Plugin> Instance<P> {
                 get: Some(Self::tail),
             },
             ext_gui: crate::gui::vtable::<P>(),
+            ext_surround: crate::surround::surround_vtable::<P>(),
+            ext_ambisonic: crate::surround::ambisonic_vtable::<P>(),
             ext_preset_load: clap_plugin_preset_load {
                 from_location: Some(crate::presets::from_location::<P>),
             },
@@ -273,6 +281,14 @@ impl<P: Plugin> Instance<P> {
                 (&this.ext_tail as *const clap_plugin_tail).cast()
             } else if id == CLAP_EXT_PRESET_LOAD || id == CLAP_EXT_PRESET_LOAD_COMPAT {
                 (&this.ext_preset_load as *const clap_plugin_preset_load).cast()
+            } else if (id == CLAP_EXT_SURROUND || id == CLAP_EXT_SURROUND_COMPAT)
+                && crate::surround::has_surround::<P>()
+            {
+                (&this.ext_surround as *const clap_plugin_surround).cast()
+            } else if (id == CLAP_EXT_AMBISONIC || id == CLAP_EXT_AMBISONIC_COMPAT)
+                && crate::surround::has_ambisonic::<P>()
+            {
+                (&this.ext_ambisonic as *const clap_plugin_ambisonic).cast()
             } else {
                 crate::instance::gui_extension(this, id)
             }
@@ -394,11 +410,10 @@ impl<P: Plugin> Instance<P> {
             info.flags |= CLAP_AUDIO_PORT_PREFERS_64BITS;
         }
         info.channel_count = channels;
-        info.port_type = match channels {
-            1 => CLAP_PORT_MONO.as_ptr(),
-            2 => CLAP_PORT_STEREO.as_ptr(),
-            _ => std::ptr::null(),
-        };
+        info.port_type = crate::surround::port_type(
+            crate::surround::main_layout::<P>(is_input, index),
+            channels,
+        );
         info.in_place_pair = CLAP_INVALID_ID;
         true
     }

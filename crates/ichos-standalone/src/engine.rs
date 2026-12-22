@@ -422,6 +422,8 @@ mod tests {
             input_channels: 0,
             output_channels: 2,
             sidechain_channels: 0,
+            input_layout: ichos_core::ChannelLayout::Auto,
+            output_layout: ichos_core::ChannelLayout::Auto,
             wants_midi: true,
             produces_midi: false,
             note_expressions: false,

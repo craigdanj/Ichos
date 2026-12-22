@@ -16,6 +16,7 @@ mod buffer;
 pub mod cpu;
 mod editor;
 mod event;
+pub mod layout;
 pub mod loader;
 pub mod midi_map;
 pub mod modulation;
@@ -43,6 +44,7 @@ pub use editor::{
 pub use event::{
     Event, EventKind, EventOutput, EventReceiver, EventSender, NoteExpression, event_queue,
 };
+pub use layout::{ChannelLayout, Speaker};
 pub use loader::{LoadReceiver, LoadStatus, Loader, loader};
 pub use midi_map::{CcMapping, MidiMap};
 pub use modulation::{ModMatrix, ModRoute, ModSource, ModSources};

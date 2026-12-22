@@ -4,7 +4,8 @@ use crate::view::View;
 use ichos_core::preset::PresetEntry;
 use ichos_core::wrapper::{ParamTable, Shell, WrapperParams, host_presets, load_state, save_state};
 use ichos_core::{
-    Editor, Event, EventKind, ParamEdit, Plugin, PluginState, QueuedHost, Tail, Transport,
+    ChannelLayout, Editor, Event, EventKind, ParamEdit, Plugin, PluginState, QueuedHost, Tail,
+    Transport,
 };
 use std::ffi::{CStr, c_char, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -192,11 +193,42 @@ impl<P: Plugin> Component<P> {
         }
     }
 
-    fn arrangement(channels: u32) -> SpeakerArrangement {
-        match channels {
-            1 => SpeakerArr::kMono,
-            2 => SpeakerArr::kStereo,
-            n => (1u64 << n.min(63)) - 1,
+    /// The plugin's layout for an audio bus: the main buses use
+    /// `PluginInfo`'s layouts, the sidechain goes by its channel count.
+    fn layout(input: bool, index: i32) -> Option<ChannelLayout> {
+        let (channels, aux) = Self::audio_bus(input, index)?;
+        let i = P::INFO;
+        Some(match (input, aux) {
+            (_, true) => ChannelLayout::Auto.resolve(channels),
+            (true, false) => i.input_layout(),
+            (false, false) => i.output_layout(),
+        })
+    }
+
+    fn arrangement(input: bool, index: i32) -> Option<SpeakerArrangement> {
+        let (channels, _) = Self::audio_bus(input, index)?;
+        Some(Self::layout(input, index)?.vst3_arrangement(channels))
+    }
+
+    /// Whether the host's arrangement for a bus is one the plugin takes.
+    /// A bus whose layout the plugin named needs those exact speakers, so
+    /// channels aren't misrouted; other buses only need the channel count,
+    /// as before layouts existed.
+    fn accepts(input: bool, index: i32, arr: SpeakerArrangement) -> bool {
+        let Some((channels, aux)) = Self::audio_bus(input, index) else {
+            return false;
+        };
+        let i = P::INFO;
+        let named = match (input, aux) {
+            (true, false) if i.input_layout != ChannelLayout::Auto => i.input_layout(),
+            (false, false) if i.output_layout != ChannelLayout::Auto => i.output_layout(),
+            _ => return arr.count_ones() == channels,
+        };
+        match named {
+            ChannelLayout::Discrete(_) => arr.count_ones() == channels,
+            // hosts send kMono or a lone centre speaker for mono
+            ChannelLayout::Mono => arr == SpeakerArr::kMono || arr == 1 << 2,
+            named => arr == named.vst3_arrangement(channels),
         }
     }
 
@@ -393,7 +425,7 @@ impl<P: Plugin> IAudioProcessorTrait for Component<P> {
         let ok = |ptr: *mut SpeakerArrangement, n: i32, input: bool| {
             (0..n).all(|i| {
                 let arr = unsafe { *ptr.add(i as usize) };
-                Self::audio_bus(input, i).is_some_and(|(ch, _)| arr.count_ones() == ch)
+                Self::accepts(input, i, arr)
             })
         };
         if (num_ins == 0 || ok(inputs, num_ins, true))
@@ -412,9 +444,9 @@ impl<P: Plugin> IAudioProcessorTrait for Component<P> {
         arr: *mut SpeakerArrangement,
     ) -> tresult {
         let input = dir == BusDirections_::kInput as BusDirection;
-        match (Self::audio_bus(input, index), arr.is_null()) {
-            (Some((ch, _)), false) => {
-                unsafe { *arr = Self::arrangement(ch) };
+        match (Self::arrangement(input, index), arr.is_null()) {
+            (Some(a), false) => {
+                unsafe { *arr = a };
                 kResultOk
             }
             _ => kInvalidArgument,
@@ -1144,5 +1176,49 @@ impl<P: Plugin> IMidiMappingTrait for Component<P> {
             }
             None => kResultFalse,
         }
+    }
+}
+
+#[cfg(test)]
+mod layout_tests {
+    use super::*;
+    use ichos_core::{Buffer, PluginInfo, ProcessContext, ProcessStatus, Speaker};
+    use ichos_params::NoParams;
+
+    #[derive(Default)]
+    struct Bed;
+    impl Plugin for Bed {
+        const INFO: PluginInfo = PluginInfo {
+            name: "Bed",
+            id: "dev.ichos.test.bed",
+            sidechain_channels: 2,
+            ..PluginInfo::effect()
+        }
+        .with_layouts(ChannelLayout::Surround51, ChannelLayout::Atmos714);
+        type Params = NoParams;
+        fn params(&self) -> Arc<NoParams> {
+            Arc::new(NoParams)
+        }
+        fn process(&mut self, _: &mut Buffer<'_, '_>, _: &mut ProcessContext<'_>) -> ProcessStatus {
+            ProcessStatus::Normal
+        }
+    }
+
+    #[test]
+    fn surround_buses_report_their_speakers() {
+        type C = Component<Bed>;
+        assert_eq!(C::arrangement(true, 0), Some(SpeakerArr::k51));
+        assert_eq!(C::arrangement(false, 0), Some(SpeakerArr::k71_4));
+        // the sidechain is plain stereo
+        assert_eq!(C::arrangement(true, 1), Some(SpeakerArr::kStereo));
+        assert!(C::accepts(false, 0, SpeakerArr::k71_4));
+        // twelve channels, but not 7.1.4: refused, so the host asks again
+        assert!(!C::accepts(false, 0, (1 << 12) - 1));
+        assert!(!C::accepts(true, 0, SpeakerArr::k51 & !(1 << 3) | 1 << 8));
+        assert!(C::accepts(true, 1, SpeakerArr::kStereo));
+        assert_eq!(
+            Bed::INFO.output_layout().index_of(Speaker::TopRearRight),
+            Some(11)
+        );
     }
 }

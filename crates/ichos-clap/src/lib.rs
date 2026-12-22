@@ -29,6 +29,7 @@ mod instance;
 mod params;
 mod presets;
 mod state;
+mod surround;
 mod util;
 
 #[doc(hidden)]
