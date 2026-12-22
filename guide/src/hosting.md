@@ -115,6 +115,48 @@ two so they can message each other, and keeps them in step:
 example plugins (AGain, ADelay, and all 34 mda plugins), which you build
 from the VST3 SDK; the file says how.
 
+## Graphs of plugins
+
+`ichos_host::graph::Graph` connects plugins into chains, splits, mixes and
+sends, like a mixer's channel or a modular patch:
+
+```rust,ignore
+use ichos_host::graph::{Graph, Port};
+
+let mut graph = Graph::new(2, 2); // stereo in and out
+let synth = graph.add(load(&synth_found)?);
+let comp = graph.add(load(&compressor_found)?);
+let verb = graph.add(load(&reverb_found)?);
+
+graph.connect_events(Graph::INPUT, synth)?;     // notes to the synth
+graph.connect_all(synth, comp)?;                 // channel by channel
+graph.connect_all(synth, verb)?;                 // a parallel send
+graph.connect(Graph::INPUT, 0, comp, Port::Sidechain(0))?;
+graph.connect_all(comp, Graph::OUTPUT)?;         // summed with…
+graph.connect_all(verb, Graph::OUTPUT)?;         // …the reverb
+graph.activate(48_000.0, 512)?;
+
+// each block, on the audio thread:
+graph.process(&inputs, &mut outputs, &events, transport)?;
+```
+
+Several connections into one input are summed, and events from several
+nodes are merged in time order. Connections that would make a loop are
+refused.
+
+Paths are latency-compensated: the reverb's output above is delayed to
+line up with the compressor's, and notes are delayed with the audio they
+belong to. `graph.latency()` is what to report to your own host. Call
+`graph.update_latency()` when a plugin says its latency changed.
+
+`process` doesn't allocate or lock. Adding, removing and connecting
+nodes do, so make changes while the audio thread isn't processing the
+graph. `graph.plugin_mut(node)` reaches a plugin's parameters, state and
+editor.
+
+A node can be anything that implements `graph::Processor`: a loaded
+plugin, your own DSP, or another `Graph`, so graphs nest.
+
 ## Limitations
 
 Hosting is tested on Linux and macOS; Windows testing is still to come.

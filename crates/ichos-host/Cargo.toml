@@ -12,6 +12,7 @@ ichos-core.workspace = true
 clap-sys.workspace = true
 vst3 = "0.3"
 libloading = "0.8"
+log = "0.4"
 
 [lints]
 workspace = true

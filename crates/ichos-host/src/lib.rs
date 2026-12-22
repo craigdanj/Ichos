@@ -28,6 +28,7 @@
 #![allow(unsafe_code)] // Loading and calling plugin libraries.
 
 mod clap;
+pub mod graph;
 mod scan;
 mod vst3;
 

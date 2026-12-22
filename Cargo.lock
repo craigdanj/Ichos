@@ -2094,6 +2094,7 @@ dependencies = [
  "ichos-core",
  "libc",
  "libloading",
+ "log",
  "vst3",
  "winit",
 ]
