@@ -2126,6 +2126,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "ichos-rack"
+version = "0.2.0"
+dependencies = [
+ "cpal",
+ "ichos-core",
+ "ichos-host",
+ "log",
+ "midir",
+ "rtrb",
+]
+
+[[package]]
 name = "ichos-sampler"
 version = "0.2.0"
 dependencies = [

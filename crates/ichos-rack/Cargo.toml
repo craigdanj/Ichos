@@ -1,0 +1,24 @@
+[package]
+name = "ichos-rack"
+description = "A plugin rack: chains of CLAP, VST3, LV2 and AU plugins, played live (built on ichos-host)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish = false
+
+[[bin]]
+name = "ichos-rack"
+path = "src/main.rs"
+
+[dependencies]
+ichos-core.workspace = true
+ichos-host.workspace = true
+cpal.workspace = true
+midir.workspace = true
+rtrb.workspace = true
+log = "0.4"
+
+[lints]
+workspace = true
