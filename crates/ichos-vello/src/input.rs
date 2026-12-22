@@ -1,6 +1,6 @@
 //! Mouse input, gathered from window events between frames.
 
-use emath::Pos2;
+use emath::{Pos2, Vec2};
 use ichos_wgpu_baseview::baseview::{Event, MouseButton, MouseEvent, ScrollDelta};
 use std::time::{Duration, Instant};
 
@@ -46,9 +46,10 @@ pub(crate) struct InputCollector {
 }
 
 impl InputCollector {
-    /// Takes in one event. `scale` converts physical to logical pixels.
+    /// Takes in one event. `scale` converts physical to panel pixels, and
+    /// `offset` is the panel's top left in the window, in panel pixels.
     /// Returns whether it was a mouse event (so worth a redraw).
-    pub(crate) fn event(&mut self, event: &Event, scale: f64) -> bool {
+    pub(crate) fn event(&mut self, event: &Event, scale: f64, offset: Vec2) -> bool {
         let Event::Mouse(event) = event else {
             return false;
         };
@@ -58,7 +59,7 @@ impl InputCollector {
                 modifiers,
             } => {
                 let logical = position.to_logical::<f64>(scale.max(f64::MIN_POSITIVE));
-                self.next.pointer = Some(Pos2::new(logical.x as f32, logical.y as f32));
+                self.next.pointer = Some(Pos2::new(logical.x as f32, logical.y as f32) - offset);
                 self.modifiers(modifiers);
             }
             MouseEvent::ButtonPressed {

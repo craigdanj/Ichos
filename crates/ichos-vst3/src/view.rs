@@ -55,6 +55,15 @@ impl<P: Plugin> View<P> {
             .unwrap_or((1, 1))
     }
 
+    /// The aspect ratio the editor keeps, if it scales rather than reflows.
+    fn aspect_ratio(&self) -> Option<(u32, u32)> {
+        self.shared
+            .editor
+            .lock()
+            .ok()
+            .and_then(|e| e.as_ref().and_then(|e| e.aspect_ratio()))
+    }
+
     fn size(&self) -> (u32, u32) {
         if let Some(w) = self.window.borrow().as_ref() {
             return w.size();
@@ -196,12 +205,13 @@ impl<P: Plugin> IPlugViewTrait for View<P> {
             return kInvalidArgument;
         }
         let r = unsafe { *rect };
-        let (w, h) = ichos_core::clamp_editor_size(
+        let (w, h) = ichos_core::fit_editor_size(
             (
                 (r.right - r.left).max(1) as u32,
                 (r.bottom - r.top).max(1) as u32,
             ),
             self.min_size(),
+            self.aspect_ratio(),
         );
         if let Some(window) = self.window.borrow_mut().as_mut() {
             window.set_size(w, h);
@@ -234,14 +244,16 @@ impl<P: Plugin> IPlugViewTrait for View<P> {
             return kResultFalse;
         }
         if !rect.is_null() {
-            // Grow the rect to the editor's minimum, keeping its top left.
+            // Fit the rect to the editor's minimum and shape, keeping its
+            // top left.
             let r = unsafe { &mut *rect };
-            let (w, h) = ichos_core::clamp_editor_size(
+            let (w, h) = ichos_core::fit_editor_size(
                 (
                     (r.right - r.left).max(1) as u32,
                     (r.bottom - r.top).max(1) as u32,
                 ),
                 self.min_size(),
+                self.aspect_ratio(),
             );
             r.right = r.left + w as i32;
             r.bottom = r.top + h as i32;

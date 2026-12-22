@@ -43,6 +43,7 @@ pub(crate) struct EmbeddedWindow {
     window: Option<Window>,
     size: (u32, u32),
     min_size: (u32, u32),
+    aspect: Option<(u32, u32)>,
 }
 
 impl EditorWindow for EmbeddedWindow {
@@ -51,7 +52,8 @@ impl EditorWindow for EmbeddedWindow {
     }
 
     fn set_size(&mut self, width: u32, height: u32) -> bool {
-        let (width, height) = ichos_core::clamp_editor_size((width, height), self.min_size);
+        let (width, height) =
+            ichos_core::fit_editor_size((width, height), self.min_size, self.aspect);
         match &self.window {
             Some(w) if w.is_resizable() => {
                 let ok = w
@@ -82,6 +84,7 @@ pub(crate) fn attach<S: Send + 'static>(
     scale: f64,
     size: (u32, u32),
     min_size: (u32, u32),
+    aspect: Option<(u32, u32)>,
 ) -> Result<Box<dyn EditorWindow>, EditorError> {
     let parent = Parent(raw_handle(parent)?);
     let settings = WgpuWindowSettings {
@@ -98,5 +101,6 @@ pub(crate) fn attach<S: Send + 'static>(
         window: Some(window),
         size,
         min_size,
+        aspect,
     }))
 }

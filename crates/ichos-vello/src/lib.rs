@@ -130,9 +130,15 @@ impl<S> Inner<S> {
 
 /// An [`Editor`] drawn with Vello.
 pub struct VelloEditor<S> {
+    /// The size the panel is laid out at, in logical pixels.
     size: (u32, u32),
     min_size: (u32, u32),
     resizable: bool,
+    /// Scale the panel to fit the window, keeping `size`'s shape, rather
+    /// than laying it out at the window's size.
+    scaling: bool,
+    /// The window's size as of its last frame, so it reopens at that size.
+    window_size: Arc<Mutex<(u32, u32)>>,
     background: Option<Color32>,
     theme: Theme,
     /// Font files added to the built-in Inter.
@@ -167,6 +173,8 @@ impl<S: Send + 'static> VelloEditor<S> {
             size,
             min_size: size,
             resizable: false,
+            scaling: false,
+            window_size: Arc::new(Mutex::new(size)),
             background: None,
             theme: Theme::default(),
             fonts: Vec::new(),
@@ -206,11 +214,55 @@ impl<S: Send + 'static> VelloEditor<S> {
         }
     }
 
-    /// Lets the user (or host) resize the window, down to `min_size`.
+    /// Lets the user (or host) resize the window, down to `min_size`. The
+    /// drawing function lays the panel out at the window's size each frame
+    /// ([`Ui::rect`]). For a panel that should keep its layout and grow or
+    /// shrink as a whole, use [`with_scaling`](Self::with_scaling) instead.
     pub fn with_resizing(mut self, min_size: (u32, u32)) -> Self {
         self.resizable = true;
+        self.scaling = false;
         self.min_size = ichos_core::clamp_editor_size(min_size, (1, 1));
         self
+    }
+
+    /// Lets the user (or host) resize the window, scaling the whole panel
+    /// to fit: the drawing function always lays it out at the editor's
+    /// size, and the window keeps that shape, down to `min_scale` of it
+    /// (0.5 is half size). Hosts are asked to keep the shape; in a window of
+    /// another shape the panel is centred.
+    ///
+    /// ```no_run
+    /// # fn f(editor: ichos_vello::VelloEditor<()>) -> ichos_vello::VelloEditor<()> {
+    /// editor.with_scaling(0.6)
+    /// # }
+    /// ```
+    pub fn with_scaling(mut self, min_scale: f32) -> Self {
+        let min_scale = min_scale.clamp(0.05, 1.0);
+        self.resizable = true;
+        self.scaling = true;
+        self.min_size = ichos_core::clamp_editor_size(
+            (
+                (self.size.0 as f32 * min_scale).round() as u32,
+                (self.size.1 as f32 * min_scale).round() as u32,
+            ),
+            (1, 1),
+        );
+        self
+    }
+
+    /// The size the window opens at: the last size it had, if it can be
+    /// resized.
+    fn open_size(&self) -> (u32, u32) {
+        if !self.resizable {
+            return self.size;
+        }
+        let last = self.window_size.lock().map_or(self.size, |s| *s);
+        ichos_core::fit_editor_size(last, self.min_size, self.aspect())
+    }
+
+    /// The shape a scaling editor keeps.
+    fn aspect(&self) -> Option<(u32, u32)> {
+        self.scaling.then_some(self.size)
     }
 
     /// The colour behind everything the scene draws. By default it's the
@@ -256,7 +308,7 @@ impl<S: Send + 'static> VelloEditor<S> {
 
     fn settings(&self) -> WgpuWindowSettings {
         WgpuWindowSettings {
-            size: self.size,
+            size: self.open_size(),
             min_size: self.resizable.then_some(self.min_size),
             resizable: self.resizable,
             ..Default::default()
@@ -271,6 +323,10 @@ impl<S: Send + 'static> VelloEditor<S> {
             self.background,
             &self.fonts,
             self.theme.clone(),
+            render::Sizing {
+                design: self.scaling.then_some(self.size),
+                window_size: self.resizable.then(|| self.window_size.clone()),
+            },
         )
     }
 }
@@ -302,7 +358,7 @@ impl<S: Send + 'static> Editor for VelloEditor<S> {
     fn size(&self) -> (u32, u32) {
         match &self.fallback {
             Some(f) if self.failed || !vello_allowed() => f.size(),
-            _ => self.size,
+            _ => self.open_size(),
         }
     }
 
@@ -336,8 +392,9 @@ impl<S: Send + 'static> Editor for VelloEditor<S> {
             self.app(host.clone()),
             parent,
             scale,
-            self.size,
+            self.open_size(),
             self.min_size,
+            self.aspect(),
         ) {
             Ok(window) => Ok(window),
             Err(e) => self.after_failure(e)?.attach(parent, host, scale),
@@ -356,6 +413,14 @@ impl<S: Send + 'static> Editor for VelloEditor<S> {
             Some(f) if self.failed || !vello_allowed() => f.min_size(),
             _ if self.resizable => self.min_size,
             _ => self.size,
+        }
+    }
+
+    fn aspect_ratio(&self) -> Option<(u32, u32)> {
+        match &self.fallback {
+            Some(f) if self.failed || !vello_allowed() => f.aspect_ratio(),
+            _ if self.resizable => self.aspect(),
+            _ => None,
         }
     }
 }

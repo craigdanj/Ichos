@@ -137,6 +137,16 @@ unsafe extern "C" fn can_resize<P: Plugin>(plugin: *const clap_plugin) -> bool {
     })
 }
 
+/// The aspect ratio the editor keeps, if it scales rather than reflows.
+unsafe fn aspect_ratio<P: Plugin>(plugin: *const clap_plugin) -> Option<(u32, u32)> {
+    with::<P, _>(plugin, None, |this| {
+        this.editor
+            .lock()
+            .ok()
+            .and_then(|e| e.as_ref().and_then(|e| e.aspect_ratio()))
+    })
+}
+
 unsafe extern "C" fn get_resize_hints<P: Plugin>(
     plugin: *const clap_plugin,
     hints: *mut clap_gui_resize_hints,
@@ -145,13 +155,15 @@ unsafe extern "C" fn get_resize_hints<P: Plugin>(
         return false;
     }
     let resizable = unsafe { can_resize::<P>(plugin) };
+    let aspect = unsafe { aspect_ratio::<P>(plugin) };
+    let (aspect_ratio_width, aspect_ratio_height) = aspect.unwrap_or((1, 1));
     unsafe {
         *hints = clap_gui_resize_hints {
             can_resize_horizontally: resizable,
             can_resize_vertically: resizable,
-            preserve_aspect_ratio: false,
-            aspect_ratio_width: 1,
-            aspect_ratio_height: 1,
+            preserve_aspect_ratio: resizable && aspect.is_some(),
+            aspect_ratio_width,
+            aspect_ratio_height,
         };
     }
     true
@@ -162,8 +174,8 @@ unsafe extern "C" fn adjust_size<P: Plugin>(
     width: *mut u32,
     height: *mut u32,
 ) -> bool {
-    // A resizable editor takes any size down to its minimum; fixed editors
-    // keep theirs.
+    // A resizable editor takes any size down to its minimum, in its shape
+    // if it keeps one; fixed editors keep theirs.
     if unsafe { can_resize::<P>(plugin) } {
         if width.is_null() || height.is_null() {
             return false;
@@ -175,8 +187,9 @@ unsafe extern "C" fn adjust_size<P: Plugin>(
                 .and_then(|e| e.as_ref().map(|e| e.min_size()))
                 .unwrap_or((1, 1))
         });
+        let aspect = unsafe { aspect_ratio::<P>(plugin) };
         unsafe {
-            (*width, *height) = ichos_core::clamp_editor_size((*width, *height), min);
+            (*width, *height) = ichos_core::fit_editor_size((*width, *height), min, aspect);
         }
         true
     } else {

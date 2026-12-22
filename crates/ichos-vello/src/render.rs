@@ -11,6 +11,7 @@ use crate::text::Fonts;
 use crate::theme::Theme;
 use crate::ui::{Memory, Ui};
 use ecolor::Color32;
+use emath::Vec2;
 use ichos_core::UndoHost;
 use ichos_wgpu_baseview::baseview::{Event, EventStatus, MouseCursor, WindowContext};
 use ichos_wgpu_baseview::wgpu;
@@ -127,6 +128,32 @@ impl Overlay {
     }
 }
 
+/// How the panel is fitted to the window.
+pub(crate) struct Sizing {
+    /// Scale the panel, laid out at this size, to fit the window. `None`
+    /// lays it out at the window's size.
+    pub(crate) design: Option<(u32, u32)>,
+    /// Kept up to date with the window's logical size, if it can change.
+    pub(crate) window_size: Option<Arc<Mutex<(u32, u32)>>>,
+}
+
+/// Where the panel sits in a window of `window` logical pixels: the size
+/// it's laid out at, its zoom, and its top left in the window.
+pub(crate) fn fit(design: Option<(u32, u32)>, window: (f32, f32)) -> ((f32, f32), f32, Vec2) {
+    match design {
+        Some((w, h)) if w > 0 && h > 0 => {
+            let (w, h) = (w as f32, h as f32);
+            let zoom = (window.0 / w).min(window.1 / h).max(1e-3);
+            let offset = Vec2::new(
+                ((window.0 - w * zoom) * 0.5).max(0.0),
+                ((window.1 - h * zoom) * 0.5).max(0.0),
+            );
+            ((w, h), zoom, offset)
+        }
+        _ => (window, 1.0, Vec2::ZERO),
+    }
+}
+
 struct Target {
     view: wgpu::TextureView,
     width: u32,
@@ -142,9 +169,12 @@ pub(crate) struct VelloApp<S> {
     fonts: Fonts,
     /// The cursor last set, so it's only changed when a widget asks.
     cursor: MouseCursor,
-    /// Physical pixels per logical pixel, as of the last frame, for
-    /// converting mouse positions.
+    /// Physical pixels per panel pixel (the display's scale times the
+    /// panel's zoom), as of the last frame, for converting mouse positions.
     scale: f64,
+    /// The panel's top left in the window, in panel pixels.
+    offset: Vec2,
+    sizing: Sizing,
     /// Behind everything; the theme's background when `None`.
     background: Option<Color32>,
     renderer: Option<Renderer>,
@@ -165,6 +195,7 @@ impl<S> VelloApp<S> {
         background: Option<Color32>,
         fonts: &[&'static [u8]],
         theme: Theme,
+        sizing: Sizing,
     ) -> Self {
         Self {
             inner,
@@ -177,6 +208,8 @@ impl<S> VelloApp<S> {
             fonts: Fonts::new(fonts),
             cursor: MouseCursor::Default,
             scale: 1.0,
+            offset: Vec2::ZERO,
+            sizing,
             background,
             renderer: None,
             blitter: None,
@@ -245,11 +278,21 @@ impl<S: Send + 'static> App for VelloApp<S> {
 
     fn render(&mut self, frame: &mut Frame<'_>) {
         let (width, height) = (frame.size.width, frame.size.height);
-        self.scale = frame.scale;
-        let logical = (
+        let window = (
             (width as f64 / frame.scale) as f32,
             (height as f64 / frame.scale) as f32,
         );
+        if let Some(size) = &self.sizing.window_size
+            && let Ok(mut size) = size.lock()
+        {
+            *size = (window.0.round() as u32, window.1.round() as u32);
+        }
+        // The panel is laid out at `logical` and drawn `zoom` times as big,
+        // centred: window = offset + panel * zoom.
+        let (logical, zoom, offset) = fit(self.sizing.design, window);
+        let scale = frame.scale * zoom as f64;
+        self.scale = scale;
+        self.offset = offset / zoom;
         #[allow(unused_mut)]
         let mut input = self.input.take();
 
@@ -257,8 +300,12 @@ impl<S: Send + 'static> App for VelloApp<S> {
         // Vello widget is mid-drag; the widgets then see no pointer.
         #[cfg(feature = "egui")]
         let egui_has_pointer = {
-            self.overlay
-                .begin(logical, frame.scale, &self.host, &self.memory.theme);
+            self.overlay.begin(
+                (window.0 / zoom, window.1 / zoom),
+                scale,
+                &self.host,
+                &self.memory.theme,
+            );
             let has = self.overlay.has_pointer() && self.memory.drag.is_none();
             if has {
                 input.pointer = None;
@@ -279,18 +326,23 @@ impl<S: Send + 'static> App for VelloApp<S> {
                 &mut self.fonts,
                 &*self.host,
                 logical,
-                frame.scale as f32,
+                scale as f32,
             );
             #[cfg(feature = "egui")]
-            ui.set_egui(&self.overlay.ctx);
+            {
+                ui.set_egui(&self.overlay.ctx);
+                ui.set_egui_offset(self.offset);
+            }
             if let Ok(mut inner) = self.inner.lock() {
                 inner.draw(&mut ui);
             }
             ui.cursor()
         };
         self.scene.reset();
-        self.scene
-            .append(&self.user_scene, Some(Affine::scale(frame.scale)));
+        let place = Affine::scale(frame.scale)
+            * Affine::translate((offset.x as f64, offset.y as f64))
+            * Affine::scale(zoom as f64);
+        self.scene.append(&self.user_scene, Some(place));
 
         let device = &frame.gpu.device;
         let queue = &frame.gpu.queue;
@@ -335,7 +387,7 @@ impl<S: Send + 'static> App for VelloApp<S> {
 
     fn on_event(&mut self, event: &Event, window: &WindowContext) -> EventStatus {
         #[allow(unused_mut)]
-        let mut redraw = self.input.event(event, self.scale);
+        let mut redraw = self.input.event(event, self.scale, self.offset);
         #[cfg(feature = "egui")]
         {
             let overlay = &mut self.overlay;
@@ -364,5 +416,35 @@ impl<S: Send + 'static> App for VelloApp<S> {
         // Parameters can change from outside the editor (host automation,
         // MIDI), so redraw at the poll rate, as the egui editors do.
         window.request_redraw();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fit;
+    use emath::Vec2;
+
+    #[test]
+    fn a_free_panel_takes_the_window() {
+        assert_eq!(fit(None, (800.0, 500.0)), ((800.0, 500.0), 1.0, Vec2::ZERO));
+    }
+
+    #[test]
+    fn a_scaling_panel_keeps_its_layout_and_shape() {
+        // twice the size: twice the zoom
+        assert_eq!(
+            fit(Some((600, 300)), (1200.0, 600.0)),
+            ((600.0, 300.0), 2.0, Vec2::ZERO)
+        );
+        // too wide: the height decides, centred across
+        assert_eq!(
+            fit(Some((600, 300)), (1000.0, 300.0)),
+            ((600.0, 300.0), 1.0, Vec2::new(200.0, 0.0))
+        );
+        // too tall: the width decides, centred down
+        assert_eq!(
+            fit(Some((600, 300)), (300.0, 400.0)),
+            ((600.0, 300.0), 0.5, Vec2::new(0.0, 125.0))
+        );
     }
 }

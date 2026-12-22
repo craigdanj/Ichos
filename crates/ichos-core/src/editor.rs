@@ -38,11 +38,70 @@ pub trait Editor: Send {
     fn min_size(&self) -> (u32, u32) {
         (1, 1)
     }
+
+    /// The width-to-height ratio a resizable editor keeps, as `(width,
+    /// height)`, for an editor that scales its whole panel rather than
+    /// rearranging it. Wrappers tell hosts to keep it and fit size requests
+    /// to it with [`fit_editor_size`]. `None`, the default, takes any shape.
+    fn aspect_ratio(&self) -> Option<(u32, u32)> {
+        None
+    }
 }
 
 /// Clamps a requested editor size to an editor's minimum.
 pub fn clamp_editor_size(size: (u32, u32), min: (u32, u32)) -> (u32, u32) {
     (size.0.max(min.0), size.1.max(min.1))
+}
+
+/// The size an editor takes when asked for `size`: no smaller than `min`
+/// and, if it keeps an `aspect` ratio, the largest size of that shape that
+/// fits in the request (then grown to `min`, which should share the shape).
+pub fn fit_editor_size(
+    size: (u32, u32),
+    min: (u32, u32),
+    aspect: Option<(u32, u32)>,
+) -> (u32, u32) {
+    let (w, h) = clamp_editor_size(size, min);
+    let Some((aw, ah)) = aspect.filter(|&(aw, ah)| aw > 0 && ah > 0) else {
+        return (w, h);
+    };
+    let s = (w as f64 / aw as f64).min(h as f64 / ah as f64);
+    let fitted = (
+        ((aw as f64 * s).round() as u32).max(1),
+        ((ah as f64 * s).round() as u32).max(1),
+    );
+    clamp_editor_size(fitted, min)
+}
+
+#[cfg(test)]
+mod size_tests {
+    use super::fit_editor_size;
+
+    #[test]
+    fn free_editors_only_clamp() {
+        assert_eq!(fit_editor_size((300, 900), (400, 200), None), (400, 900));
+    }
+
+    #[test]
+    fn aspect_editors_fit_inside_the_request() {
+        let aspect = Some((1180, 660));
+        assert_eq!(
+            fit_editor_size((2360, 1320), (590, 330), aspect),
+            (2360, 1320)
+        );
+        // too tall: the width decides
+        assert_eq!(
+            fit_editor_size((1180, 1000), (590, 330), aspect),
+            (1180, 660)
+        );
+        // too wide: the height decides
+        assert_eq!(
+            fit_editor_size((3000, 990), (590, 330), aspect),
+            (1770, 990)
+        );
+        // never below the minimum
+        assert_eq!(fit_editor_size((100, 100), (590, 330), aspect), (590, 330));
+    }
 }
 
 /// A native window handle supplied by a plugin host.

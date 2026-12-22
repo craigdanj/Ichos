@@ -203,7 +203,7 @@ impl Ui<'_> {
     ) -> R {
         let width = rect.width();
         egui::Area::new(egui::Id::unique(id))
-            .fixed_pos(rect.min)
+            .fixed_pos(rect.min + self.egui_offset())
             .show(self.egui(), |ui| {
                 ui.set_min_width(width);
                 ui.set_max_width(width);

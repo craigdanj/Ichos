@@ -106,6 +106,9 @@ pub struct Ui<'a> {
     host: &'a dyn GuiHost,
     #[cfg(feature = "egui")]
     egui: Option<&'a egui::Context>,
+    /// Where the panel's origin is in egui's points.
+    #[cfg(feature = "egui")]
+    egui_offset: emath::Vec2,
     width: f32,
     height: f32,
     scale: f32,
@@ -141,6 +144,8 @@ impl<'a> Ui<'a> {
             host,
             #[cfg(feature = "egui")]
             egui: None,
+            #[cfg(feature = "egui")]
+            egui_offset: emath::Vec2::ZERO,
             width,
             height,
             scale,
@@ -152,6 +157,19 @@ impl<'a> Ui<'a> {
     #[cfg(feature = "egui")]
     pub(crate) fn set_egui(&mut self, ctx: &'a egui::Context) {
         self.egui = Some(ctx);
+    }
+
+    /// Where the panel's origin is in egui's points, when a scaled panel is
+    /// centred in a window of another shape.
+    #[cfg(feature = "egui")]
+    pub(crate) fn set_egui_offset(&mut self, offset: emath::Vec2) {
+        self.egui_offset = offset;
+    }
+
+    /// Where the panel's origin is in egui's points.
+    #[cfg(feature = "egui")]
+    pub(crate) fn egui_offset(&self) -> emath::Vec2 {
+        self.egui_offset
     }
 
     /// The egui context drawn over the scene, to add egui panels, windows,
