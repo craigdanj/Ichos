@@ -38,9 +38,12 @@
 //! # }
 //! ```
 
+mod analyzer;
 mod button;
 mod container;
+mod display;
 mod drag;
+mod dynamics;
 mod embed;
 mod fader;
 // Lets shared example code name this crate as its users do, in tests.
@@ -55,6 +58,7 @@ mod knob;
 pub mod layout;
 mod led;
 mod meter;
+mod metering;
 pub mod offscreen;
 #[cfg(feature = "egui")]
 mod overlay;
@@ -73,10 +77,13 @@ pub mod theme;
 mod ui;
 pub mod value;
 
+pub use analyzer::{Analyzer, Band};
 pub use button::{IconButton, PillButton, ToggleChip};
 pub use container::{
     Chassis, Margin, Module, ModuleRects, caption, heading, paint_surface, paint_surface_tinted,
 };
+pub use display::{Scope, Selector, ValueDisplay};
+pub use dynamics::{CompressorCurve, MacroRing, MbBand, Multiband, RingSegment, compressor_gain};
 pub use fader::Fader;
 pub use icons::{Icon, paint_icon};
 pub use image::Image;
@@ -84,6 +91,9 @@ pub use input::Input;
 pub use knob::{Knob, KnobStyle};
 pub use led::Led;
 pub use meter::{LevelMeter, Meter, db_to_level};
+pub use metering::{
+    CorrelationMeter, Goniometer, LevelFader, Tuner, VuBallistics, VuMeter, note_name,
+};
 pub use paint::{Painter, Stroke};
 pub use param_list::{ListRow, ParamEdit, ParameterList};
 pub use rail::{LabelSide, RailSelector};

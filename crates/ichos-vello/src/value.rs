@@ -179,6 +179,22 @@ impl<'a> Binding<'a> {
         }
     }
 
+    /// The value itself, in its own units: a parameter's plain value.
+    pub fn plain(&self) -> f32 {
+        match self {
+            Binding::Param(p) => p.plain(),
+            Binding::Value { value, .. } => **value,
+        }
+    }
+
+    /// Where `plain` (in the value's own units) sits, from 0 to 1.
+    pub fn normalized_of(&self, plain: f32) -> f32 {
+        match self {
+            Binding::Param(p) => p.normalized_of(plain),
+            Binding::Value { range, .. } => range.norm(plain),
+        }
+    }
+
     /// The value as text: the parameter's own formatting with its unit, or
     /// [`format_value`].
     pub fn text(&self) -> String {

@@ -204,6 +204,34 @@ impl<'a> Painter<'a> {
         result
     }
 
+    /// Runs `draw` with drawing limited to `rect` with corners of `radius`.
+    pub fn clipped_rounded<R>(
+        &mut self,
+        rect: Rect,
+        radius: f32,
+        draw: impl FnOnce(&mut Painter<'_>) -> R,
+    ) -> R {
+        self.scene.push_layer(
+            Fill::NonZero,
+            BlendMode::default(),
+            1.0,
+            Affine::IDENTITY,
+            &rounded(rect, radius),
+        );
+        let clip = Some(match self.clip {
+            Some(c) => c.intersect(rect),
+            None => rect,
+        });
+        let mut inner = Painter {
+            scene: &mut *self.scene,
+            fonts: &mut *self.fonts,
+            clip,
+        };
+        let result = draw(&mut inner);
+        self.scene.pop_layer();
+        result
+    }
+
     // -- basic shapes --
 
     /// A rectangle with corners of `radius`.
