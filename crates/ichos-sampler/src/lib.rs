@@ -7,6 +7,9 @@
 //!   FLAC files) and in memory: 16-bit samples, a key × velocity map, loaded
 //!   on several threads and shared by every plugin instance in the process.
 //! - [`sample`]: playing a sample at any pitch, with 4-point interpolation.
+//! - [`player`]: a polyphonic player for a bank of samples: key and
+//!   velocity regions, round robins, one-shot or gated notes, and voice
+//!   stealing with a short crossfade. Suits drums as well as gated instruments.
 //! - [`prep`]: turning source recordings into a library: trimming silence
 //!   and inaudible tails, thinning velocity layers, matching levels.
 //!
@@ -37,6 +40,7 @@
 
 pub mod library;
 pub mod map;
+pub mod player;
 pub mod prep;
 pub mod sample;
 pub mod sfz;
