@@ -294,6 +294,24 @@ impl<S: Send + 'static> VelloEditor<S> {
         self
     }
 
+    /// The size a resizable window first opens at, in logical pixels,
+    /// instead of the editor's size: a large panel can open smaller on a
+    /// laptop screen. It's kept within the smallest size (and, when
+    /// scaling, the panel's shape), and the window reopens at whatever size
+    /// the user leaves it.
+    ///
+    /// ```no_run
+    /// # fn f(editor: ichos_vello::VelloEditor<()>) -> ichos_vello::VelloEditor<()> {
+    /// editor.with_scaling(0.5).with_open_size((1086, 772))
+    /// # }
+    /// ```
+    pub fn with_open_size(self, size: (u32, u32)) -> Self {
+        if let Ok(mut last) = self.window_size.lock() {
+            *last = size;
+        }
+        self
+    }
+
     /// The size the window opens at: the last size it had, if it can be
     /// resized.
     fn open_size(&self) -> (u32, u32) {
@@ -466,5 +484,27 @@ impl<S: Send + 'static> Editor for VelloEditor<S> {
             _ if self.resizable => self.aspect(),
             _ => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod open_size_tests {
+    use super::VelloEditor;
+
+    fn editor() -> VelloEditor<()> {
+        VelloEditor::new((1000, 500), (), |_, _| {}).with_scaling(0.5)
+    }
+
+    #[test]
+    fn opens_at_the_size_given() {
+        assert_eq!(editor().open_size(), (1000, 500));
+        assert_eq!(editor().with_open_size((750, 375)).open_size(), (750, 375));
+    }
+
+    #[test]
+    fn the_open_size_keeps_to_the_smallest_size_and_shape() {
+        assert_eq!(editor().with_open_size((100, 50)).open_size(), (500, 250));
+        let (w, h) = editor().with_open_size((800, 800)).open_size();
+        assert_eq!(w, 2 * h);
     }
 }

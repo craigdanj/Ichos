@@ -138,6 +138,9 @@ pub struct Ui<'a> {
     height: f32,
     scale: f32,
     cursor: MouseCursor,
+    /// Made by [`beneath`](Ui::beneath) for part of a frame: the frame's
+    /// own `Ui` does the end-of-frame work.
+    nested: bool,
 }
 
 impl std::fmt::Debug for Ui<'_> {
@@ -175,6 +178,7 @@ impl<'a> Ui<'a> {
             height,
             scale,
             cursor: MouseCursor::Default,
+            nested: false,
         }
     }
 
@@ -347,6 +351,55 @@ impl<'a> Ui<'a> {
         let _ = (param, rect);
     }
 
+    /// Draws `add` with the pointer hidden wherever it is over one of
+    /// `covers`: dialogs, menus or other panels drawn afterwards, on top,
+    /// so the widgets under them don't react to the mouse. While a widget
+    /// is being dragged the pointer isn't hidden, so a drag carries on
+    /// over a cover.
+    ///
+    /// ```no_run
+    /// # fn f(ui: &mut ichos_vello::Ui, dialog: ichos_vello::Rect) {
+    /// ui.beneath(&[dialog], |ui| {
+    ///     // the page
+    /// });
+    /// // the dialog, drawn over it
+    /// # }
+    /// ```
+    pub fn beneath<R>(&mut self, covers: &[Rect], add: impl FnOnce(&mut Ui<'_>) -> R) -> R {
+        let mut input = self.input.clone();
+        if self.memory.drag.is_none() {
+            let hide = |p: Option<Pos2>| p.filter(|p| !covers.iter().any(|r| r.contains(*p)));
+            let over = input.pointer.is_some() && hide(input.pointer).is_none();
+            input.pointer = hide(input.pointer);
+            input.pressed = hide(input.pressed);
+            input.secondary_pressed = hide(input.secondary_pressed);
+            if over {
+                input.double_clicked = false;
+                input.scroll = 0.0;
+                input.dropped.clear();
+            }
+        }
+        let mut ui = Ui {
+            scene: &mut *self.scene,
+            input: &input,
+            memory: &mut *self.memory,
+            fonts: &mut *self.fonts,
+            host: self.host,
+            #[cfg(feature = "egui")]
+            egui: self.egui,
+            #[cfg(feature = "egui")]
+            egui_offset: self.egui_offset,
+            width: self.width,
+            height: self.height,
+            scale: self.scale,
+            cursor: self.cursor,
+            nested: true,
+        };
+        let out = add(&mut ui);
+        self.cursor = ui.cursor;
+        out
+    }
+
     /// Whether `id` is the widget being dragged.
     pub fn is_dragging_id(&self, id: Id) -> bool {
         self.memory.drag.is_some_and(|d| d.id == id)
@@ -404,8 +457,68 @@ impl Drop for Ui<'_> {
         // A widget ends its own drag (and its host gesture) on release. If
         // the dragged widget wasn't drawn this frame, forget the drag anyway
         // so a later press isn't taken for it.
-        if self.input.released {
+        if self.input.released && !self.nested {
             self.memory.drag = None;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Id;
+    use crate::testing::{Bench, at, drag_to, press, release};
+    use emath::{Pos2, Rect};
+
+    const AREA: Rect = Rect {
+        min: Pos2::new(20.0, 20.0),
+        max: Pos2::new(120.0, 120.0),
+    };
+    const COVER: Rect = Rect {
+        min: Pos2::new(60.0, 60.0),
+        max: Pos2::new(200.0, 180.0),
+    };
+
+    #[test]
+    fn widgets_beneath_a_cover_ignore_the_pointer_over_it() {
+        let mut b = Bench::new();
+        let id = Id::new("area");
+        let under = b.frame(press(80.0, 80.0), |ui| {
+            ui.beneath(&[COVER], |ui| ui.drag_area(id, |p| AREA.contains(p)))
+        });
+        assert!(!under.started && !under.hovered);
+        b.frame(release(80.0, 80.0), |_| ());
+        let beside = b.frame(press(30.0, 30.0), |ui| {
+            ui.beneath(&[COVER], |ui| ui.drag_area(id, |p| AREA.contains(p)))
+        });
+        assert!(beside.started);
+    }
+
+    #[test]
+    fn a_drag_carries_on_over_a_cover() {
+        let mut b = Bench::new();
+        let id = Id::new("area");
+        let area = |ui: &mut super::Ui<'_>| {
+            ui.beneath(&[COVER], |ui| ui.drag_area(id, |p| AREA.contains(p)))
+        };
+        assert!(b.frame(press(30.0, 30.0), area).started);
+        let moved = b.frame(drag_to(150.0, 150.0), area);
+        assert!(moved.dragging && moved.pos == Some(Pos2::new(150.0, 150.0)));
+        assert!(b.frame(release(150.0, 150.0), area).stopped);
+    }
+
+    #[test]
+    fn what_is_drawn_after_sees_its_own_release() {
+        // A dialog's widget drawn after the page: the page's nested Ui must
+        // not end the dialog widget's drag before it sees the release.
+        let mut b = Bench::new();
+        let (page, dialog) = (Id::new("page"), Id::new("dialog"));
+        let frame = |ui: &mut super::Ui<'_>| {
+            ui.beneath(&[COVER], |ui| ui.drag_area(page, |p| AREA.contains(p)));
+            ui.drag_area(dialog, |p| COVER.contains(p))
+        };
+        assert!(b.frame(press(150.0, 150.0), frame).started);
+        assert!(b.frame(drag_to(160.0, 150.0), frame).dragging);
+        assert!(b.frame(release(160.0, 150.0), frame).stopped);
+        assert!(!b.frame(at(160.0, 150.0), frame).dragging);
     }
 }

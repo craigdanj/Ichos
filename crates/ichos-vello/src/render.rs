@@ -13,7 +13,9 @@ use crate::ui::{Memory, Ui};
 use ecolor::Color32;
 use emath::Vec2;
 use ichos_core::UndoHost;
-use ichos_wgpu_baseview::baseview::{Event, EventStatus, MouseCursor, WindowContext};
+use ichos_wgpu_baseview::baseview::{
+    DropEffect, Event, EventStatus, MouseCursor, MouseEvent, WindowContext,
+};
 use ichos_wgpu_baseview::wgpu;
 use ichos_wgpu_baseview::{App, Frame, Gpu};
 use std::sync::{Arc, Mutex};
@@ -313,6 +315,7 @@ impl<S: Send + 'static> App for VelloApp<S> {
                 input.secondary_pressed = None;
                 input.double_clicked = false;
                 input.scroll = 0.0;
+                input.dropped.clear();
             }
             has
         };
@@ -400,6 +403,12 @@ impl<S: Send + 'static> App for VelloApp<S> {
             window.request_redraw();
         }
         match event {
+            // Files dragged over the editor can be dropped on it.
+            Event::Mouse(
+                MouseEvent::DragEntered { .. }
+                | MouseEvent::DragMoved { .. }
+                | MouseEvent::DragDropped { .. },
+            ) => EventStatus::AcceptDrop(DropEffect::Copy),
             // Keep mouse events from the host while over the editor.
             Event::Mouse(_) => EventStatus::Captured,
             // Keys go to egui while it has a text field focused, and on to

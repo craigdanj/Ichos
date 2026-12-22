@@ -1,7 +1,8 @@
 //! Mouse input, gathered from window events between frames.
 
 use emath::{Pos2, Vec2};
-use ichos_wgpu_baseview::baseview::{Event, MouseButton, MouseEvent, ScrollDelta};
+use ichos_wgpu_baseview::baseview::{DropData, Event, MouseButton, MouseEvent, ScrollDelta};
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 /// The longest gap between two clicks that makes a double-click.
@@ -36,6 +37,9 @@ pub struct Input {
     pub alt: bool,
     /// Command (macOS) or Control (elsewhere) is held.
     pub command: bool,
+    /// Files dropped on the window this frame, from the desktop or another
+    /// app; [`pointer`](Self::pointer) is where they landed.
+    pub dropped: Vec<PathBuf>,
 }
 
 /// Collects window events into the next frame's [`Input`].
@@ -103,6 +107,18 @@ impl InputCollector {
                     ScrollDelta::Pixels { y, .. } => *y / scale as f32 / PIXELS_PER_LINE,
                 };
             }
+            MouseEvent::DragEntered { position, .. } | MouseEvent::DragMoved { position, .. } => {
+                let logical = position.to_logical::<f64>(scale.max(f64::MIN_POSITIVE));
+                self.next.pointer = Some(Pos2::new(logical.x as f32, logical.y as f32) - offset);
+            }
+            MouseEvent::DragDropped { position, data, .. } => {
+                let logical = position.to_logical::<f64>(scale.max(f64::MIN_POSITIVE));
+                self.next.pointer = Some(Pos2::new(logical.x as f32, logical.y as f32) - offset);
+                if let DropData::Files(files) = data {
+                    self.next.dropped.extend(files.iter().cloned());
+                }
+            }
+            MouseEvent::DragLeft => self.next.pointer = None,
             MouseEvent::CursorLeft => self.next.pointer = None,
             _ => {}
         }
@@ -127,6 +143,7 @@ impl InputCollector {
         self.next.released = false;
         self.next.double_clicked = false;
         self.next.scroll = 0.0;
+        self.next.dropped.clear();
         frame
     }
 }
