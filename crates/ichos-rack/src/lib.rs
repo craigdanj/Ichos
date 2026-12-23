@@ -5,7 +5,9 @@
 
 pub mod engine;
 pub mod rack;
+pub mod setup;
 pub mod slot;
 
 pub use engine::{Core, Engine, Stats, device_names};
 pub use rack::{Rack, Slot};
+pub use setup::{LoadReport, SavedSlot, Setup};

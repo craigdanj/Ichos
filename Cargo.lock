@@ -2129,6 +2129,7 @@ dependencies = [
 name = "ichos-rack"
 version = "0.2.0"
 dependencies = [
+ "base64",
  "cpal",
  "egui",
  "egui-wgpu",
@@ -2138,7 +2139,10 @@ dependencies = [
  "log",
  "midir",
  "pollster 0.4.0",
+ "rfd",
  "rtrb",
+ "serde",
+ "serde_json",
  "wgpu",
  "winit",
 ]

@@ -4,9 +4,9 @@
 use egui::{Color32, RichText, Ui};
 use ichos_core::EventKind;
 use ichos_host::{IsolatedScan, PluginDescription, PluginFormat, ScanFailure, standard_paths};
-use ichos_rack::{Engine, Rack, device_names};
+use ichos_rack::{Engine, Rack, Setup, device_names};
 use std::collections::BTreeSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 
 /// What a background scan finds: plugins, and files that failed.
@@ -33,6 +33,8 @@ pub(crate) struct App {
     /// Plugins the window was asked to add (added next frame, so a
     /// "loading" message shows first).
     pending: Option<(PluginDescription, bool)>,
+    /// The setup file last opened or saved.
+    setup: Option<PathBuf>,
 }
 
 impl App {
@@ -53,9 +55,79 @@ impl App {
             held: BTreeSet::new(),
             peaks: [0.0; 2],
             pending: None,
+            setup: None,
         };
         app.scan();
         app
+    }
+
+    /// Replaces the rack with the setup at `path`.
+    pub fn open_setup(&mut self, path: &Path) {
+        let setup = match Setup::open(path) {
+            Ok(s) => s,
+            Err(e) => return self.say(e),
+        };
+        let report = setup.apply(&mut self.rack, &self.engine);
+        self.open.clear();
+        self.say(format!(
+            "opened {}: {} of {} plugins",
+            path.display(),
+            report.loaded,
+            setup.slots.len()
+        ));
+        for p in report.problems {
+            self.say(p);
+        }
+        self.setup = Some(path.to_owned());
+    }
+
+    pub fn save_setup(&mut self, path: &Path) {
+        let (setup, problems) = Setup::capture(&self.rack, &self.engine);
+        for p in problems {
+            self.say(p);
+        }
+        match setup.save(path) {
+            Ok(()) => {
+                self.say(format!("saved {}", path.display()));
+                self.setup = Some(path.to_owned());
+            }
+            Err(e) => self.say(e),
+        }
+    }
+
+    fn setup_buttons(&mut self, ui: &mut Ui) {
+        let dir = self
+            .setup
+            .as_ref()
+            .and_then(|p| p.parent())
+            .map(Path::to_owned);
+        let dialog = move || {
+            let d = rfd::FileDialog::new().add_filter("Rack setup", &["json"]);
+            match &dir {
+                Some(dir) => d.set_directory(dir),
+                None => d,
+            }
+        };
+        if ui.button("Open…").clicked()
+            && let Some(path) = dialog().pick_file()
+        {
+            self.open_setup(&path);
+        }
+        let save = ui.button("Save").on_hover_text(match &self.setup {
+            Some(p) => p.display().to_string(),
+            None => "Save the chain, each plugin's settings and the tempo".to_owned(),
+        });
+        let save_as = ui.button("Save as…").clicked();
+        let path = if save.clicked() && self.setup.is_some() {
+            self.setup.clone()
+        } else if save.clicked() || save_as {
+            dialog().set_file_name("rack.json").save_file()
+        } else {
+            None
+        };
+        if let Some(path) = path {
+            self.save_setup(&path);
+        }
     }
 
     pub fn say(&mut self, message: impl Into<String>) {
@@ -146,6 +218,8 @@ impl App {
 
     fn top_bar(&mut self, ui: &mut Ui) {
         ui.horizontal_wrapped(|ui| {
+            self.setup_buttons(ui);
+            ui.separator();
             let current = self.engine.output_name().unwrap_or("none").to_owned();
             let mut chosen = None;
             ui.label("Output");

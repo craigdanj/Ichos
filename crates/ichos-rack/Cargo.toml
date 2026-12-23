@@ -19,6 +19,10 @@ cpal.workspace = true
 midir.workspace = true
 rtrb.workspace = true
 log = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.23"
+rfd = "0.15"
 # the window
 winit = "0.30"
 egui = { workspace = true, features = ["default_fonts"] }

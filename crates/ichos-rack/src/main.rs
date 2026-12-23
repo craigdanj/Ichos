@@ -1,6 +1,6 @@
 //! `ichos-rack`: a window for chaining plugins and playing them live.
 //!
-//! `ichos-rack [--output <device>] [--input <device>] [--buffer <frames>]`
+//! `ichos-rack [--output <device>] [--input <device>] [--buffer <frames>] [setup.json]`
 
 mod gui;
 mod ui;
@@ -17,12 +17,14 @@ use winit::window::{Window, WindowId};
 /// The window redraws this often, for the meters and plugins' idle work.
 const FRAME: Duration = Duration::from_millis(33);
 
-const USAGE: &str = "usage: ichos-rack [--output <device>] [--input <device>] [--buffer <frames>]";
+const USAGE: &str =
+    "usage: ichos-rack [--output <device>] [--input <device>] [--buffer <frames>] [setup.json]";
 
 struct Options {
     output: Option<String>,
     input: Option<String>,
     buffer: Option<u32>,
+    setup: Option<std::path::PathBuf>,
 }
 
 fn options() -> Result<Options, String> {
@@ -30,6 +32,7 @@ fn options() -> Result<Options, String> {
         output: None,
         input: None,
         buffer: None,
+        setup: None,
     };
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
@@ -48,7 +51,11 @@ fn options() -> Result<Options, String> {
                 println!("{USAGE}");
                 std::process::exit(0);
             }
-            other => return Err(format!("unknown option {other}\n{USAGE}")),
+            other if other.starts_with('-') => {
+                return Err(format!("unknown option {other}\n{USAGE}"));
+            }
+            _ if o.setup.is_none() => o.setup = Some(a.into()),
+            _ => return Err(format!("only one setup can be opened\n{USAGE}")),
         }
     }
     Ok(o)
@@ -135,6 +142,9 @@ fn main() {
     let mut app = ui::App::new(engine, Rack::new());
     for m in startup {
         app.say(m);
+    }
+    if let Some(path) = &options.setup {
+        app.open_setup(path);
     }
     let event_loop = match EventLoop::new() {
         Ok(l) => l,
