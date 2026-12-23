@@ -60,6 +60,8 @@ Every type follows the same scheme, so you can guess a method's name:
 **Effects**
 
 - `DelayLine`, `Chorus`, `Phaser`, `Reverb`, `ConvolutionReverb`.
+- `StereoDelay`: an echo whose repeats darken as they fade, with ping-pong and
+  a time that glides when it changes.
 - `Convolver`: partitioned convolution for long impulse responses with low
   latency.
 - `StereoWidth` and mid/side helpers.

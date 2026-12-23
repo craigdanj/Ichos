@@ -1,5 +1,5 @@
-//! Modulation and space effects: [`Chorus`], [`Phaser`], [`Reverb`] and
-//! [`ConvolutionReverb`].
+//! Modulation and space effects: [`Chorus`], [`Phaser`], [`StereoDelay`],
+//! [`Reverb`] and [`ConvolutionReverb`].
 //!
 //! Every effect:
 //! * allocates in `prepare` and never on the audio thread;
@@ -16,12 +16,14 @@ mod convolution;
 mod delay;
 mod phaser;
 mod reverb;
+mod stereo_delay;
 
 pub use chorus::Chorus;
 pub use convolution::{ConvolutionReverb, Impulse, ImpulseError};
 pub use delay::DelayLine;
 pub use phaser::Phaser;
 pub use reverb::Reverb;
+pub use stereo_delay::{DelaySettings, StereoDelay};
 
 use std::fmt;
 

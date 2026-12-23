@@ -30,7 +30,9 @@ pub use envelope::{Adsr, AdsrSettings};
 pub use eq::{EqBand, EqShape};
 pub use fft::{Complex32, Fft, FftError};
 pub use filter::{DcBlocker, FilterMode, Slope, SteepFilter, Svf};
-pub use fx::{Chorus, ConvolutionReverb, DelayLine, Impulse, Phaser, Reverb};
+pub use fx::{
+    Chorus, ConvolutionReverb, DelayLine, DelaySettings, Impulse, Phaser, Reverb, StereoDelay,
+};
 pub use gate::Gate;
 pub use granular::{GrainSettings, GrainSource, GrainWindow, Granular};
 pub use ladder::{Ladder, LadderMode};
