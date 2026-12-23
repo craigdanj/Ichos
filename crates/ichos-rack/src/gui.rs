@@ -98,7 +98,7 @@ impl Gui {
             _ => return,
         };
         let input = self.state.take_egui_input(&self.window);
-        let output = self.ctx.run_ui(input, ui);
+        let mut output = self.ctx.run_ui(input, ui);
         self.state
             .handle_platform_output(&self.window, output.platform_output);
         let view = texture
@@ -109,10 +109,11 @@ impl Gui {
             size_in_pixels: [self.config.width, self.config.height],
             pixels_per_point: output.pixels_per_point,
         };
-        for (id, deltas) in &output.textures_delta.set {
-            for delta in deltas {
+        // drained as they're handled: epaint checks none are dropped unapplied
+        for (id, deltas) in output.textures_delta.set.drain() {
+            for delta in &deltas {
                 self.renderer
-                    .update_texture(&self.device, &self.queue, *id, delta);
+                    .update_texture(&self.device, &self.queue, id, delta);
             }
         }
         let mut encoder = self
@@ -151,8 +152,8 @@ impl Gui {
         self.queue
             .submit(commands.into_iter().chain([encoder.finish()]));
         self.queue.present(texture);
-        for id in &output.textures_delta.free {
-            self.renderer.free_texture(id);
+        for id in output.textures_delta.free.drain() {
+            self.renderer.free_texture(&id);
         }
     }
 }

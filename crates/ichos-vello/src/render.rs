@@ -93,9 +93,10 @@ impl Overlay {
             return cursor;
         };
         let (device, queue) = (&frame.gpu.device, &frame.gpu.queue);
-        for (id, deltas) in &output.textures_delta.set {
-            for delta in deltas {
-                renderer.update_texture(device, queue, *id, delta);
+        // drained as they're handled: epaint checks none are dropped unapplied
+        for (id, deltas) in output.textures_delta.set.drain() {
+            for delta in &deltas {
+                renderer.update_texture(device, queue, id, delta);
             }
         }
         let primitives = self.ctx.tessellate(output.shapes, output.pixels_per_point);
@@ -125,8 +126,8 @@ impl Overlay {
                 .forget_lifetime();
             renderer.render(&mut pass, &primitives, &screen);
         }
-        for id in &output.textures_delta.free {
-            renderer.free_texture(id);
+        for id in output.textures_delta.free.drain() {
+            renderer.free_texture(&id);
         }
         cursor
     }
