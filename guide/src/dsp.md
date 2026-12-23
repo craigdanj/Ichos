@@ -73,6 +73,8 @@ Every type follows the same scheme, so you can guess a method's name:
   or minimum phase.
 - `monitor`: meters, scopes and spectra for editors (see
   [Meters](meters.md)).
+- `PitchDetector`: the pitch of a single note, for a tuner. Feed it through an
+  `audio_tap` and show what it finds with the `Tuner` control.
 - `db_to_gain`, `gain_to_db`, `note_to_hz`.
 
 ## Files
