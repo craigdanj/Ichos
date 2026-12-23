@@ -15,6 +15,7 @@ That needs VST3 (Ableton, Reaper, Cubase), AU (Logic), and CLAP (Bitwig, Reaper)
 | 7 | `cargo ichos`: new (four templates), bundle, install, validate, sign, universal macOS bundles | Done |
 | 8 | Vector editors: Vello on wgpu, egui fallback, crug's widgets, skins and themes, screen readers | Done; not yet tried in a DAW |
 | 9 | Surround and immersive layouts (to 7.1.4 and third-order ambisonics) in every format | Done; Steinberg's validator 47/47 on a 7.1.4 plugin |
+| 10 | `ichos-rack`: an app that chains plugins and plays them live, with editors, sandboxing and setups | Done; tried on macOS with speakers, not yet with audio input or MIDI hardware |
 
 ## What's left before 1.0
 

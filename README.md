@@ -30,6 +30,7 @@ the DSP and the interface, using egui or any egui widget library (crug included)
 | Editors in plugins | CLAP and VST3 editors embed in X11 windows | macOS (NSView), Windows (HWND) |
 | Hosting | CLAP and VST3 load, render, save state, show editors; separate-controller VST3s tested against Steinberg's SDK examples (AGain, ADelay, Note Expression Synth, 34 mda plugins) and their VSTGUI editors on macOS | Windows; commercial plugins |
 | Standalone apps | runs, renders the editor, records, routes input | real audio hardware (tested on a null device) |
+| Rack app | chains, bypass, order, crashes and setups tested offline; on macOS played a CLAP synth through an Audio Unit to the speakers, with its editor, parameters and on-screen keys | audio input, MIDI hardware, Linux and Windows |
 
 ## Try it
 
@@ -538,12 +539,14 @@ Sidechain input stays `f32`.
 | `ichos-io` | WAV/AIFF/FLAC reading, WAV/FLAC writing, resampling, impulse-response loading, disk recording, file playback |
 | `ichos-sampler` | Multi-sample instruments: SFZ reader, sample-library format and shared loader, interpolated playback, sample preparation (feature `sampler`) |
 | `ichos-host` | Scan (crash-safe, in helper processes), load and run CLAP and VST3 plugins |
+| `ichos-rack` | An app for chaining plugins and playing them live: devices, MIDI, editors, sandboxing, setups |
 | `cargo-ichos` | `new`, `bundle`, `install`, `validate`, `sign` |
 
 Examples: `poly-synth` (16-voice synth with presets and an on-screen keyboard), `sampler`
 (plays a WAV or FLAC file across the keyboard and shows its waveform), `delay`
 (stereo ping-pong delay), `convolver` (convolution reverb loading IR files), `chords` (a MIDI effect), `gain` (the plugin below). `cargo run -p ichos-host
 --example inspect -- <plugin>` loads any CLAP or VST3 and puts it through its paces.
+`cargo run --release -p ichos-rack` chains installed plugins and plays them live.
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how it fits together.
 

@@ -40,6 +40,7 @@
 # Hosting plugins
 
 - [Loading CLAP, VST3, LV2 and AU plugins](hosting.md)
+- [The rack app](rack.md)
 
 # Reference
 
