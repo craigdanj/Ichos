@@ -68,7 +68,8 @@ to `min_scale` of its size (0.75 is three quarters; the templates use it).
 `with_resizing(min_size)` instead lets the window take any size, and the
 drawing function lays the panel out to fit `ui.rect()`. `with_theme` sets the starting [theme](#themes),
 `with_background` the colour behind everything (the theme's by default),
-and `with_font` adds a font (see [Text](#text)).
+`with_font` adds a font (see [Text](#text)), and `with_icon` gives the
+standalone app an icon (its Dock icon on a Mac).
 
 The widgets send changes through the host as the egui ones do: a *begin
 edit* when a drag starts, values while it moves, an *end edit* when it

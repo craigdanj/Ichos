@@ -9,6 +9,10 @@
 //! It is the wgpu counterpart of `ichos-egui-baseview`, which stays the
 //! OpenGL path for egui editors.
 
+mod icon;
+
+pub use icon::WindowIcon;
+
 use std::cell::{Cell, RefCell};
 use std::time::{Duration, Instant};
 
@@ -108,6 +112,8 @@ pub struct WgpuWindowSettings {
     /// Smallest size in logical pixels, for a resizable window.
     pub min_size: Option<(u32, u32)>,
     pub resizable: bool,
+    /// The app's icon. Ignored inside a host's window: that's the host's app.
+    pub icon: Option<WindowIcon>,
     /// The host window to open inside, for a plugin editor. `None` opens a
     /// top-level window.
     pub parent: Option<ParentWindowHandle>,
@@ -132,6 +138,7 @@ impl Default for WgpuWindowSettings {
             size: (400, 300),
             min_size: None,
             resizable: false,
+            icon: None,
             parent: None,
             fallback_scale_factor: None,
             max_frame_rate: 60.0,
@@ -198,6 +205,9 @@ impl WgpuWindow {
             .with_resizable(settings.resizable)
             .with_fallback_scale_factor(settings.fallback_scale_factor);
         options.parent = settings.parent.take();
+        if options.parent.is_some() {
+            settings.icon = None;
+        }
         Window::create(options, move |window| Handler::new(window, settings, app))
     }
 
@@ -221,6 +231,8 @@ struct Handler<A: App> {
     min_frame_interval: Duration,
     /// When a capped redraw is due, so only one is pending at a time.
     next_wake: Cell<Option<Instant>>,
+    /// Set with the first frame, once the window is the app's own.
+    icon: Cell<Option<WindowIcon>>,
 }
 
 impl<A: App> Handler<A> {
@@ -299,6 +311,7 @@ impl<A: App> Handler<A> {
             poll_timer,
             min_frame_interval,
             next_wake: Cell::new(None),
+            icon: Cell::new(settings.icon),
         })
     }
 
@@ -338,6 +351,9 @@ impl<A: App> Handler<A> {
 
 impl<A: App> WindowHandler for Handler<A> {
     fn draw(&self) -> Result<(), HandlerError> {
+        if let Some(icon) = self.icon.take() {
+            icon.apply(&self.window);
+        }
         let frame_start = Instant::now();
         let size = self.window.size();
         log::trace!("draw at {:?}, scale {}", size.physical, size.scale_factor);

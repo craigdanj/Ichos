@@ -138,6 +138,8 @@ pub use egui;
 pub use emath::{Align2, Pos2, Rect, Vec2, pos2, vec2};
 #[cfg(feature = "egui")]
 pub use ichos_egui;
+/// The standalone app's icon, for [`VelloEditor::with_icon`].
+pub use ichos_wgpu_baseview::WindowIcon;
 /// The pointer's shape, for [`Ui::set_cursor`].
 pub use ichos_wgpu_baseview::baseview::MouseCursor;
 pub use vello;
@@ -190,6 +192,8 @@ pub struct VelloEditor<S> {
     theme: Theme,
     /// Font files added to the built-in Inter.
     fonts: Vec<&'static [u8]>,
+    /// Window and Dock icon for the standalone app (plugins use the host's).
+    icon: Option<WindowIcon>,
     inner: Arc<Mutex<Inner<S>>>,
     /// Edits made in this editor, kept while its window closes and reopens.
     history: Arc<UndoHistory>,
@@ -225,6 +229,7 @@ impl<S: Send + 'static> VelloEditor<S> {
             background: None,
             theme: Theme::default(),
             fonts: Vec::new(),
+            icon: None,
             inner: Arc::new(Mutex::new(Inner {
                 state,
                 draw: Box::new(draw),
@@ -366,6 +371,22 @@ impl<S: Send + 'static> VelloEditor<S> {
         self
     }
 
+    /// An icon for the standalone app: its window and taskbar button, or its
+    /// Dock icon on a Mac. Plugin windows inside a host ignore it. A
+    /// [fallback](Self::with_fallback) editor has its own.
+    ///
+    /// ```no_run
+    /// # fn f(editor: ichos_vello::VelloEditor<()>, rgba: Vec<u8>) -> ichos_vello::VelloEditor<()> {
+    /// use ichos_vello::WindowIcon;
+    /// // 256 × 256 pixels, four bytes each: red, green, blue, alpha
+    /// editor.with_icon(WindowIcon { rgba, width: 256, height: 256 })
+    /// # }
+    /// ```
+    pub fn with_icon(mut self, icon: WindowIcon) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+
     /// As a `Box<dyn Editor>`, what [`Plugin::editor`](ichos_core::Plugin::editor) returns.
     pub fn boxed(self) -> Box<dyn Editor> {
         Box::new(self)
@@ -433,6 +454,7 @@ impl<S: Send + 'static> Editor for VelloEditor<S> {
         }
         let settings = WgpuWindowSettings {
             title: title.to_owned(),
+            icon: self.icon.clone(),
             ..self.settings()
         };
         match WgpuWindow::run(settings, self.app(host.clone())) {
