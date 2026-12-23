@@ -440,7 +440,7 @@ impl<'a> WavetableView<'a> {
                     rect.left_top() + Vec2::new(10.0, 8.0),
                     Align2::LEFT_TOP,
                     l,
-                    &font.color(alpha(pal.text, 0.75)),
+                    &font.color(alpha(pal.screen_text(), 0.75)),
                 );
             }
         });

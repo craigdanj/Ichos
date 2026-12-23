@@ -318,7 +318,7 @@ impl<'a> Analyzer<'a> {
                             peak + Vec2::new(0.0, -14.0),
                             Align2::CENTER_BOTTOM,
                             &format_hz(b.freq),
-                            &ty.label().color(pal.text),
+                            &ty.label().color(pal.screen_text()),
                         );
                     }
                 }

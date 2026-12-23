@@ -220,9 +220,23 @@ impl Palette {
 
     /// Is this a light palette? Skins use it to tune highlight strength.
     pub fn is_light(&self) -> bool {
-        let c = self.chassis;
-        (c.r() as u32 + c.g() as u32 + c.b() as u32) > 3 * 128
+        is_light(self.chassis)
     }
+
+    /// Text on a [`screen`](Self::screen): the palette's own text where the
+    /// screens are as dark or light as the body, else a grey that reads on
+    /// them (a light palette's screens are often dark).
+    pub fn screen_text(&self) -> Color32 {
+        match (is_light(self.screen), self.is_light()) {
+            (a, b) if a == b => self.text,
+            (true, _) => Color32::from_gray(40),
+            (false, _) => Color32::from_gray(222),
+        }
+    }
+}
+
+fn is_light(c: Color32) -> bool {
+    (c.r() as u32 + c.g() as u32 + c.b() as u32) > 3 * 128
 }
 
 impl Default for Palette {
@@ -437,5 +451,20 @@ impl Theme {
         visuals.selection.stroke.color = p.accent;
         visuals.override_text_color = Some(p.text);
         visuals
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn screen_text_reads_on_the_screen() {
+        // dark body, dark screens: the palette's own text
+        assert_eq!(Palette::slate().screen_text(), Palette::slate().text);
+        // light body, dark screens: light text, not the body's dark text
+        let day = Palette::daylight();
+        assert!(!is_light(day.screen) && day.is_light());
+        assert!(is_light(day.screen_text()));
     }
 }
