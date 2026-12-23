@@ -33,6 +33,8 @@ pub(crate) struct App {
     /// Plugins the window was asked to add (added next frame, so a
     /// "loading" message shows first).
     pending: Option<(PluginDescription, bool)>,
+    /// A plugin whose editor the window was asked to open.
+    pub want_editor: Option<usize>,
     /// The setup file last opened or saved.
     setup: Option<PathBuf>,
 }
@@ -56,6 +58,7 @@ impl App {
             peaks: [0.0; 2],
             pending: None,
             setup: None,
+            want_editor: None,
         };
         app.scan();
         app
@@ -408,6 +411,9 @@ impl App {
                             {
                                 action = Some(Action::Move(i, i - 1));
                             }
+                            if s.has_editor && !s.sandboxed && ui.small_button("Editor").clicked() {
+                                action = Some(Action::Editor(i));
+                            }
                             let mut bypassed = s.bypassed;
                             if ui.toggle_value(&mut bypassed, "Bypass").changed() {
                                 action = Some(Action::Bypass(i, bypassed));
@@ -454,6 +460,7 @@ impl App {
                         self.open.insert(a);
                     }
                 }
+                Some(Action::Editor(i)) => self.want_editor = Some(i),
                 Some(Action::Bypass(i, on)) => self.rack.set_bypass(&self.engine, i, on),
                 Some(Action::Restart(i)) => {
                     self.rack.restart(&self.engine, i);
@@ -674,6 +681,7 @@ enum Action {
     Move(usize, usize),
     Bypass(usize, bool),
     Restart(usize),
+    Editor(usize),
 }
 
 pub(crate) fn format_name(f: PluginFormat) -> &'static str {

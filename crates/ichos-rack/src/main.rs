@@ -2,6 +2,7 @@
 //!
 //! `ichos-rack [--output <device>] [--input <device>] [--buffer <frames>] [setup.json]`
 
+mod editors;
 mod gui;
 mod ui;
 
@@ -64,6 +65,7 @@ fn options() -> Result<Options, String> {
 struct Shell {
     app: ui::App,
     gui: Option<gui::Gui>,
+    editors: editors::Editors,
     next: Instant,
 }
 
@@ -89,14 +91,30 @@ impl ApplicationHandler for Shell {
         }
     }
 
-    fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+    fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        if self.editors.owns(id) {
+            let app = &self.app;
+            self.editors.event(&app.engine, &app.rack, id, &event);
+            return;
+        }
         let Some(gui) = &mut self.gui else { return };
         match event {
-            WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::CloseRequested => {
+                self.editors.close_all(&self.app.engine, &self.app.rack);
+                event_loop.exit();
+            }
             WindowEvent::RedrawRequested => {
                 self.app.tick();
                 let app = &mut self.app;
                 gui.frame(|ui| app.ui(ui));
+                self.editors.prune(&self.app.rack);
+                if let Some(i) = self.app.want_editor.take()
+                    && let Err(e) =
+                        self.editors
+                            .open(event_loop, &self.app.engine, &self.app.rack, i)
+                {
+                    self.app.say(format!("couldn't open the editor: {e}"));
+                }
             }
             other => {
                 if gui.event(&other) {
@@ -156,6 +174,7 @@ fn main() {
     let mut shell = Shell {
         app,
         gui: None,
+        editors: editors::Editors::default(),
         next: Instant::now(),
     };
     if let Err(e) = event_loop.run_app(&mut shell) {

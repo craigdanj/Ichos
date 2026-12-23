@@ -112,7 +112,15 @@ impl Rack {
             return;
         }
         let slot = self.slots.remove(i);
-        let removed = engine.lock().graph.remove(slot.node);
+        let removed = {
+            let mut core = engine.lock();
+            if slot.has_editor
+                && let Some(p) = core.graph.plugin_mut(slot.node)
+            {
+                p.close_editor();
+            }
+            core.graph.remove(slot.node)
+        };
         drop(removed); // closes it, outside the lock
         self.rewire(engine);
     }
