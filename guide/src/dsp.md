@@ -53,6 +53,8 @@ Every type follows the same scheme, so you can guess a method's name:
 **Dynamics and saturation**
 
 - `Compressor` (peak or RMS detection) and a look-ahead `Limiter`.
+- `Gate`: a noise gate with hysteresis and hold, so it doesn't chatter as a
+  note dies away.
 - `Saturator`: soft, cubic and hard curves, for use with `Oversampler`.
 
 **Effects**
