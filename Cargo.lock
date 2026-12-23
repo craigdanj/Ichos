@@ -2130,11 +2130,17 @@ name = "ichos-rack"
 version = "0.2.0"
 dependencies = [
  "cpal",
+ "egui",
+ "egui-wgpu",
+ "egui-winit",
  "ichos-core",
  "ichos-host",
  "log",
  "midir",
+ "pollster 0.4.0",
  "rtrb",
+ "wgpu",
+ "winit",
 ]
 
 [[package]]

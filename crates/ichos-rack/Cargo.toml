@@ -19,6 +19,13 @@ cpal.workspace = true
 midir.workspace = true
 rtrb.workspace = true
 log = "0.4"
+# the window
+winit = "0.30"
+egui = { workspace = true, features = ["default_fonts"] }
+egui-winit = { version = "0.38", default-features = false, features = ["clipboard", "links", "x11", "wayland"] }
+egui-wgpu = { version = "0.38", default-features = false }
+wgpu = "30.0.2"
+pollster = "0.4"
 
 [lints]
 workspace = true
