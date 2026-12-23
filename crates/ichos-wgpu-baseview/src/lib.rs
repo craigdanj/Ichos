@@ -10,8 +10,11 @@
 //! OpenGL path for egui editors.
 
 mod icon;
+mod reentrant;
 
 pub use icon::WindowIcon;
+
+use reentrant::Reentrant;
 
 use std::cell::{Cell, RefCell};
 use std::time::{Duration, Instant};
@@ -223,7 +226,7 @@ struct Surface {
 }
 
 struct Handler<A: App> {
-    app: RefCell<A>,
+    app: Reentrant<A>,
     gpu: Gpu,
     surface: RefCell<Surface>,
     window: WindowContext,
@@ -233,6 +236,8 @@ struct Handler<A: App> {
     next_wake: Cell<Option<Instant>>,
     /// Set with the first frame, once the window is the app's own.
     icon: Cell<Option<WindowIcon>>,
+    /// A frame or resize came while drawing: draw again afterwards.
+    missed_frame: Cell<bool>,
 }
 
 impl<A: App> Handler<A> {
@@ -304,7 +309,7 @@ impl<A: App> Handler<A> {
         };
 
         Ok(Self {
-            app: RefCell::new(app),
+            app: Reentrant::new(app),
             gpu,
             surface: RefCell::new(Surface { surface, config }),
             window,
@@ -312,6 +317,15 @@ impl<A: App> Handler<A> {
             min_frame_interval,
             next_wake: Cell::new(None),
             icon: Cell::new(settings.icon),
+            missed_frame: Cell::new(false),
+        })
+    }
+
+    /// Runs `f` on the app, then hands it the events that arrived meanwhile.
+    /// `None` if the app is already running, further up the stack.
+    fn with_app<R>(&self, f: impl FnOnce(&mut A) -> R) -> Option<R> {
+        self.app.run(f, |app, event| {
+            app.on_event(event, &self.window);
         })
     }
 
@@ -360,7 +374,13 @@ impl<A: App> WindowHandler for Handler<A> {
         if size.physical.width == 0 || size.physical.height == 0 {
             return Ok(());
         }
-        let mut surface = self.surface.borrow_mut();
+        // A dialog opened by the app can run the event loop from inside its
+        // frame: that frame is still being drawn, so this one has to wait.
+        let surface = self.surface.try_borrow_mut();
+        let (Ok(mut surface), false) = (surface, self.app.is_busy()) else {
+            self.missed_frame.set(true);
+            return Ok(());
+        };
         self.fit_surface(&mut surface, size.physical);
 
         let texture = match surface.surface.get_current_texture() {
@@ -399,18 +419,23 @@ impl<A: App> WindowHandler for Handler<A> {
             window: &self.window,
             redraw: &redraw,
         };
-        self.app.borrow_mut().render(&mut frame);
+        self.with_app(|app| app.render(&mut frame));
         self.gpu.queue.present(texture);
 
-        if redraw.get() {
+        if self.missed_frame.take() {
+            self.window.request_redraw();
+        } else if redraw.get() {
             self.schedule_redraw(frame_start);
         }
         Ok(())
     }
 
     fn resized(&self, new_size: WindowSize) -> Result<(), HandlerError> {
-        let mut surface = self.surface.borrow_mut();
-        self.fit_surface(&mut surface, new_size.physical);
+        // Mid-frame, the next frame fits the surface instead.
+        match self.surface.try_borrow_mut() {
+            Ok(mut surface) => self.fit_surface(&mut surface, new_size.physical),
+            Err(_) => self.missed_frame.set(true),
+        }
         self.window.request_redraw();
         Ok(())
     }
@@ -424,14 +449,22 @@ impl<A: App> WindowHandler for Handler<A> {
         {
             let _ = self.window.focus();
         }
-        self.app.borrow_mut().on_event(&event, &self.window)
+        match self.with_app(|app| app.on_event(&event, &self.window)) {
+            Some(status) => status,
+            // The app gets it as soon as it's free, so the host shouldn't.
+            None => {
+                self.app.defer(event);
+                EventStatus::Captured
+            }
+        }
     }
 
     fn poll(&self) {}
 
     fn on_timer(&self, timer: &TimerHandle) {
         if *timer == self.poll_timer {
-            self.app.borrow_mut().poll(&self.window);
+            // Busy: the next tick will do.
+            self.with_app(|app| app.poll(&self.window));
         }
     }
 }
