@@ -296,7 +296,10 @@ impl App {
                     let s = &self.rack.slots[i];
                     ui.horizontal(|ui| {
                         let open = self.open.contains(&i);
-                        if ui.small_button(if open { "▾" } else { "▸" }).clicked() {
+                        if ui
+                            .small_button(if open { "Hide" } else { "Params" })
+                            .clicked()
+                        {
                             action = Some(Action::Toggle(i));
                         }
                         ui.label(RichText::new(&s.description.name).strong());
@@ -316,17 +319,17 @@ impl App {
                             );
                         }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.small_button("✕").on_hover_text("Remove").clicked() {
+                            if ui.small_button("Remove").clicked() {
                                 action = Some(Action::Remove(i));
                             }
                             if ui
-                                .add_enabled(i + 1 < n, egui::Button::new("↓").small())
+                                .add_enabled(i + 1 < n, egui::Button::new("Down").small())
                                 .clicked()
                             {
                                 action = Some(Action::Move(i, i + 1));
                             }
                             if ui
-                                .add_enabled(i > 0, egui::Button::new("↑").small())
+                                .add_enabled(i > 0, egui::Button::new("Up").small())
                                 .clicked()
                             {
                                 action = Some(Action::Move(i, i - 1));
