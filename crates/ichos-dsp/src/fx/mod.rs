@@ -1,5 +1,6 @@
 //! Modulation and space effects: [`Chorus`], [`Phaser`], [`StereoDelay`],
-//! [`Reverb`] and [`ConvolutionReverb`].
+//! [`Reverb`] and [`ConvolutionReverb`], and a speaker cabinet
+//! ([`CabinetStage`]).
 //!
 //! Every effect:
 //! * allocates in `prepare` and never on the audio thread;
@@ -7,10 +8,12 @@
 //!   every frame) without zipper noise;
 //! * processes one frame at a time ([`Chorus::process_frame`]) or planar
 //!   channel slices ([`Chorus::process`]) with identical results
-//!   ([`ConvolutionReverb`] works in blocks, so it has only `process`);
+//!   ([`ConvolutionReverb`] and [`CabinetStage`] work in blocks, so they have
+//!   only `process`);
 //! * is stereo-aware: mono in gives a decorrelated stereo out when the
 //!   frame has two channels.
 
+mod cabinet;
 mod chorus;
 mod convolution;
 mod delay;
@@ -18,6 +21,7 @@ mod phaser;
 mod reverb;
 mod stereo_delay;
 
+pub use cabinet::{CabinetIr, CabinetStage, IrLevel, IrOptions, ir_response};
 pub use chorus::Chorus;
 pub use convolution::{ConvolutionReverb, Impulse, ImpulseError};
 pub use delay::DelayLine;

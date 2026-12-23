@@ -10,8 +10,9 @@ const CHUNK: usize = 256;
 /// How long a newly loaded impulse takes to fade in over the old one.
 const SWAP_MS: f32 = 60.0;
 
-/// Why an [`Impulse`] couldn't be built.
+/// Why an [`Impulse`] or a [`CabinetIr`](super::CabinetIr) couldn't be built.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ImpulseError {
     /// The IR has a channel count other than 1 (mono), 2 (stereo) or 4 (true stereo).
     IrChannels(usize),
@@ -19,6 +20,8 @@ pub enum ImpulseError {
     Channels(usize),
     /// IR channels of different lengths.
     UnevenChannels,
+    /// A cabinet IR with no samples in it.
+    Empty,
     Convolver(ConvolverError),
 }
 
@@ -30,6 +33,7 @@ impl fmt::Display for ImpulseError {
             }
             Self::Channels(n) => write!(f, "convolution reverb works on 1 or 2 channels, not {n}"),
             Self::UnevenChannels => f.write_str("impulse response channels have different lengths"),
+            Self::Empty => f.write_str("the impulse response has no audio in it"),
             Self::Convolver(e) => e.fmt(f),
         }
     }

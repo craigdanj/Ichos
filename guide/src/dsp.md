@@ -62,6 +62,9 @@ Every type follows the same scheme, so you can guess a method's name:
 - `DelayLine`, `Chorus`, `Phaser`, `Reverb`, `ConvolutionReverb`.
 - `StereoDelay`: an echo whose repeats darken as they fade, with ping-pong and
   a time that glides when it changes.
+- `CabinetStage`: a speaker cabinet. It holds several impulse responses
+  (prepared as `CabinetIr`s: mixed to mono, trimmed, levelled) and crossfades
+  when you choose another or load a new one.
 - `Convolver`: partitioned convolution for long impulse responses with low
   latency.
 - `StereoWidth` and mid/side helpers.
