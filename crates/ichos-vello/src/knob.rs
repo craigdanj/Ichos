@@ -47,6 +47,7 @@ const SWEEP: f32 = 0.75 * TAU;
 /// # }
 /// ```
 pub struct Knob<'a> {
+    tooltip: Option<String>,
     value: Binding<'a>,
     diameter: Option<f32>,
     size: Option<KnobSize>,
@@ -79,11 +80,19 @@ impl std::fmt::Debug for Knob<'_> {
 }
 
 impl<'a> Knob<'a> {
+    /// Help shown in a box by the pointer once it rests on the control
+    /// for a moment.
+    pub fn tooltip(mut self, text: impl Into<String>) -> Self {
+        self.tooltip = Some(text.into());
+        self
+    }
+
     /// A knob for a parameter (or any [`Binding`]), labelled with its name.
     pub fn new(value: impl Into<Binding<'a>>) -> Self {
         let value = value.into();
         let label = value.param().map(|p| p.name().to_uppercase());
         Self {
+            tooltip: None,
             value,
             diameter: None,
             size: None,
@@ -321,7 +330,16 @@ impl<'a> Knob<'a> {
 
     /// Handles the mouse and draws the knob centred on `center`, without its
     /// label. Its diameter is 56 unless set.
-    pub fn show(self, ui: &mut Ui<'_>, center: Pos2) -> Response {
+    pub fn show(mut self, ui: &mut Ui<'_>, center: Pos2) -> Response {
+        let tip = self.tooltip.take();
+        let r = self.show_untipped(ui, center);
+        if let Some(t) = tip {
+            ui.tooltip(r.rect, t);
+        }
+        r
+    }
+
+    fn show_untipped(self, ui: &mut Ui<'_>, center: Pos2) -> Response {
         let d = self.diameter.unwrap_or(56.0);
         self.draw(ui, center, d, None)
     }
@@ -330,7 +348,16 @@ impl<'a> Knob<'a> {
     /// [`diameter`](Self::diameter), centred), with its label underneath.
     /// The value replaces the label while it's hovered or dragged, and
     /// clicking it lets you type a value in.
-    pub fn show_labelled(self, ui: &mut Ui<'_>, cell: Rect) -> Response {
+    pub fn show_labelled(mut self, ui: &mut Ui<'_>, cell: Rect) -> Response {
+        let tip = self.tooltip.take();
+        let r = self.show_labelled_untipped(ui, cell);
+        if let Some(t) = tip {
+            ui.tooltip(r.rect, t);
+        }
+        r
+    }
+
+    fn show_labelled_untipped(self, ui: &mut Ui<'_>, cell: Rect) -> Response {
         let d = match self.diameter {
             Some(d) => d,
             None => {

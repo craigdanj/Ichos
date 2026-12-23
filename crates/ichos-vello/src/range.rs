@@ -84,6 +84,7 @@ fn drag_ends(
 /// # }
 /// ```
 pub struct RangeSlider<'a> {
+    tooltip: Option<String>,
     low: Binding<'a>,
     high: Binding<'a>,
     accent: Option<Color32>,
@@ -100,8 +101,16 @@ impl std::fmt::Debug for RangeSlider<'_> {
 }
 
 impl<'a> RangeSlider<'a> {
+    /// Help shown in a box by the pointer once it rests on the control
+    /// for a moment.
+    pub fn tooltip(mut self, text: impl Into<String>) -> Self {
+        self.tooltip = Some(text.into());
+        self
+    }
+
     pub fn new(low: impl Into<Binding<'a>>, high: impl Into<Binding<'a>>) -> Self {
         Self {
+            tooltip: None,
             low: low.into(),
             high: high.into(),
             accent: None,
@@ -129,6 +138,15 @@ impl<'a> RangeSlider<'a> {
 
     /// Handles the mouse and draws it across `rect`.
     pub fn show(mut self, ui: &mut Ui<'_>, rect: Rect) -> Response {
+        let tip = self.tooltip.take();
+        let r = self.show_untipped(ui, rect);
+        if let Some(t) = tip {
+            ui.tooltip(r.rect, t);
+        }
+        r
+    }
+
+    fn show_untipped(mut self, ui: &mut Ui<'_>, rect: Rect) -> Response {
         let theme = ui.theme().clone();
         let pal = &theme.palette;
         let track = Rect::from_center_size(rect.center(), Vec2::new(rect.width(), 10.0));
@@ -212,6 +230,7 @@ impl<'a> RangeSlider<'a> {
 /// # }
 /// ```
 pub struct FilterRange<'a> {
+    tooltip: Option<String>,
     low: Binding<'a>,
     high: Binding<'a>,
     labels: Option<(String, String)>,
@@ -229,10 +248,18 @@ impl std::fmt::Debug for FilterRange<'_> {
 }
 
 impl<'a> FilterRange<'a> {
+    /// Help shown in a box by the pointer once it rests on the control
+    /// for a moment.
+    pub fn tooltip(mut self, text: impl Into<String>) -> Self {
+        self.tooltip = Some(text.into());
+        self
+    }
+
     /// The high-pass and low-pass cutoffs. Bind parameters with a
     /// logarithmic range so the strip reads as a spectrum.
     pub fn new(low_cut: impl Into<Binding<'a>>, high_cut: impl Into<Binding<'a>>) -> Self {
         Self {
+            tooltip: None,
             low: low_cut.into(),
             high: high_cut.into(),
             labels: Some(("HP".into(), "LP".into())),
@@ -282,6 +309,15 @@ impl<'a> FilterRange<'a> {
 
     /// Handles the mouse and draws it in `outer`, its captions included.
     pub fn show(mut self, ui: &mut Ui<'_>, outer: Rect) -> Response {
+        let tip = self.tooltip.take();
+        let r = self.show_untipped(ui, outer);
+        if let Some(t) = tip {
+            ui.tooltip(r.rect, t);
+        }
+        r
+    }
+
+    fn show_untipped(mut self, ui: &mut Ui<'_>, outer: Rect) -> Response {
         let theme = ui.theme().clone();
         let (pal, ty) = (&theme.palette, &theme.typography);
         let cap_h = if self.labels.is_some() {

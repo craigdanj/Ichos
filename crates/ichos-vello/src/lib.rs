@@ -82,6 +82,7 @@ mod switch;
 mod testing;
 mod text;
 pub mod theme;
+mod tooltip;
 mod transport;
 mod ui;
 pub mod value;

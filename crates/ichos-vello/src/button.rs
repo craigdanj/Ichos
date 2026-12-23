@@ -73,6 +73,7 @@ fn response(rect: Rect, state: Interaction, clicked: bool, changed: bool) -> Res
 /// # }
 /// ```
 pub struct IconButton<'a> {
+    tooltip: Option<String>,
     icon: Icon,
     flag: Option<Flag<'a>>,
     diameter: f32,
@@ -90,9 +91,17 @@ impl std::fmt::Debug for IconButton<'_> {
 }
 
 impl<'a> IconButton<'a> {
+    /// Help shown in a box by the pointer once it rests on the control
+    /// for a moment.
+    pub fn tooltip(mut self, text: impl Into<String>) -> Self {
+        self.tooltip = Some(text.into());
+        self
+    }
+
     /// A momentary button.
     pub fn new(icon: Icon) -> Self {
         Self {
+            tooltip: None,
             icon,
             flag: None,
             diameter: 30.0,
@@ -126,13 +135,31 @@ impl<'a> IconButton<'a> {
     }
 
     /// Handles the mouse and draws the button with its top left at `at`.
-    pub fn show(self, ui: &mut Ui<'_>, at: Pos2) -> Response {
+    pub fn show(mut self, ui: &mut Ui<'_>, at: Pos2) -> Response {
+        let tip = self.tooltip.take();
+        let r = self.show_untipped(ui, at);
+        if let Some(t) = tip {
+            ui.tooltip(r.rect, t);
+        }
+        r
+    }
+
+    fn show_untipped(self, ui: &mut Ui<'_>, at: Pos2) -> Response {
         let center = at + Vec2::splat(self.diameter / 2.0);
         self.show_at(ui, center)
     }
 
     /// As [`show`](Self::show), centred on `center`.
     pub fn show_at(mut self, ui: &mut Ui<'_>, center: Pos2) -> Response {
+        let tip = self.tooltip.take();
+        let r = self.show_at_untipped(ui, center);
+        if let Some(t) = tip {
+            ui.tooltip(r.rect, t);
+        }
+        r
+    }
+
+    fn show_at_untipped(mut self, ui: &mut Ui<'_>, center: Pos2) -> Response {
         let rect = Rect::from_center_size(center, Vec2::splat(self.diameter));
         let theme = ui.theme().clone();
         let name = format!("{:?}", self.icon);
@@ -176,6 +203,7 @@ impl<'a> IconButton<'a> {
 /// # }
 /// ```
 pub struct PillButton<'a> {
+    tooltip: Option<String>,
     text: String,
     flag: Option<Flag<'a>>,
     size: Option<Vec2>,
@@ -192,9 +220,17 @@ impl std::fmt::Debug for PillButton<'_> {
 }
 
 impl<'a> PillButton<'a> {
+    /// Help shown in a box by the pointer once it rests on the control
+    /// for a moment.
+    pub fn tooltip(mut self, text: impl Into<String>) -> Self {
+        self.tooltip = Some(text.into());
+        self
+    }
+
     /// A momentary button.
     pub fn new(text: impl Into<String>) -> Self {
         Self {
+            tooltip: None,
             text: text.into(),
             flag: None,
             size: None,
@@ -231,6 +267,15 @@ impl<'a> PillButton<'a> {
 
     /// Handles the mouse and draws the button with its top left at `at`.
     pub fn show(mut self, ui: &mut Ui<'_>, at: Pos2) -> Response {
+        let tip = self.tooltip.take();
+        let r = self.show_untipped(ui, at);
+        if let Some(t) = tip {
+            ui.tooltip(r.rect, t);
+        }
+        r
+    }
+
+    fn show_untipped(mut self, ui: &mut Ui<'_>, at: Pos2) -> Response {
         let rect = Rect::from_min_size(at, self.measure(ui));
         let theme = ui.theme().clone();
         let (state, clicked, changed) = press(ui, rect, self.flag.as_mut(), &self.text);
@@ -268,6 +313,7 @@ impl<'a> PillButton<'a> {
 /// # }
 /// ```
 pub struct ToggleChip<'a> {
+    tooltip: Option<String>,
     flag: Flag<'a>,
     text: String,
     accent: Option<Color32>,
@@ -284,8 +330,16 @@ impl std::fmt::Debug for ToggleChip<'_> {
 }
 
 impl<'a> ToggleChip<'a> {
+    /// Help shown in a box by the pointer once it rests on the control
+    /// for a moment.
+    pub fn tooltip(mut self, text: impl Into<String>) -> Self {
+        self.tooltip = Some(text.into());
+        self
+    }
+
     pub fn new(flag: impl Into<Flag<'a>>, text: impl Into<String>) -> Self {
         Self {
+            tooltip: None,
             flag: flag.into(),
             text: text.into(),
             accent: None,
@@ -305,6 +359,15 @@ impl<'a> ToggleChip<'a> {
 
     /// Handles the mouse and draws the chip with its top left at `at`.
     pub fn show(mut self, ui: &mut Ui<'_>, at: Pos2) -> Response {
+        let tip = self.tooltip.take();
+        let r = self.show_untipped(ui, at);
+        if let Some(t) = tip {
+            ui.tooltip(r.rect, t);
+        }
+        r
+    }
+
+    fn show_untipped(mut self, ui: &mut Ui<'_>, at: Pos2) -> Response {
         let rect = Rect::from_min_size(at, self.size);
         let theme = ui.theme().clone();
         let pal = &theme.palette;

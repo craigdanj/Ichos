@@ -23,6 +23,7 @@ use std::ops::RangeInclusive;
 /// # }
 /// ```
 pub struct Fader<'a> {
+    tooltip: Option<String>,
     value: Binding<'a>,
     label: Option<String>,
     meter: Option<f32>,
@@ -39,9 +40,17 @@ impl std::fmt::Debug for Fader<'_> {
 }
 
 impl<'a> Fader<'a> {
+    /// Help shown in a box by the pointer once it rests on the control
+    /// for a moment.
+    pub fn tooltip(mut self, text: impl Into<String>) -> Self {
+        self.tooltip = Some(text.into());
+        self
+    }
+
     /// A fader for a parameter (or any [`Binding`]), without a label.
     pub fn new(value: impl Into<Binding<'a>>) -> Self {
         Self {
+            tooltip: None,
             value: value.into(),
             label: None,
             meter: None,
@@ -109,6 +118,15 @@ impl<'a> Fader<'a> {
 
     /// Handles the mouse and draws the fader filling `rect`.
     pub fn show(mut self, ui: &mut Ui<'_>, rect: Rect) -> Response {
+        let tip = self.tooltip.take();
+        let r = self.show_untipped(ui, rect);
+        if let Some(t) = tip {
+            ui.tooltip(r.rect, t);
+        }
+        r
+    }
+
+    fn show_untipped(mut self, ui: &mut Ui<'_>, rect: Rect) -> Response {
         let theme = ui.theme().clone();
         let (pal, ty) = (&theme.palette, &theme.typography);
         let vertical = rect.height() > rect.width();

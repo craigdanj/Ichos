@@ -103,6 +103,8 @@ pub(crate) struct Memory {
     pub(crate) capture_keys: bool,
     /// Keyboard focus and what widgets told screen readers.
     pub(crate) access: crate::access::AccessState,
+    /// The tooltip asked for this frame, and how long its area's been hovered.
+    pub(crate) tip: crate::tooltip::TipState,
 }
 
 /// What a widget did this frame.
@@ -391,6 +393,17 @@ impl<'a> Ui<'a> {
         self.input.pointer.is_some_and(|p| rect.contains(p)) && self.memory.drag.is_none()
     }
 
+    /// Shows `text` in a box by the pointer once it has rested on `rect` for
+    /// a moment, over everything else, until it leaves or a button goes
+    /// down. Ask every frame, like drawing; when several areas ask, the
+    /// last one wins, so ask for a small area after the larger one it sits
+    /// in. Widgets take theirs with their own `tooltip` builder.
+    pub fn tooltip(&mut self, rect: Rect, text: impl Into<String>) {
+        if self.hovers(rect) {
+            self.memory.tip.request = Some((rect, text.into()));
+        }
+    }
+
     /// The primary button went down in `rect` this frame.
     pub fn pressed_in(&self, rect: Rect) -> bool {
         self.input.pressed.is_some_and(|p| rect.contains(p)) && self.memory.drag.is_none()
@@ -518,6 +531,7 @@ impl Drop for Ui<'_> {
             self.memory.drag = None;
         }
         if !self.nested {
+            crate::tooltip::finish(self);
             self.memory.access.end();
         }
     }

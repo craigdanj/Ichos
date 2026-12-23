@@ -37,6 +37,7 @@ enum Content<'a> {
 /// # }
 /// ```
 pub struct ValueDisplay<'a> {
+    tooltip: Option<String>,
     content: Content<'a>,
     unit: Option<String>,
     tabs: Option<(&'a [&'a str], &'a mut usize)>,
@@ -54,6 +55,13 @@ impl std::fmt::Debug for ValueDisplay<'_> {
 }
 
 impl<'a> ValueDisplay<'a> {
+    /// Help shown in a box by the pointer once it rests on the control
+    /// for a moment.
+    pub fn tooltip(mut self, text: impl Into<String>) -> Self {
+        self.tooltip = Some(text.into());
+        self
+    }
+
     /// A value to drag: a parameter, or a number of your own.
     pub fn new(value: impl Into<Binding<'a>>) -> Self {
         Self::with(Content::Value(value.into()))
@@ -71,6 +79,7 @@ impl<'a> ValueDisplay<'a> {
 
     fn with(content: Content<'a>) -> Self {
         Self {
+            tooltip: None,
             content,
             unit: None,
             tabs: None,
@@ -146,6 +155,15 @@ impl<'a> ValueDisplay<'a> {
 
     /// Handles the mouse and draws it in `rect`.
     pub fn show(mut self, ui: &mut Ui<'_>, rect: Rect) -> Response {
+        let tip = self.tooltip.take();
+        let r = self.show_untipped(ui, rect);
+        if let Some(t) = tip {
+            ui.tooltip(r.rect, t);
+        }
+        r
+    }
+
+    fn show_untipped(mut self, ui: &mut Ui<'_>, rect: Rect) -> Response {
         let theme = ui.theme().clone();
         let (pal, ty) = (&theme.palette, &theme.typography);
         let tint = self.tint.unwrap_or(pal.accent);
@@ -348,6 +366,7 @@ impl<'a> ValueDisplay<'a> {
 /// # }
 /// ```
 pub struct Selector<'a> {
+    tooltip: Option<String>,
     choice: Choice<'a>,
     caption: Option<&'a str>,
     icons: Option<&'a [Icon]>,
@@ -364,8 +383,16 @@ impl std::fmt::Debug for Selector<'_> {
 }
 
 impl<'a> Selector<'a> {
+    /// Help shown in a box by the pointer once it rests on the control
+    /// for a moment.
+    pub fn tooltip(mut self, text: impl Into<String>) -> Self {
+        self.tooltip = Some(text.into());
+        self
+    }
+
     pub fn new(choice: impl Into<Choice<'a>>) -> Self {
         Self {
+            tooltip: None,
             choice: choice.into(),
             caption: None,
             icons: None,
@@ -399,6 +426,15 @@ impl<'a> Selector<'a> {
 
     /// Handles the mouse and draws it in `rect`.
     pub fn show(mut self, ui: &mut Ui<'_>, rect: Rect) -> Response {
+        let tip = self.tooltip.take();
+        let r = self.show_untipped(ui, rect);
+        if let Some(t) = tip {
+            ui.tooltip(r.rect, t);
+        }
+        r
+    }
+
+    fn show_untipped(mut self, ui: &mut Ui<'_>, rect: Rect) -> Response {
         let theme = ui.theme().clone();
         let (pal, ty) = (&theme.palette, &theme.typography);
         let tint = self.tint.unwrap_or(pal.accent);

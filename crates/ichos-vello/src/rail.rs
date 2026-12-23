@@ -34,6 +34,7 @@ const LABEL_GAP: f32 = 14.0;
 /// # }
 /// ```
 pub struct RailSelector<'a> {
+    tooltip: Option<String>,
     choice: Choice<'a>,
     spacing: f32,
     bend: f32,
@@ -50,8 +51,16 @@ impl std::fmt::Debug for RailSelector<'_> {
 }
 
 impl<'a> RailSelector<'a> {
+    /// Help shown in a box by the pointer once it rests on the control
+    /// for a moment.
+    pub fn tooltip(mut self, text: impl Into<String>) -> Self {
+        self.tooltip = Some(text.into());
+        self
+    }
+
     pub fn new(choice: impl Into<Choice<'a>>) -> Self {
         Self {
+            tooltip: None,
             choice: choice.into(),
             spacing: 34.0,
             bend: 0.0,
@@ -98,6 +107,15 @@ impl<'a> RailSelector<'a> {
 
     /// Handles the mouse and draws it with its top left at `at`.
     pub fn show(mut self, ui: &mut Ui<'_>, at: Pos2) -> Response {
+        let tip = self.tooltip.take();
+        let r = self.show_untipped(ui, at);
+        if let Some(t) = tip {
+            ui.tooltip(r.rect, t);
+        }
+        r
+    }
+
+    fn show_untipped(mut self, ui: &mut Ui<'_>, at: Pos2) -> Response {
         let rect = Rect::from_min_size(at, self.measure(ui));
         let theme = ui.theme().clone();
         let pal = &theme.palette;

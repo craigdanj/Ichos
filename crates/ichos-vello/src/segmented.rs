@@ -21,6 +21,7 @@ use ichos_wgpu_baseview::baseview::MouseCursor;
 /// # }
 /// ```
 pub struct Segmented<'a> {
+    tooltip: Option<String>,
     choice: Choice<'a>,
     accent: Option<Color32>,
 }
@@ -34,8 +35,16 @@ impl std::fmt::Debug for Segmented<'_> {
 }
 
 impl<'a> Segmented<'a> {
+    /// Help shown in a box by the pointer once it rests on the control
+    /// for a moment.
+    pub fn tooltip(mut self, text: impl Into<String>) -> Self {
+        self.tooltip = Some(text.into());
+        self
+    }
+
     pub fn new(choice: impl Into<Choice<'a>>) -> Self {
         Self {
+            tooltip: None,
             choice: choice.into(),
             accent: None,
         }
@@ -48,6 +57,15 @@ impl<'a> Segmented<'a> {
 
     /// Handles the mouse and draws the segments across `rect`.
     pub fn show(mut self, ui: &mut Ui<'_>, rect: Rect) -> Response {
+        let tip = self.tooltip.take();
+        let r = self.show_untipped(ui, rect);
+        if let Some(t) = tip {
+            ui.tooltip(r.rect, t);
+        }
+        r
+    }
+
+    fn show_untipped(mut self, ui: &mut Ui<'_>, rect: Rect) -> Response {
         let theme = ui.theme().clone();
         let pal = &theme.palette;
         let n = self.choice.len().max(1);

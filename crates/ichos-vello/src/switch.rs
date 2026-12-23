@@ -23,6 +23,7 @@ const GAP: f32 = 8.0;
 /// # }
 /// ```
 pub struct Switch<'a> {
+    tooltip: Option<String>,
     flag: Flag<'a>,
     label: Option<String>,
     size: Vec2,
@@ -38,10 +39,18 @@ impl std::fmt::Debug for Switch<'_> {
 }
 
 impl<'a> Switch<'a> {
+    /// Help shown in a box by the pointer once it rests on the control
+    /// for a moment.
+    pub fn tooltip(mut self, text: impl Into<String>) -> Self {
+        self.tooltip = Some(text.into());
+        self
+    }
+
     pub fn new(flag: impl Into<Flag<'a>>) -> Self {
         let flag = flag.into();
         let label = flag.param().map(|p| p.name().to_owned());
         Self {
+            tooltip: None,
             flag,
             label,
             size: Vec2::new(40.0, 22.0),
@@ -72,6 +81,15 @@ impl<'a> Switch<'a> {
 
     /// Handles the mouse and draws the switch with its top left at `at`.
     pub fn show(mut self, ui: &mut Ui<'_>, at: Pos2) -> Response {
+        let tip = self.tooltip.take();
+        let r = self.show_untipped(ui, at);
+        if let Some(t) = tip {
+            ui.tooltip(r.rect, t);
+        }
+        r
+    }
+
+    fn show_untipped(mut self, ui: &mut Ui<'_>, at: Pos2) -> Response {
         let theme = ui.theme().clone();
         let (pal, ty) = (&theme.palette, &theme.typography);
         let switch = Rect::from_min_size(at, self.size);
