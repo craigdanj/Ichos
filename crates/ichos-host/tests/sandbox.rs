@@ -283,7 +283,11 @@ fn a_helper_that_isnt_one_is_an_error() {
     let Some(file) = build() else { return };
     let found = describe(&file).unwrap();
     let e = Sandbox::new()
-        .helper("/usr/bin/true")
+        .helper(if cfg!(windows) {
+            "hostname.exe"
+        } else {
+            "/usr/bin/true"
+        })
         .load_timeout(Duration::from_secs(5))
         .load(&found[0])
         .unwrap_err();
