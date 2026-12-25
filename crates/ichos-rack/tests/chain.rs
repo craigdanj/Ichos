@@ -2,7 +2,6 @@
 
 mod common;
 
-use ichos_core::EventKind;
 use ichos_rack::{Engine, Rack};
 
 fn rack() -> (Engine, Rack) {
@@ -86,7 +85,7 @@ fn audio_units_play_in_the_rack() {
     rack.add(&engine, &find("aumu:dls :appl"), false).unwrap();
     rack.add(&engine, &find("aufx:lpas:appl"), false).unwrap();
     assert_eq!(rack.slots[0].channels.0, 0);
-    let on = EventKind::NoteOn {
+    let on = ichos_core::EventKind::NoteOn {
         channel: 0,
         key: 64,
         velocity: 0.9,
