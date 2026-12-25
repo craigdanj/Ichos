@@ -4,6 +4,7 @@
 
 mod denormals;
 mod oversample;
+mod pages;
 mod presets;
 mod shell;
 mod state;
@@ -12,6 +13,7 @@ mod timing;
 
 pub use denormals::DenormalGuard;
 pub use oversample::OversampledRunner;
+pub use pages::{HostPage, host_pages};
 pub use presets::{apply_preset, host_presets, read_preset_file};
 pub use shell::Shell;
 pub use state::{load_state, save_state};

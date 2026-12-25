@@ -5,13 +5,17 @@
 use clap_sys::audio_buffer::clap_audio_buffer;
 use clap_sys::events::*;
 use clap_sys::ext::latency::*;
+use clap_sys::ext::remote_controls::*;
 use clap_sys::ext::render::*;
 use clap_sys::factory::plugin_factory::{CLAP_PLUGIN_FACTORY_ID, clap_plugin_factory};
 use clap_sys::host::clap_host;
+use clap_sys::id::CLAP_INVALID_ID;
 use clap_sys::plugin::clap_plugin;
 use clap_sys::process::clap_process;
 use clap_sys::version::CLAP_VERSION;
-use ichos_core::{Buffer, Plugin, PluginInfo, ProcessConfig, ProcessContext, ProcessStatus};
+use ichos_core::{
+    Buffer, ControlPage, Plugin, PluginInfo, ProcessConfig, ProcessContext, ProcessStatus,
+};
 use ichos_params::{IntParam, stable_hash};
 use std::cell::RefCell;
 use std::ffi::{CStr, c_char, c_void};
@@ -54,6 +58,12 @@ impl Plugin for Probe {
     type Params = ProbeParams;
     fn params(&self) -> Arc<ProbeParams> {
         self.params.clone()
+    }
+    fn control_pages(&self) -> Vec<ControlPage> {
+        vec![
+            ControlPage::new("Main", ["quality"]),
+            ControlPage::new("More", ["", "quality"]).in_section("Extra"),
+        ]
     }
     fn latency_samples(&self) -> u32 {
         self.params.quality.value() as u32
@@ -297,4 +307,26 @@ fn plugins_hear_about_offline_renders() {
     daw.deactivate();
     daw.activate();
     assert_eq!(daw.block(&[]), [0.0, 0.0]);
+}
+
+fn text(s: &[c_char]) -> &str {
+    unsafe { CStr::from_ptr(s.as_ptr()) }.to_str().unwrap()
+}
+
+#[test]
+fn controllers_get_the_plugins_knob_pages() {
+    let daw = Daw::new();
+    let pages: &clap_plugin_remote_controls = daw.extension(CLAP_EXT_REMOTE_CONTROLS);
+    assert_eq!(unsafe { pages.count.unwrap()(daw.plugin) }, 2);
+    let mut page: clap_remote_controls_page = unsafe { std::mem::zeroed() };
+    assert!(unsafe { pages.get.unwrap()(daw.plugin, 1, &mut page) });
+    assert_eq!(
+        (text(&page.section_name), text(&page.page_name)),
+        ("Extra", "More")
+    );
+    assert_eq!(
+        page.param_ids[..3],
+        [CLAP_INVALID_ID, stable_hash("quality"), CLAP_INVALID_ID]
+    );
+    assert!(!unsafe { pages.get.unwrap()(daw.plugin, 2, &mut page) });
 }

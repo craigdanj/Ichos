@@ -15,6 +15,9 @@ use clap_sys::ext::params::{
 use clap_sys::ext::preset_load::{
     CLAP_EXT_PRESET_LOAD, CLAP_EXT_PRESET_LOAD_COMPAT, clap_plugin_preset_load,
 };
+use clap_sys::ext::remote_controls::{
+    CLAP_EXT_REMOTE_CONTROLS, CLAP_EXT_REMOTE_CONTROLS_COMPAT, clap_plugin_remote_controls,
+};
 use clap_sys::ext::render::{
     CLAP_EXT_RENDER, CLAP_RENDER_OFFLINE, CLAP_RENDER_REALTIME, clap_plugin_render,
     clap_plugin_render_mode,
@@ -27,7 +30,7 @@ use clap_sys::host::clap_host;
 use clap_sys::id::CLAP_INVALID_ID;
 use clap_sys::plugin::{clap_plugin, clap_plugin_descriptor};
 use clap_sys::process::*;
-use ichos_core::wrapper::{ParamTable, Shell, Timing, WrapperParams};
+use ichos_core::wrapper::{HostPage, ParamTable, Shell, Timing, WrapperParams, host_pages};
 use ichos_core::{Editor, Plugin, PluginState, ProcessStatus, QueuedHost, Tail, Transport};
 use std::ffi::{CStr, c_char, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -59,6 +62,8 @@ pub(crate) struct Instance<P: Plugin> {
     pub gui_host: OnceLock<Arc<QueuedHost>>,
     /// The plugin's own saved state ([`Plugin::state`]).
     pub state: OnceLock<Option<Arc<dyn PluginState>>>,
+    /// Knob pages for hardware controllers.
+    pub pages: OnceLock<Vec<HostPage>>,
     pub gui: Mutex<crate::gui::GuiState>,
     // Extension vtables live here because generic statics aren't possible.
     pub ext_params: clap_plugin_params,
@@ -68,6 +73,7 @@ pub(crate) struct Instance<P: Plugin> {
     pub ext_latency: clap_plugin_latency,
     pub ext_tail: clap_plugin_tail,
     pub ext_render: clap_plugin_render,
+    pub ext_remote_controls: clap_plugin_remote_controls,
     pub ext_gui: clap_sys::ext::gui::clap_plugin_gui,
     pub ext_preset_load: clap_plugin_preset_load,
     pub ext_surround: clap_sys::ext::surround::clap_plugin_surround,
@@ -120,6 +126,7 @@ impl<P: Plugin> Instance<P> {
             editor: Mutex::new(None),
             gui_host: OnceLock::new(),
             state: OnceLock::new(),
+            pages: OnceLock::new(),
             gui: Mutex::new(crate::gui::GuiState::default()),
             ext_params: params::vtable::<P>(),
             ext_state: clap_plugin_state {
@@ -144,6 +151,7 @@ impl<P: Plugin> Instance<P> {
                 has_hard_realtime_requirement: Some(Self::needs_realtime),
                 set: Some(Self::set_render_mode),
             },
+            ext_remote_controls: crate::remote::vtable::<P>(),
             ext_gui: crate::gui::vtable::<P>(),
             ext_surround: crate::surround::surround_vtable::<P>(),
             ext_ambisonic: crate::surround::ambisonic_vtable::<P>(),
@@ -226,6 +234,7 @@ impl<P: Plugin> Instance<P> {
             let table = Arc::new(table);
             let editor = plugin.editor();
             let _ = this.state.set(plugin.state());
+            let _ = this.pages.set(host_pages(plugin.control_pages(), &table));
 
             let (host, host_params) = (this.host, exts.params);
             let mut gui_host = QueuedHost::new(move || {
@@ -338,6 +347,8 @@ impl<P: Plugin> Instance<P> {
                 (&this.ext_tail as *const clap_plugin_tail).cast()
             } else if id == CLAP_EXT_RENDER {
                 (&this.ext_render as *const clap_plugin_render).cast()
+            } else if id == CLAP_EXT_REMOTE_CONTROLS || id == CLAP_EXT_REMOTE_CONTROLS_COMPAT {
+                (&this.ext_remote_controls as *const clap_plugin_remote_controls).cast()
             } else if id == CLAP_EXT_PRESET_LOAD || id == CLAP_EXT_PRESET_LOAD_COMPAT {
                 (&this.ext_preset_load as *const clap_plugin_preset_load).cast()
             } else if (id == CLAP_EXT_SURROUND || id == CLAP_EXT_SURROUND_COMPAT)

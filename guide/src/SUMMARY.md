@@ -22,6 +22,7 @@
 - [MIDI learn](midi-learn.md)
 - [Loading files](loading-files.md)
 - [Tempo sync](tempo.md)
+- [Working with the DAW](daw.md)
 - [Meters, scopes and spectra](meters.md)
 - [Double precision](double-precision.md)
 - [Surround and immersive audio](surround.md)

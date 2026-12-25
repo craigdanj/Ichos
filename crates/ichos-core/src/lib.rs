@@ -13,6 +13,7 @@
 
 pub mod audio_thread;
 mod buffer;
+mod control_pages;
 pub mod cpu;
 mod editor;
 mod event;
@@ -36,6 +37,7 @@ pub mod voices;
 pub mod wrapper;
 
 pub use buffer::{Buffer, MAX_CHANNELS, OwnedBuffer, Sample, convert};
+pub use control_pages::ControlPage;
 pub use cpu::{LoadStats, ProcessLoad, Profile};
 pub use editor::{
     DirectHost, Editor, EditorError, EditorWindow, GuiHost, ParamEdit, ParentWindow, QueuedHost,

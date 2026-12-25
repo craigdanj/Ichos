@@ -1,4 +1,4 @@
-use crate::{Buffer, ChannelLayout, Editor, Event, EventOutput, Preset, Transport};
+use crate::{Buffer, ChannelLayout, ControlPage, Editor, Event, EventOutput, Preset, Transport};
 use ichos_params::Params;
 use std::sync::Arc;
 
@@ -329,6 +329,14 @@ pub trait Plugin: Default + Send + 'static {
     /// project. Called once, on the main thread, right after [`Plugin::editor`].
     fn state(&mut self) -> Option<Arc<dyn PluginState>> {
         None
+    }
+
+    /// Which parameters go together on a hardware controller's eight knobs.
+    /// Put the most played ones on the first page. Without any, wrappers give
+    /// every parameter a knob, in order. Called once, on the main thread,
+    /// right after [`Plugin::state`]. CLAP only: no other format has it.
+    fn control_pages(&self) -> Vec<ControlPage> {
+        Vec::new()
     }
 
     /// Processing delay in samples, so hosts can compensate for it.
