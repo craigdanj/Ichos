@@ -451,6 +451,17 @@ fn behaves_like_a_vst3_plugin() {
         assert_eq!((x.noteId, x.value), (7, 0.75));
         drop(sent);
 
+        // A controller move and automation later in the block don't hold back
+        // the note: it still lands on sample 5.
+        let later = changes(vec![(level_id, vec![(8, 0.5)]), (cc7, vec![(12, 0.5)])]);
+        data.inputEvents = input_events.as_ptr();
+        data.inputParameterChanges = later.as_ptr();
+        assert_eq!(processor.process(&mut data), kResultOk);
+        assert_eq!(left, expected_left);
+        data.inputEvents = std::ptr::null_mut();
+        data.inputParameterChanges = to_zero.as_ptr();
+        assert_eq!(processor.process(&mut data), kResultOk);
+
         // State round trip through a stream that only reads 7 bytes at a time.
         assert_eq!(controller.setParamNormalized(mode_id, 0.75), kResultOk);
         let stream = ComWrapper::new(Stream(RefCell::new((Vec::new(), 0))));

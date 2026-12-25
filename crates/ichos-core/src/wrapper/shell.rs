@@ -52,6 +52,8 @@ pub struct Shell<P: Plugin> {
     frames: usize,
     events: Vec<Event>,
     segment_events: Vec<Event>,
+    /// `(time, position)` of each event, for sorting them without allocating.
+    event_order: Vec<(u32, u32)>,
     params: Vec<ParamChange>,
     /// `(time, hash, normalized)` set by mapped MIDI controllers this block.
     midi_changes: Vec<(u32, u32, f32)>,
@@ -86,6 +88,7 @@ impl<P: Plugin> Shell<P> {
             frames: 0,
             events: Vec::with_capacity(MAX_EVENTS),
             segment_events: Vec::with_capacity(MAX_EVENTS),
+            event_order: Vec::with_capacity(MAX_EVENTS),
             params: Vec::with_capacity(MAX_PARAM_CHANGES),
             midi_changes: Vec::with_capacity(MAX_PARAM_CHANGES),
             output: EventOutput::with_capacity(MAX_EVENTS),
@@ -257,7 +260,8 @@ impl<P: Plugin> Shell<P> {
         (channel < self.side.channel_count()).then(|| &mut self.side.channel_mut(channel)[..frames])
     }
 
-    /// Queues an event. Host events arrive in time order; keep it.
+    /// Queues an event, in any order: [`run`](Self::run) sorts them by time.
+    /// Events at the same time keep the order they were queued in.
     ///
     /// A control change linked in the MIDI map becomes a parameter change
     /// instead (see [`Shell::midi_param_changes`]).
@@ -313,6 +317,27 @@ impl<P: Plugin> Shell<P> {
         status
     }
 
+    /// Puts the queued events in time order. VST3 sends controllers and notes
+    /// separately, so they're queued one list after the other. Real-time safe.
+    fn sort_events(&mut self) {
+        if self.events.is_sorted_by_key(|e| e.time) {
+            return;
+        }
+        // The standard stable sort allocates, so sort by time and position
+        // and copy the events over in that order.
+        self.event_order.clear();
+        self.event_order
+            .extend((0u32..).zip(&self.events).map(|(i, e)| (e.time, i)));
+        self.event_order.sort_unstable();
+        self.segment_events.clear();
+        self.segment_events.extend(
+            self.event_order
+                .iter()
+                .map(|&(_, i)| self.events[i as usize]),
+        );
+        std::mem::swap(&mut self.events, &mut self.segment_events);
+    }
+
     fn run_block(&mut self, transport: Transport) -> ProcessStatus {
         let Some(config) = self.config else {
             return ProcessStatus::Error("not prepared");
@@ -324,6 +349,7 @@ impl<P: Plugin> Shell<P> {
         if !self.params.is_sorted_by_key(|c| c.time) {
             self.params.sort_unstable_by_key(|c| c.time);
         }
+        self.sort_events();
 
         let mut status = ProcessStatus::Sleep;
         let mut start = 0usize;
@@ -750,6 +776,50 @@ mod tests {
             s.output_events(),
             &[Event::new(1, note), Event::new(5, note)]
         );
+    }
+
+    #[test]
+    fn events_queued_out_of_order_are_sorted_by_time() {
+        let note = |key| EventKind::NoteOn {
+            channel: 0,
+            key,
+            velocity: 1.0,
+            note_id: -1,
+        };
+        let bend = |value| EventKind::PitchBend { channel: 0, value };
+        // controllers first, then notes, as the VST3 wrapper queues them
+        let mut s = shell();
+        s.begin(16);
+        s.push_event(Event::new(0, bend(0.1)));
+        s.push_event(Event::new(12, bend(0.2)));
+        s.push_event(Event::new(0, note(1)));
+        s.push_event(Event::new(0, note(2)));
+        s.push_event(Event::new(5, note(3)));
+        s.push_param(8, stable_hash("level"), 1.0);
+        s.run(Transport::default());
+        assert_eq!(
+            s.output_events(),
+            &[
+                Event::new(0, bend(0.1)),
+                Event::new(0, note(1)),
+                Event::new(0, note(2)),
+                Event::new(5, note(3)),
+                Event::new(12, bend(0.2)),
+            ],
+            "on time, and in the order queued when at the same time"
+        );
+
+        // a full queue, too many to sort without some care: nothing is lost
+        s.begin(16);
+        for i in 0..MAX_EVENTS as u32 {
+            s.push_event(Event::new(15 - i % 16, note((i % 128) as u8)));
+        }
+        let (events, order) = (s.events.capacity(), s.event_order.capacity());
+        s.run(Transport::default());
+        assert_eq!(s.output_events().len(), MAX_EVENTS);
+        assert!(s.output_events().is_sorted_by_key(|e| e.time));
+        assert_eq!(s.events.capacity(), events, "no reallocation");
+        assert_eq!(s.event_order.capacity(), order, "no reallocation");
     }
 
     /// A MIDI effect: transposes notes up an octave.

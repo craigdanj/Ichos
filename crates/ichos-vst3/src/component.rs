@@ -564,8 +564,8 @@ impl<P: Plugin> Component<P> {
             }
         }
 
-        // Note events. (MIDI controller events were queued above, so the
-        // list may be slightly out of order; the shell keeps per-segment order.)
+        // Note events. MIDI controller events were queued above; the shell
+        // sorts them all by time.
         if let Some(events) = unsafe { ComRef::from_raw(data.inputEvents) } {
             for i in 0..unsafe { events.getEventCount() } {
                 let mut e: vst3::Steinberg::Vst::Event = unsafe { std::mem::zeroed() };
