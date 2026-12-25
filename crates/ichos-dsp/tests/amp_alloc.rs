@@ -7,20 +7,23 @@
 use ichos_dsp::Gate;
 use ichos_dsp::fx::{CabinetIr, CabinetStage, DelaySettings, IrOptions, StereoDelay};
 use std::alloc::{GlobalAlloc, Layout, System};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::cell::Cell;
 
 struct Counting;
 
-static CALLS: AtomicUsize = AtomicUsize::new(0);
+thread_local! {
+    /// This thread's only: the test harness has its own running.
+    static CALLS: Cell<usize> = const { Cell::new(0) };
+}
 
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        CALLS.fetch_add(1, Ordering::SeqCst);
+        CALLS.with(|c| c.set(c.get() + 1));
         unsafe { System.alloc(layout) }
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        CALLS.fetch_add(1, Ordering::SeqCst);
+        CALLS.with(|c| c.set(c.get() + 1));
         unsafe { System.dealloc(ptr, layout) }
     }
 }
@@ -43,7 +46,7 @@ fn amp_blocks_do_not_allocate() {
     let mut leaving: Vec<CabinetIr> = Vec::with_capacity(32);
     let (mut l, mut r) = (vec![0.0f32; 1_000], vec![0.0f32; 1_000]);
 
-    let before = CALLS.load(Ordering::SeqCst);
+    let before = CALLS.with(Cell::get);
     for i in 0..600 {
         let n = [1, 64, 1_000, 333][i % 4];
         l[..n].iter_mut().for_each(|x| *x += 0.1);
@@ -70,6 +73,6 @@ fn amp_blocks_do_not_allocate() {
             gate.reset();
         }
     }
-    assert_eq!(CALLS.load(Ordering::SeqCst), before);
+    assert_eq!(CALLS.with(Cell::get), before);
     assert!(leaving.len() >= 9, "they were replaced: {}", leaving.len());
 }

@@ -5,20 +5,23 @@
 
 use ichos_dsp::{ConvolutionReverb, Convolver, Impulse};
 use std::alloc::{GlobalAlloc, Layout, System};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::cell::Cell;
 
 struct Counting;
 
-static CALLS: AtomicUsize = AtomicUsize::new(0);
+thread_local! {
+    /// This thread's only: the test harness has its own running.
+    static CALLS: Cell<usize> = const { Cell::new(0) };
+}
 
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        CALLS.fetch_add(1, Ordering::SeqCst);
+        CALLS.with(|c| c.set(c.get() + 1));
         unsafe { System.alloc(layout) }
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        CALLS.fetch_add(1, Ordering::SeqCst);
+        CALLS.with(|c| c.set(c.get() + 1));
         unsafe { System.dealloc(ptr, layout) }
     }
 }
@@ -43,7 +46,7 @@ fn processing_loading_and_retiring_do_not_allocate() {
     let (mut o1, mut o2) = (vec![0.0f32; 1000], vec![0.0f32; 1000]);
     let (mut l, mut r) = (vec![0.0f32; 1000], vec![0.0f32; 1000]);
 
-    let before = CALLS.load(Ordering::SeqCst);
+    let before = CALLS.with(Cell::get);
     let mut next = Some(next);
     let mut retired = None;
     for i in 0..200 {
@@ -59,7 +62,7 @@ fn processing_loading_and_retiring_do_not_allocate() {
     }
     conv.reset();
     reverb.reset();
-    assert_eq!(CALLS.load(Ordering::SeqCst), before);
+    assert_eq!(CALLS.with(Cell::get), before);
     assert!(
         retired.is_some(),
         "the crossfade finished and handed the old impulse back"

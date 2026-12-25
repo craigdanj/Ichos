@@ -6,20 +6,23 @@
 
 use ichos_dsp::{EqBand, EqShape};
 use std::alloc::{GlobalAlloc, Layout, System};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::cell::Cell;
 
 struct Counting;
 
-static CALLS: AtomicUsize = AtomicUsize::new(0);
+thread_local! {
+    /// This thread's only: the test harness has its own running.
+    static CALLS: Cell<usize> = const { Cell::new(0) };
+}
 
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        CALLS.fetch_add(1, Ordering::SeqCst);
+        CALLS.with(|c| c.set(c.get() + 1));
         unsafe { System.alloc(layout) }
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        CALLS.fetch_add(1, Ordering::SeqCst);
+        CALLS.with(|c| c.set(c.get() + 1));
         unsafe { System.dealloc(ptr, layout) }
     }
 }
@@ -40,7 +43,7 @@ fn setting_a_band_does_not_allocate() {
     ];
     let mut band = EqBand::new();
     let mut buf = [0.1f32; 64];
-    let before = CALLS.load(Ordering::SeqCst);
+    let before = CALLS.with(Cell::get);
     for shape in shapes {
         for i in 0..40 {
             let hz = 20.0 * 1.19f32.powi(i);
@@ -48,5 +51,5 @@ fn setting_a_band_does_not_allocate() {
             band.process_block(&mut buf);
         }
     }
-    assert_eq!(CALLS.load(Ordering::SeqCst), before);
+    assert_eq!(CALLS.with(Cell::get), before);
 }

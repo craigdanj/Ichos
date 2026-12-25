@@ -5,15 +5,18 @@
 
 use ichos_dsp::{Downsampler, Oversampler, Phase, Upsampler};
 use std::alloc::{GlobalAlloc, Layout, System};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::cell::Cell;
 
 struct Counting;
 
-static ALLOCS: AtomicUsize = AtomicUsize::new(0);
+thread_local! {
+    /// This thread's only: the test harness has its own running.
+    static ALLOCS: Cell<usize> = const { Cell::new(0) };
+}
 
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        ALLOCS.fetch_add(1, Ordering::SeqCst);
+        ALLOCS.with(|c| c.set(c.get() + 1));
         unsafe { System.alloc(layout) }
     }
 
@@ -32,7 +35,7 @@ fn processing_and_switching_factor_do_not_allocate() {
         let mut up = Upsampler::new(4, 16, phase);
         let mut down = Downsampler::new(4, 16, phase);
         let mut frame = [0.0f32; 16];
-        let before = ALLOCS.load(Ordering::SeqCst);
+        let before = ALLOCS.with(Cell::get);
         for factor in [1, 2, 4, 8, 16] {
             os.set_factor(factor);
             up.set_factor(factor);
@@ -45,6 +48,6 @@ fn processing_and_switching_factor_do_not_allocate() {
             }
             os.reset();
         }
-        assert_eq!(ALLOCS.load(Ordering::SeqCst), before, "{phase:?}");
+        assert_eq!(ALLOCS.with(Cell::get), before, "{phase:?}");
     }
 }
