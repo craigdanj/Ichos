@@ -28,12 +28,18 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev libx11-dev libxkbcommon-dev libgl1-mesa-dev
       - name: Format
         run: cargo fmt --all --check
+      # each step runs even if the one before failed, to report everything at once
       - name: Clippy
-        run: cargo clippy --workspace --all-targets
+        shell: bash
+        run: bash .github/annotate.sh cargo clippy --workspace --all-targets --keep-going
       - name: Test
-        run: cargo test --workspace
+        if: success() || failure()
+        shell: bash
+        run: bash .github/annotate.sh cargo test --workspace --no-fail-fast
       - name: Docs
-        run: cargo doc --workspace --no-deps
+        if: success() || failure()
+        shell: bash
+        run: bash .github/annotate.sh cargo doc --workspace --no-deps
         env:
           RUSTDOCFLAGS: -D warnings
 

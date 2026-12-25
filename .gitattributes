@@ -1,0 +1,2 @@
+# Windows checkouts must keep these runnable by bash
+*.sh text eol=lf
