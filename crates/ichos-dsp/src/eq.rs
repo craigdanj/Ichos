@@ -239,26 +239,31 @@ fn fitted(
 ) -> Option<([f64; 3], [f64; 2])> {
     let (magnitude, _, _) = prototype(shape, q, db);
     let lowest = (w0 / 64.0).min(PI / 64.0);
-    let points: Vec<(f64, [f64; 3])> = (0..=48)
-        .map(|i| {
-            let w = if i == 0 {
-                0.0
-            } else {
-                lowest * (PI / lowest).powf(f64::from(i - 1) / 47.0)
-            };
-            let phi = (w * 0.5).sin().powi(2);
-            (magnitude(w / w0), [1.0 - phi, phi, 4.0 * phi * (1.0 - phi)])
-        })
+    // On the stack: a band can be set on the audio thread.
+    let mut all = [(0.0, [0.0; 3]); 49];
+    let mut count = 0;
+    for i in 0..=48 {
+        let w = if i == 0 {
+            0.0
+        } else {
+            lowest * (PI / lowest).powf(f64::from(i - 1) / 47.0)
+        };
+        let phi = (w * 0.5).sin().powi(2);
+        let target = magnitude(w / w0);
         // where the response is zero (a high-pass at DC) there is no ratio to fit
-        .filter(|&(t, _)| t > 1e-12)
-        .collect();
+        if target > 1e-12 {
+            all[count] = (target, [1.0 - phi, phi, 4.0 * phi * (1.0 - phi)]);
+            count += 1;
+        }
+    }
+    let points = &all[..count];
     let dot = |a: [f64; 3], v: [f64; 3]| a[0] * v[0] + a[1] * v[1] + a[2] * v[2];
     let mut den = power_basis([1.0, start.1[0], start.1[1]]);
     let mut num = power_basis(start.0);
     for _ in 0..8 {
         // unknowns N0 N1 N2 D1 D2, with D0 fixed at 1
         let mut m = [[0.0f64; 6]; 5];
-        for &(t, v) in &points {
+        for &(t, v) in points {
             let weight = 1.0 / (t * dot(den, v) / den[0]).max(1e-12);
             let row = [v[0], v[1], v[2], -t * v[1], -t * v[2]];
             let rhs = t * v[0];
