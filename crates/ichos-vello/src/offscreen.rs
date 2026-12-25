@@ -17,7 +17,6 @@ use crate::ui::{Memory, Ui};
 use crate::{Theme, paint};
 use ichos_wgpu_baseview::wgpu;
 use std::path::Path;
-use std::sync::Mutex;
 use vello::{AaConfig, AaSupport, RenderParams, Renderer, RendererOptions};
 
 /// A rendered frame: RGBA pixels, row by row.
@@ -46,14 +45,17 @@ impl Snapshot {
 /// Draws one frame of `size` logical pixels at `scale` (2 for a Retina
 /// picture) with `draw`, as an editor would, and reads it back. No input
 /// reaches the widgets, and egui drawn with [`Ui::egui_in`] is left out.
-/// Returns `None` without a GPU. Pictures asked for on several threads are
-/// rendered one after another.
+/// Returns `None` without a GPU.
 pub fn render(
     size: (u32, u32),
     scale: f32,
     theme: Theme,
     draw: impl FnOnce(&mut Ui<'_>),
 ) -> Option<Snapshot> {
+    let instance = wgpu::Instance::default();
+    let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
+    let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).ok()?;
+
     let mut memory = Memory {
         theme,
         ..Memory::default()
@@ -98,14 +100,6 @@ pub fn render(
         (size.0 as f32 * scale).round() as u32,
         (size.1 as f32 * scale).round() as u32,
     );
-    // One at a time, from opening the GPU to closing it: a test suite asks
-    // for several pictures at once, which has crashed on Windows machines
-    // without a real GPU.
-    static GPU: Mutex<()> = Mutex::new(());
-    let _one_at_a_time = GPU.lock().unwrap_or_else(|e| e.into_inner());
-    let instance = wgpu::Instance::default();
-    let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
-    let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).ok()?;
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: None,
         size: wgpu::Extent3d {
