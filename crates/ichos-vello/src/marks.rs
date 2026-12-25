@@ -110,6 +110,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "renders on the GPU; run by hand to look at the marks"]
     fn marks_snapshot() {
         let states = [
             Automation::None,
