@@ -6,6 +6,7 @@
 use ichos_host::{PluginDescription, describe};
 use std::path::Path;
 use std::process::Command;
+use std::sync::OnceLock;
 
 const PLUGIN: &str = r#"
 #include <stdint.h>
@@ -106,7 +107,16 @@ __attribute__((visibility("default"))) const entry_t clap_entry = {{1, 2, 0}, in
 "#;
 
 /// Builds the plugin with `channels` (1 or 2); `None` without a C compiler.
+/// Compiled once each: the tests run side by side, and rewriting the file
+/// while another one loads it can hang the system's loader.
 pub fn half(channels: u32) -> Option<PluginDescription> {
+    static BUILT: [OnceLock<Option<PluginDescription>>; 2] = [OnceLock::new(), OnceLock::new()];
+    BUILT[channels as usize - 1]
+        .get_or_init(|| compile(channels))
+        .clone()
+}
+
+fn compile(channels: u32) -> Option<PluginDescription> {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("rack");
     std::fs::create_dir_all(&dir).unwrap();
     let name = if channels == 1 { " mono" } else { "" };

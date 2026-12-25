@@ -9,6 +9,7 @@ use ichos_host::sandbox::{Sandbox, Sandboxed};
 use ichos_host::{HostedPlugin, ProcessBuffers, describe};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 #[global_allocator]
@@ -116,7 +117,14 @@ static const void *get_factory(const char *id) { return strcmp(id, "clap.plugin-
 __attribute__((visibility("default"))) const entry_t clap_entry = {{1, 2, 0}, init, deinit, get_factory};
 "#;
 
+/// The plugin, compiled once: the tests run side by side, and rewriting the
+/// file while another one loads it can hang the system's loader.
 fn build() -> Option<PathBuf> {
+    static BUILT: OnceLock<Option<PathBuf>> = OnceLock::new();
+    BUILT.get_or_init(compile).clone()
+}
+
+fn compile() -> Option<PathBuf> {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("sandbox");
     std::fs::create_dir_all(&dir).unwrap();
     let src = dir.join("fragile.c");
