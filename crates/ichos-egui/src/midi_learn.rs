@@ -11,11 +11,16 @@ use std::time::Duration;
 /// controllers already linked, each with a way to forget it. While waiting
 /// for a controller the widget is outlined.
 ///
+/// Small dots in the widget's top corners show when the DAW automates the
+/// parameter (left) or has it on a hardware control (right), as the tooltip
+/// says; CLAP hosts can tell.
+///
 /// The built-in widgets ([`param_slider`](crate::param_slider) and friends)
-/// already call this; call it for your own. Does nothing where the host has
+/// already call this; call it for your own. There's no menu where the host has
 /// no MIDI input to learn from.
 pub fn midi_learn_menu(ui: &Ui, response: &Response, param: &dyn Param) {
     let host = gui_host(ui.ctx());
+    crate::marks::show(ui, response, param, &*host);
     let Some(map) = host.midi_map() else {
         return;
     };

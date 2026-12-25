@@ -10,6 +10,9 @@ use clap_sys::ext::audio_ports::*;
 use clap_sys::ext::latency::{CLAP_EXT_LATENCY, clap_host_latency, clap_plugin_latency};
 use clap_sys::ext::note_name::{CLAP_EXT_NOTE_NAME, clap_host_note_name, clap_plugin_note_name};
 use clap_sys::ext::note_ports::*;
+use clap_sys::ext::param_indication::{
+    CLAP_EXT_PARAM_INDICATION, CLAP_EXT_PARAM_INDICATION_COMPAT, clap_plugin_param_indication,
+};
 use clap_sys::ext::params::{
     CLAP_EXT_PARAMS, CLAP_PARAM_RESCAN_VALUES, clap_host_params, clap_plugin_params,
 };
@@ -93,6 +96,7 @@ pub(crate) struct Instance<P: Plugin> {
     pub ext_remote_controls: clap_plugin_remote_controls,
     pub ext_note_name: clap_plugin_note_name,
     pub ext_voice_info: clap_plugin_voice_info,
+    pub ext_param_indication: clap_plugin_param_indication,
     pub ext_gui: clap_sys::ext::gui::clap_plugin_gui,
     pub ext_preset_load: clap_plugin_preset_load,
     pub ext_surround: clap_sys::ext::surround::clap_plugin_surround,
@@ -175,6 +179,7 @@ impl<P: Plugin> Instance<P> {
             ext_remote_controls: crate::remote::vtable::<P>(),
             ext_note_name: crate::notes::vtable::<P>(),
             ext_voice_info: crate::voices::vtable::<P>(),
+            ext_param_indication: crate::indication::vtable::<P>(),
             ext_gui: crate::gui::vtable::<P>(),
             ext_surround: crate::surround::surround_vtable::<P>(),
             ext_ambisonic: crate::surround::ambisonic_vtable::<P>(),
@@ -291,7 +296,8 @@ impl<P: Plugin> Instance<P> {
             }
             gui_host = gui_host
                 .with_presets(table.preset_sync().clone())
-                .with_process_load(table.process_load().clone());
+                .with_process_load(table.process_load().clone())
+                .with_param_marks(table.param_marks().clone());
             let gui_host = Arc::new(gui_host);
 
             let _ = this.table.set(table.clone());
@@ -418,6 +424,8 @@ impl<P: Plugin> Instance<P> {
                 && this.timing.get().is_some_and(|t| t.voices().is_some())
             {
                 (&this.ext_voice_info as *const clap_plugin_voice_info).cast()
+            } else if id == CLAP_EXT_PARAM_INDICATION || id == CLAP_EXT_PARAM_INDICATION_COMPAT {
+                (&this.ext_param_indication as *const clap_plugin_param_indication).cast()
             } else if id == CLAP_EXT_PRESET_LOAD || id == CLAP_EXT_PRESET_LOAD_COMPAT {
                 (&this.ext_preset_load as *const clap_plugin_preset_load).cast()
             } else if (id == CLAP_EXT_SURROUND || id == CLAP_EXT_SURROUND_COMPAT)

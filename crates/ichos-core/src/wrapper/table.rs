@@ -40,6 +40,7 @@ pub struct ParamTable {
     midi: Arc<MidiMap>,
     presets: Arc<PresetSync>,
     load: Arc<crate::ProcessLoad>,
+    marks: Arc<crate::ParamMarks>,
 }
 
 // SAFETY: the pointers refer to data owned by `owner`, which is `Send + Sync`
@@ -97,6 +98,7 @@ impl ParamTable {
             midi: Arc::new(MidiMap::new()),
             presets: Arc::new(PresetSync::new()),
             load: Arc::new(crate::ProcessLoad::new()),
+            marks: Arc::default(),
         }
     }
 
@@ -155,6 +157,12 @@ impl ParamTable {
     /// [`super::Shell`] each block and shown by the editor.
     pub fn process_load(&self) -> &Arc<crate::ProcessLoad> {
         &self.load
+    }
+
+    /// What the DAW does with each parameter, set by the wrapper and shown by
+    /// the editor.
+    pub fn param_marks(&self) -> &Arc<crate::ParamMarks> {
+        &self.marks
     }
 
     /// The whole parameter set, for state saving.

@@ -1,4 +1,4 @@
-use crate::{MidiMap, PresetSync, ProcessLoad};
+use crate::{MidiMap, ParamMarks, PresetSync, ProcessLoad};
 use ichos_params::Param;
 use ichos_params::ParamHash;
 use std::sync::{Arc, Mutex};
@@ -185,6 +185,12 @@ pub trait GuiHost: Send + Sync {
         None
     }
 
+    /// Which parameters the DAW has on a hardware control or automates, for
+    /// widgets to show. `None` where the DAW can't say.
+    fn param_marks(&self) -> Option<&ParamMarks> {
+        None
+    }
+
     /// The editor changed [`presets`](Self::presets) (loaded, saved or
     /// deleted a preset), so the wrapper can tell the DAW.
     fn preset_changed(&self) {}
@@ -230,6 +236,7 @@ pub struct QueuedHost {
     midi_map: Option<Arc<MidiMap>>,
     presets: Option<Arc<PresetSync>>,
     load: Option<Arc<ProcessLoad>>,
+    marks: Option<Arc<ParamMarks>>,
 }
 
 impl std::fmt::Debug for QueuedHost {
@@ -248,6 +255,7 @@ impl QueuedHost {
             midi_map: None,
             presets: None,
             load: None,
+            marks: None,
         }
     }
 
@@ -266,6 +274,12 @@ impl QueuedHost {
     /// Offers `load` to the editor through [`GuiHost::process_load`].
     pub fn with_process_load(mut self, load: Arc<ProcessLoad>) -> Self {
         self.load = Some(load);
+        self
+    }
+
+    /// Offers `marks` to the editor through [`GuiHost::param_marks`].
+    pub fn with_param_marks(mut self, marks: Arc<ParamMarks>) -> Self {
+        self.marks = Some(marks);
         self
     }
 
@@ -310,6 +324,9 @@ impl GuiHost for QueuedHost {
     }
     fn process_load(&self) -> Option<&ProcessLoad> {
         self.load.as_deref()
+    }
+    fn param_marks(&self) -> Option<&ParamMarks> {
+        self.marks.as_deref()
     }
     fn preset_changed(&self) {
         (self.notify)();

@@ -412,7 +412,8 @@ impl<'a> Ui<'a> {
     /// For a widget of your own bound to `param`: a right-click in `rect`
     /// opens the parameter's menu (type a value, reset to default, MIDI
     /// learn), as on the built-in widgets, and the widget is outlined while
-    /// MIDI learn waits for a controller. Call it after handling the mouse.
+    /// MIDI learn waits for a controller. Small dots in its top corners show
+    /// when the DAW automates it or has it on a hardware control. Call it after handling the mouse.
     /// Without the `egui` feature it does nothing.
     pub fn param_menu(&mut self, param: &dyn Param, rect: Rect) {
         #[cfg(feature = "egui")]

@@ -61,6 +61,8 @@ mod keys;
 mod knob;
 pub mod layout;
 mod led;
+#[cfg(feature = "egui")]
+mod marks;
 mod meter;
 mod metering;
 mod mixer;

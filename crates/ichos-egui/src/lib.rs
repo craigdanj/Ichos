@@ -20,6 +20,7 @@ mod cpu;
 mod embed;
 mod file_dialog;
 mod keyboard;
+mod marks;
 mod midi_learn;
 mod mod_matrix;
 mod monitor;

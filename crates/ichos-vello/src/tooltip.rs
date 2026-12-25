@@ -19,8 +19,18 @@ const PAD: Vec2 = Vec2::new(10.0, 6.0);
 pub(crate) struct TipState {
     /// Asked for this frame: the area and its text.
     pub(crate) request: Option<(Rect, String)>,
+    /// What the DAW does with the parameter under the pointer, to say below
+    /// the widget's own tooltip.
+    pub(crate) marks: Option<(Rect, String)>,
     /// The area the pointer has been resting on, and since when.
     resting: Option<(Rect, Instant)>,
+}
+
+#[cfg(all(test, feature = "egui"))]
+impl TipState {
+    pub(crate) fn is_resting(&self) -> bool {
+        self.resting.is_some()
+    }
 }
 
 /// Splits `text` into lines no wider than `max`, keeping its own breaks.
@@ -51,7 +61,13 @@ pub(crate) fn finish(ui: &mut Ui<'_>) {
     let now = Instant::now();
     let input = ui.input();
     let (pointer, busy) = (input.pointer, input.primary_down || input.pressed.is_some());
-    let request = ui.memory_mut().tip.request.take();
+    let tip = &mut ui.memory_mut().tip;
+    let request = match (tip.request.take(), tip.marks.take()) {
+        (Some((rect, text)), Some((_, marks))) if !text.is_empty() => {
+            Some((rect, format!("{text}\n{marks}")))
+        }
+        (request, marks) => marks.or(request),
+    };
     #[cfg(feature = "egui")]
     let busy = busy || ui.memory_mut().popup.is_some();
     let Some((rect, text)) = request.filter(|(_, t)| !t.is_empty()) else {

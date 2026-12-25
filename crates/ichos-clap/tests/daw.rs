@@ -3,9 +3,12 @@
 #![allow(unsafe_code)]
 
 use clap_sys::audio_buffer::clap_audio_buffer;
+use clap_sys::color::clap_color;
 use clap_sys::events::*;
+use clap_sys::ext::gui::*;
 use clap_sys::ext::latency::*;
 use clap_sys::ext::note_name::*;
+use clap_sys::ext::param_indication::*;
 use clap_sys::ext::remote_controls::*;
 use clap_sys::ext::render::*;
 use clap_sys::ext::voice_info::*;
@@ -17,8 +20,8 @@ use clap_sys::process::clap_process;
 use clap_sys::version::CLAP_VERSION;
 use ichos_core::voices::VoiceInfo;
 use ichos_core::{
-    Buffer, ControlPage, NoteName, NoteNames, Plugin, PluginInfo, ProcessConfig, ProcessContext,
-    ProcessStatus,
+    Automation, Buffer, ControlPage, Editor, EditorError, EditorWindow, GuiHost, NoteName,
+    NoteNames, ParentWindow, Plugin, PluginInfo, ProcessConfig, ProcessContext, ProcessStatus,
 };
 use ichos_params::{IntParam, stable_hash};
 use std::cell::RefCell;
@@ -46,6 +49,38 @@ struct Probe {
 thread_local! {
     /// The names of the last probe made on this thread, for a test to change.
     static LAST_NAMES: RefCell<Arc<NoteNames>> = RefCell::default();
+}
+
+thread_local! {
+    /// What the last editor opened on this thread reaches its host with.
+    static EDITOR_HOST: RefCell<Option<Arc<dyn GuiHost>>> = const { RefCell::new(None) };
+}
+
+/// An editor without a window.
+struct NoEditor;
+
+impl Editor for NoEditor {
+    fn size(&self) -> (u32, u32) {
+        (100, 100)
+    }
+    fn run_window(&mut self, _: &str, _: Arc<dyn GuiHost>) -> Result<(), EditorError> {
+        Ok(())
+    }
+    fn attach(
+        &mut self,
+        _: ParentWindow,
+        host: Arc<dyn GuiHost>,
+        _: f64,
+    ) -> Result<Box<dyn EditorWindow>, EditorError> {
+        EDITOR_HOST.set(Some(host));
+        Ok(Box::new(NoEditor))
+    }
+}
+
+impl EditorWindow for NoEditor {
+    fn size(&self) -> (u32, u32) {
+        (100, 100)
+    }
 }
 
 impl Default for Probe {
@@ -90,6 +125,9 @@ impl Plugin for Probe {
             capacity: 16,
             overlapping: true,
         })
+    }
+    fn editor(&mut self) -> Option<Box<dyn Editor>> {
+        Some(Box::new(NoEditor))
     }
     fn latency_samples(&self) -> u32 {
         self.params.quality.value() as u32
@@ -444,4 +482,64 @@ fn the_voice_count_follows_the_settings() {
     daw.call_back();
     assert_eq!(daw.calls(), ["voices changed"]);
     assert_eq!(voices(), (1, 16, overlapping));
+}
+
+#[test]
+fn the_editor_sees_which_knobs_are_mapped_and_automated() {
+    let daw = Daw::new();
+    let gui: &clap_plugin_gui = daw.extension(CLAP_EXT_GUI);
+    let mut window: clap_window = unsafe { std::mem::zeroed() };
+    window.api = if cfg!(target_os = "macos") {
+        CLAP_WINDOW_API_COCOA.as_ptr()
+    } else if cfg!(windows) {
+        CLAP_WINDOW_API_WIN32.as_ptr()
+    } else {
+        CLAP_WINDOW_API_X11.as_ptr()
+    };
+    // never drawn in, only passed on
+    window.specific.ptr = std::ptr::dangling_mut();
+    unsafe {
+        assert!(gui.create.unwrap()(daw.plugin, window.api, false));
+        assert!(gui.set_parent.unwrap()(daw.plugin, &window));
+    }
+    let host = EDITOR_HOST.take().expect("the editor opened");
+    let mark = || host.param_marks().unwrap().get(stable_hash("quality"));
+    assert_eq!(mark(), None);
+
+    let ext: &clap_plugin_param_indication = daw.extension(CLAP_EXT_PARAM_INDICATION);
+    let (map, automate) = (ext.set_mapping.unwrap(), ext.set_automation.unwrap());
+    let quality = stable_hash("quality");
+    let orange = clap_color {
+        alpha: 255,
+        red: 255,
+        green: 140,
+        blue: 0,
+    };
+    let none = std::ptr::null();
+    unsafe {
+        map(daw.plugin, quality, true, &orange, c"K3".as_ptr(), none);
+        automate(
+            daw.plugin,
+            quality,
+            CLAP_PARAM_INDICATION_AUTOMATION_PLAYING,
+            std::ptr::null(),
+        );
+        map(daw.plugin, 12345, true, &orange, none, none); // no such parameter
+    }
+    let shown = mark().unwrap();
+    assert_eq!(shown.hardware.as_ref().unwrap().color, Some([255, 140, 0]));
+    assert_eq!(shown.automation, Automation::Playing);
+    assert_eq!(shown.text(), "On K3\nAutomation playing");
+
+    unsafe {
+        map(daw.plugin, quality, false, std::ptr::null(), none, none);
+        automate(
+            daw.plugin,
+            quality,
+            CLAP_PARAM_INDICATION_AUTOMATION_NONE,
+            std::ptr::null(),
+        );
+    }
+    assert_eq!(mark(), None);
+    unsafe { gui.destroy.unwrap()(daw.plugin) };
 }

@@ -55,3 +55,21 @@ fn voice_info(&self) -> Option<VoiceInfo> {
 
 It follows the settings: when the player switches to mono, the host hears
 about it. It's read after every block, so return something you already have.
+
+## Marks on mapped and automated knobs
+
+CLAP hosts can say which parameters are on a hardware control or have
+automation. The widgets of `ichos::gui` and `ichos-vello` show it with no code
+from you: a dot in the top right corner for a hardware control, in the color of
+its light, and one in the top left for automation. The automation dot is filled
+while it plays, a ring while it doesn't, and struck through when the player has
+taken over the knob. The tooltip says the same in words.
+
+Your own widgets get the dots with the menu: `midi_learn_menu` in egui,
+`ui.param_menu` in Vello. To draw them some other way, ask the editor's host:
+
+```rust,ignore
+if let Some(mark) = host.param_marks().and_then(|m| m.get(param.hash())) {
+    // mark.hardware, mark.automation, mark.text()
+}
+```

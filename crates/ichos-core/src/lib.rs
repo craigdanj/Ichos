@@ -26,6 +26,7 @@ pub mod mts;
 mod note_names;
 mod offline;
 pub mod oversampling;
+mod param_marks;
 mod plugin;
 pub mod preset;
 pub mod tempo;
@@ -54,6 +55,7 @@ pub use modulation::{ModMatrix, ModRoute, ModSource, ModSources};
 pub use note_names::{NoteName, NoteNames};
 pub use offline::{OfflineRender, Rendered, render, render_offline};
 pub use oversampling::Oversampling;
+pub use param_marks::{Automation, HardwareLink, ParamMark, ParamMarks};
 pub use plugin::{
     BYPASS_ID, Plugin, PluginInfo, PluginKind, PluginState, ProcessConfig, ProcessContext,
     ProcessStatus, Tail,

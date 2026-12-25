@@ -5,22 +5,30 @@ use crate::input::Input;
 use crate::text::Fonts;
 use crate::ui::{Memory, Ui};
 use emath::Pos2;
-use ichos_core::GuiHost;
+use ichos_core::{GuiHost, ParamMarks};
 use ichos_params::{FloatParam, FloatRange, Param};
 use std::sync::Mutex;
 
 /// Records the edits widgets send, and applies them.
 #[derive(Default)]
-pub(crate) struct Recorder(Mutex<Vec<String>>);
+pub(crate) struct Recorder(Mutex<Vec<String>>, ParamMarks);
 
 impl Recorder {
     /// The edits so far, emptying the record.
     pub(crate) fn take(&self) -> Vec<String> {
         std::mem::take(&mut self.0.lock().unwrap())
     }
+
+    #[cfg(feature = "egui")]
+    pub(crate) fn marks(&self) -> &ParamMarks {
+        &self.1
+    }
 }
 
 impl GuiHost for Recorder {
+    fn param_marks(&self) -> Option<&ParamMarks> {
+        Some(&self.1)
+    }
     fn begin_edit(&self, _: &dyn Param) {
         self.0.lock().unwrap().push("begin".into());
     }
@@ -47,6 +55,12 @@ impl Bench {
             memory: Memory::default(),
             fonts: Fonts::new(&[]),
         }
+    }
+
+    /// Whether the pointer rests where there's a tooltip to show.
+    #[cfg(feature = "egui")]
+    pub(crate) fn tip_rests(&self) -> bool {
+        self.memory.tip.is_resting()
     }
 
     /// Runs one 400×200 frame with `input`, drawing with `draw`.

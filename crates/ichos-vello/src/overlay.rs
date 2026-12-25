@@ -37,7 +37,8 @@ enum Kind {
 /// For a parameter widget, after it handled the mouse: a right-click in
 /// `rect` opens its menu, a click in `value_rect` (where it shows its value)
 /// opens a value entry, and either is shown while open. While MIDI learn
-/// waits for a controller for `param`, the widget is outlined.
+/// waits for a controller for `param`, the widget is outlined. Shows the
+/// DAW's marks on `param` too.
 pub(crate) fn param_popup(
     ui: &mut Ui<'_>,
     param: &dyn Param,
@@ -45,6 +46,7 @@ pub(crate) fn param_popup(
     rect: Rect,
     value_rect: Option<Rect>,
 ) {
+    crate::marks::show(ui, param, rect);
     let Some(ctx) = ui.egui_ctx() else {
         return;
     };
