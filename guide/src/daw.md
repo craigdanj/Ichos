@@ -24,3 +24,19 @@ Put what a player reaches for most on the first page: that's the one they get
 without touching anything. A page with more than eight parameters continues on
 another. CLAP hosts such as Bitwig Studio use these; the other formats have no
 equivalent.
+
+## Names for keys
+
+A drum machine's piano roll is easier to use when it says "Kick" and "Snare"
+rather than C1 and D1. Keep a `NoteNames` in the plugin and return it:
+
+```rust,ignore
+fn note_names(&self) -> Option<Arc<NoteNames>> {
+    Some(self.names.clone())
+}
+```
+
+Fill it with `NoteNames::new([NoteName::new(36, "Kick"), NoteName::new(38, "Snare")])`.
+When the player loads another kit, call `names.set(…)` from the editor or the
+loader's thread (not from `process`) and the DAW shows the new ones. Only CLAP
+plugins pass these on so far.

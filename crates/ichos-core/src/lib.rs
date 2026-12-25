@@ -23,6 +23,7 @@ pub mod midi_map;
 pub mod modulation;
 mod modulators;
 pub mod mts;
+mod note_names;
 mod offline;
 pub mod oversampling;
 mod plugin;
@@ -50,6 +51,7 @@ pub use layout::{ChannelLayout, Speaker};
 pub use loader::{LoadReceiver, LoadStatus, Loader, loader};
 pub use midi_map::{CcMapping, MidiMap};
 pub use modulation::{ModMatrix, ModRoute, ModSource, ModSources};
+pub use note_names::{NoteName, NoteNames};
 pub use offline::{OfflineRender, Rendered, render, render_offline};
 pub use oversampling::Oversampling;
 pub use plugin::{

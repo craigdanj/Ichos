@@ -1,4 +1,6 @@
-use crate::{Buffer, ChannelLayout, ControlPage, Editor, Event, EventOutput, Preset, Transport};
+use crate::{
+    Buffer, ChannelLayout, ControlPage, Editor, Event, EventOutput, NoteNames, Preset, Transport,
+};
 use ichos_params::Params;
 use std::sync::Arc;
 
@@ -337,6 +339,14 @@ pub trait Plugin: Default + Send + 'static {
     /// right after [`Plugin::state`]. CLAP only: no other format has it.
     fn control_pages(&self) -> Vec<ControlPage> {
         Vec::new()
+    }
+
+    /// What each key plays, for the DAW's piano roll: the drums of a kit, the
+    /// chords of a chord generator. Return the same `Arc` every time, and
+    /// change the names through it. Called once, on the main thread, right
+    /// after [`Plugin::state`]. CLAP only so far.
+    fn note_names(&self) -> Option<Arc<NoteNames>> {
+        None
     }
 
     /// Processing delay in samples, so hosts can compensate for it.

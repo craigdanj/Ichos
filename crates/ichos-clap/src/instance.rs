@@ -8,6 +8,7 @@ use clap_sys::ext::ambisonic::{
 };
 use clap_sys::ext::audio_ports::*;
 use clap_sys::ext::latency::{CLAP_EXT_LATENCY, clap_host_latency, clap_plugin_latency};
+use clap_sys::ext::note_name::{CLAP_EXT_NOTE_NAME, clap_host_note_name, clap_plugin_note_name};
 use clap_sys::ext::note_ports::*;
 use clap_sys::ext::params::{
     CLAP_EXT_PARAMS, CLAP_PARAM_RESCAN_VALUES, clap_host_params, clap_plugin_params,
@@ -31,7 +32,9 @@ use clap_sys::id::CLAP_INVALID_ID;
 use clap_sys::plugin::{clap_plugin, clap_plugin_descriptor};
 use clap_sys::process::*;
 use ichos_core::wrapper::{HostPage, ParamTable, Shell, Timing, WrapperParams, host_pages};
-use ichos_core::{Editor, Plugin, PluginState, ProcessStatus, QueuedHost, Tail, Transport};
+use ichos_core::{
+    Editor, NoteNames, Plugin, PluginState, ProcessStatus, QueuedHost, Tail, Transport,
+};
 use std::ffi::{CStr, c_char, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -42,6 +45,13 @@ use std::sync::{Arc, Mutex, OnceLock};
 pub(crate) struct HostExts {
     pub params: SendPtr<clap_host_params>,
     pub latency: SendPtr<clap_host_latency>,
+    pub note_name: SendPtr<clap_host_note_name>,
+}
+
+/// What to tell the host on the main thread, the next time it calls there.
+#[derive(Default)]
+pub(crate) struct News {
+    pub note_names: AtomicBool,
 }
 
 /// One plugin instance. `#[repr(C)]` with `clap_plugin` first so the host's
@@ -64,6 +74,8 @@ pub(crate) struct Instance<P: Plugin> {
     pub state: OnceLock<Option<Arc<dyn PluginState>>>,
     /// Knob pages for hardware controllers.
     pub pages: OnceLock<Vec<HostPage>>,
+    pub note_names: OnceLock<Option<Arc<NoteNames>>>,
+    pub news: Arc<News>,
     pub gui: Mutex<crate::gui::GuiState>,
     // Extension vtables live here because generic statics aren't possible.
     pub ext_params: clap_plugin_params,
@@ -74,6 +86,7 @@ pub(crate) struct Instance<P: Plugin> {
     pub ext_tail: clap_plugin_tail,
     pub ext_render: clap_plugin_render,
     pub ext_remote_controls: clap_plugin_remote_controls,
+    pub ext_note_name: clap_plugin_note_name,
     pub ext_gui: clap_sys::ext::gui::clap_plugin_gui,
     pub ext_preset_load: clap_plugin_preset_load,
     pub ext_surround: clap_sys::ext::surround::clap_plugin_surround,
@@ -127,6 +140,8 @@ impl<P: Plugin> Instance<P> {
             gui_host: OnceLock::new(),
             state: OnceLock::new(),
             pages: OnceLock::new(),
+            note_names: OnceLock::new(),
+            news: Arc::default(),
             gui: Mutex::new(crate::gui::GuiState::default()),
             ext_params: params::vtable::<P>(),
             ext_state: clap_plugin_state {
@@ -152,6 +167,7 @@ impl<P: Plugin> Instance<P> {
                 set: Some(Self::set_render_mode),
             },
             ext_remote_controls: crate::remote::vtable::<P>(),
+            ext_note_name: crate::notes::vtable::<P>(),
             ext_gui: crate::gui::vtable::<P>(),
             ext_surround: crate::surround::surround_vtable::<P>(),
             ext_ambisonic: crate::surround::ambisonic_vtable::<P>(),
@@ -167,6 +183,10 @@ impl<P: Plugin> Instance<P> {
 
     pub fn table(&self) -> Option<&Arc<ParamTable>> {
         self.table.get()
+    }
+
+    pub fn note_names(&self) -> Option<&NoteNames> {
+        self.note_names.get().and_then(|n| n.as_deref())
     }
 
     pub fn custom_state(&self) -> Option<&dyn PluginState> {
@@ -226,6 +246,7 @@ impl<P: Plugin> Instance<P> {
             let exts = HostExts {
                 params: unsafe { this.host_extension(CLAP_EXT_PARAMS) },
                 latency: unsafe { this.host_extension(CLAP_EXT_LATENCY) },
+                note_name: unsafe { this.host_extension(CLAP_EXT_NOTE_NAME) },
             };
             let _ = this.host_exts.set(exts);
 
@@ -234,6 +255,15 @@ impl<P: Plugin> Instance<P> {
             let table = Arc::new(table);
             let editor = plugin.editor();
             let _ = this.state.set(plugin.state());
+            let names = plugin.note_names();
+            if let Some(names) = &names {
+                let (host, news) = (this.host, this.news.clone());
+                names.listen(Some(Box::new(move || {
+                    news.note_names.store(true, Ordering::Relaxed);
+                    unsafe { request_callback(host) };
+                })));
+            }
+            let _ = this.note_names.set(names);
             let _ = this.pages.set(host_pages(plugin.control_pages(), &table));
 
             let (host, host_params) = (this.host, exts.params);
@@ -273,6 +303,11 @@ impl<P: Plugin> Instance<P> {
         }
         // SAFETY: created by Box::into_raw in `create`; the host calls destroy once.
         let instance = unsafe { Box::from_raw(plugin as *mut Instance<P>) };
+        // the names may outlive the plugin (on a loader's thread, say), but
+        // the host may not
+        if let Some(names) = instance.note_names() {
+            names.listen(None);
+        }
         let _ = catch_unwind(AssertUnwindSafe(move || drop(instance)));
     }
 
@@ -321,7 +356,20 @@ impl<P: Plugin> Instance<P> {
         })
     }
 
-    unsafe extern "C" fn on_main_thread(_: *const clap_plugin) {}
+    unsafe extern "C" fn on_main_thread(plugin: *const clap_plugin) {
+        with::<P, _>(plugin, (), |this| {
+            let Some(exts) = this.host_exts.get() else {
+                return;
+            };
+            if this.news.note_names.swap(false, Ordering::Relaxed) {
+                if let Some(ext) = unsafe { exts.note_name.0.as_ref() } {
+                    if let Some(changed) = ext.changed {
+                        unsafe { changed(this.host.0) };
+                    }
+                }
+            }
+        })
+    }
 
     unsafe extern "C" fn get_extension(
         plugin: *const clap_plugin,
@@ -349,6 +397,8 @@ impl<P: Plugin> Instance<P> {
                 (&this.ext_render as *const clap_plugin_render).cast()
             } else if id == CLAP_EXT_REMOTE_CONTROLS || id == CLAP_EXT_REMOTE_CONTROLS_COMPAT {
                 (&this.ext_remote_controls as *const clap_plugin_remote_controls).cast()
+            } else if id == CLAP_EXT_NOTE_NAME && this.note_names().is_some() {
+                (&this.ext_note_name as *const clap_plugin_note_name).cast()
             } else if id == CLAP_EXT_PRESET_LOAD || id == CLAP_EXT_PRESET_LOAD_COMPAT {
                 (&this.ext_preset_load as *const clap_plugin_preset_load).cast()
             } else if (id == CLAP_EXT_SURROUND || id == CLAP_EXT_SURROUND_COMPAT)
@@ -534,6 +584,19 @@ impl<P: Plugin> Instance<P> {
             if is_input { "Notes In" } else { "Notes Out" },
         );
         true
+    }
+}
+
+/// Asks for a call to `on_main_thread`. Any thread.
+///
+/// # Safety
+/// `host` must be live.
+unsafe fn request_callback(host: SendPtr<clap_host>) {
+    let host = host.get();
+    unsafe {
+        if let Some(request) = (*host).request_callback {
+            request(host);
+        }
     }
 }
 

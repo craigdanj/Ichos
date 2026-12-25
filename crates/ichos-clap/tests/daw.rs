@@ -5,6 +5,7 @@
 use clap_sys::audio_buffer::clap_audio_buffer;
 use clap_sys::events::*;
 use clap_sys::ext::latency::*;
+use clap_sys::ext::note_name::*;
 use clap_sys::ext::remote_controls::*;
 use clap_sys::ext::render::*;
 use clap_sys::factory::plugin_factory::{CLAP_PLUGIN_FACTORY_ID, clap_plugin_factory};
@@ -14,7 +15,8 @@ use clap_sys::plugin::clap_plugin;
 use clap_sys::process::clap_process;
 use clap_sys::version::CLAP_VERSION;
 use ichos_core::{
-    Buffer, ControlPage, Plugin, PluginInfo, ProcessConfig, ProcessContext, ProcessStatus,
+    Buffer, ControlPage, NoteName, NoteNames, Plugin, PluginInfo, ProcessConfig, ProcessContext,
+    ProcessStatus,
 };
 use ichos_params::{IntParam, stable_hash};
 use std::cell::RefCell;
@@ -34,7 +36,13 @@ struct ProbeParams {
 /// channel for one and the right for the other.
 struct Probe {
     params: Arc<ProbeParams>,
+    names: Arc<NoteNames>,
     prepared_offline: bool,
+}
+
+thread_local! {
+    /// The names of the last probe made on this thread, for a test to change.
+    static LAST_NAMES: RefCell<Arc<NoteNames>> = RefCell::default();
 }
 
 impl Default for Probe {
@@ -44,6 +52,10 @@ impl Default for Probe {
                 quality: IntParam::new("quality", "Quality", 0, 0..=64),
             }),
             prepared_offline: false,
+            names: LAST_NAMES.with_borrow_mut(|last| {
+                *last = Arc::new(NoteNames::new([NoteName::new(36, "Kick")]));
+                last.clone()
+            }),
         }
     }
 }
@@ -64,6 +76,9 @@ impl Plugin for Probe {
             ControlPage::new("Main", ["quality"]),
             ControlPage::new("More", ["", "quality"]).in_section("Extra"),
         ]
+    }
+    fn note_names(&self) -> Option<Arc<NoteNames>> {
+        Some(self.names.clone())
     }
     fn latency_samples(&self) -> u32 {
         self.params.quality.value() as u32
@@ -107,14 +122,25 @@ unsafe extern "C" fn host_extension(_: *const clap_host, id: *const c_char) -> *
         changed: Some(latency_changed),
     };
     let id = unsafe { CStr::from_ptr(id) };
+    static NOTE_NAME: clap_host_note_name = clap_host_note_name {
+        changed: Some(names_changed),
+    };
     if id == CLAP_EXT_LATENCY {
         (&raw const LATENCY).cast()
+    } else if id == CLAP_EXT_NOTE_NAME {
+        (&raw const NOTE_NAME).cast()
     } else {
         std::ptr::null()
     }
 }
 unsafe extern "C" fn latency_changed(host: *const clap_host) {
     unsafe { call(host, "latency changed") };
+}
+unsafe extern "C" fn names_changed(host: *const clap_host) {
+    unsafe { call(host, "note names changed") };
+}
+unsafe extern "C" fn callback(host: *const clap_host) {
+    unsafe { call(host, "callback") };
 }
 unsafe extern "C" fn restart(host: *const clap_host) {
     unsafe { call(host, "restart") };
@@ -134,7 +160,7 @@ impl Daw {
             get_extension: Some(host_extension),
             request_restart: Some(restart),
             request_process: Some(nothing),
-            request_callback: Some(nothing),
+            request_callback: Some(callback),
         });
         let entry = ichos_clap::entry::<Probe>();
         let plugin = unsafe {
@@ -162,6 +188,11 @@ impl Daw {
             assert!(!ext.is_null(), "{id:?}");
             &*ext.cast()
         }
+    }
+
+    /// The call the plugin asks for with "callback".
+    fn call_back(&self) {
+        unsafe { (*self.plugin).on_main_thread.unwrap()(self.plugin) };
     }
 
     fn activate(&self) {
@@ -252,6 +283,19 @@ impl Daw {
     }
 }
 
+impl Daw {
+    /// Destroys the plugin and returns the record of its calls, which the
+    /// host still keeps.
+    fn finish(mut self) -> Box<Calls> {
+        unsafe { (*self.plugin).destroy.unwrap()(self.plugin) };
+        self.plugin = std::ptr::null();
+        let calls = std::mem::take(&mut self.calls);
+        // a late call would use the host: keep it
+        std::mem::forget(self);
+        calls
+    }
+}
+
 impl Drop for Daw {
     fn drop(&mut self) {
         unsafe { (*self.plugin).destroy.unwrap()(self.plugin) };
@@ -329,4 +373,34 @@ fn controllers_get_the_plugins_knob_pages() {
         [CLAP_INVALID_ID, stable_hash("quality"), CLAP_INVALID_ID]
     );
     assert!(!unsafe { pages.get.unwrap()(daw.plugin, 2, &mut page) });
+}
+
+#[test]
+fn keys_have_names_that_can_change() {
+    let daw = Daw::new();
+    let ext: &clap_plugin_note_name = daw.extension(CLAP_EXT_NOTE_NAME);
+    let names = || -> Vec<(String, i16, i16)> {
+        (0..unsafe { ext.count.unwrap()(daw.plugin) })
+            .map(|i| {
+                let mut name: clap_note_name = unsafe { std::mem::zeroed() };
+                assert!(unsafe { ext.get.unwrap()(daw.plugin, i, &mut name) });
+                (text(&name.name).to_owned(), name.key, name.channel)
+            })
+            .collect()
+    };
+    assert_eq!(names(), [("Kick".to_owned(), 36, -1)]);
+
+    // another kit; the host hears when it next calls on the main thread
+    let held = LAST_NAMES.with_borrow(|n| n.clone());
+    held.set([NoteName::new(38, "Snare").on_channel(9)]);
+    assert_eq!(daw.calls(), ["callback"]);
+    daw.call_back();
+    daw.call_back();
+    assert_eq!(daw.calls(), ["note names changed"], "said once");
+    assert_eq!(names(), [("Snare".to_owned(), 38, 9)]);
+
+    // a loader that finishes after the plugin is gone doesn't call the host
+    let calls = daw.finish();
+    held.set([]);
+    assert_eq!(*calls.borrow(), [""; 0]);
 }

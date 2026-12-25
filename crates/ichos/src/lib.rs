@@ -67,9 +67,9 @@ pub mod prelude {
     /// arpeggiators; `EnumParam<NoteValue>` makes a sync-rate parameter.
     pub use crate::tempo::{Feel, NoteValue};
     pub use crate::{
-        Buffer, ControlPage, Editor, Event, EventKind, EventOutput, NoteExpression, Oversampling,
-        Plugin, PluginInfo, PluginKind, ProcessConfig, ProcessContext, ProcessStatus, Tail,
-        Transport,
+        Buffer, ControlPage, Editor, Event, EventKind, EventOutput, NoteExpression, NoteName,
+        NoteNames, Oversampling, Plugin, PluginInfo, PluginKind, ProcessConfig, ProcessContext,
+        ProcessStatus, Tail, Transport,
     };
     pub use std::sync::Arc;
 }
