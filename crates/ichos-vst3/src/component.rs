@@ -701,6 +701,7 @@ impl<P: Plugin> Component<P> {
         }
 
         let transport = unsafe { transport(data.processContext) };
+        shell.set_realtime(data.processMode != ProcessModes_::kOffline as int32);
         shell.run(transport);
         if shell.latency_moved() {
             self.shared.latency_news.store(true, Ordering::Relaxed);

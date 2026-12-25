@@ -61,6 +61,7 @@ pub struct Shell<P: Plugin> {
     segment_output: EventOutput,
     config: Option<ProcessConfig>,
     timing: Arc<super::Timing>,
+    realtime: bool,
     /// The last block changed the latency.
     latency_moved: bool,
     failed: bool,
@@ -98,6 +99,7 @@ impl<P: Plugin> Shell<P> {
             segment_output: EventOutput::with_capacity(MAX_EVENTS),
             config: None,
             timing: Arc::default(),
+            realtime: true,
             latency_moved: false,
             failed: false,
             runner: super::OversampledRunner::new(),
@@ -153,8 +155,15 @@ impl<P: Plugin> Shell<P> {
         self.timing
             .prepare(latency, self.runner.tail(self.plugin.tail()));
         self.latency_moved = false;
+        self.realtime = realtime;
         self.config = Some(config);
         true
+    }
+
+    /// Whether the blocks to come play live or are part of an offline render,
+    /// where the host says so between calls to [`prepare`](Self::prepare).
+    pub fn set_realtime(&mut self, realtime: bool) {
+        self.realtime = realtime;
     }
 
     pub fn config(&self) -> Option<ProcessConfig> {
@@ -455,6 +464,7 @@ impl<P: Plugin> Shell<P> {
             *slot = &self.side.channel(c)[range.clone()];
         }
         let bypassed = self.table.bypassed();
+        let realtime = self.realtime;
         let Self {
             plugin,
             main,
@@ -480,6 +490,7 @@ impl<P: Plugin> Shell<P> {
             sidechain: &side[..side_count],
             transport: transport.advanced(offset, sample_rate),
             sample_rate,
+            realtime,
             offset,
             failed,
             bypassed,
@@ -640,6 +651,7 @@ struct Segment<'a> {
     sidechain: &'a [&'a [f32]],
     transport: Transport,
     sample_rate: f64,
+    realtime: bool,
     offset: usize,
     failed: &'a mut bool,
     bypassed: bool,
@@ -664,6 +676,7 @@ impl Segment<'_> {
             sidechain,
             transport,
             sample_rate,
+            realtime,
             offset,
             failed,
             bypassed,
@@ -692,6 +705,7 @@ impl Segment<'_> {
                 sidechain,
                 transport,
                 sample_rate,
+                realtime,
             };
             match catch_unwind(AssertUnwindSafe(|| {
                 let _audio_thread = crate::audio_thread::enter();

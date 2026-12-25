@@ -15,6 +15,10 @@ use clap_sys::ext::params::{
 use clap_sys::ext::preset_load::{
     CLAP_EXT_PRESET_LOAD, CLAP_EXT_PRESET_LOAD_COMPAT, clap_plugin_preset_load,
 };
+use clap_sys::ext::render::{
+    CLAP_EXT_RENDER, CLAP_RENDER_OFFLINE, CLAP_RENDER_REALTIME, clap_plugin_render,
+    clap_plugin_render_mode,
+};
 use clap_sys::ext::state::{CLAP_EXT_STATE, clap_plugin_state};
 use clap_sys::ext::surround::{CLAP_EXT_SURROUND, CLAP_EXT_SURROUND_COMPAT, clap_plugin_surround};
 use clap_sys::ext::tail::{CLAP_EXT_TAIL, clap_plugin_tail};
@@ -27,6 +31,7 @@ use ichos_core::wrapper::{ParamTable, Shell, Timing, WrapperParams};
 use ichos_core::{Editor, Plugin, PluginState, ProcessStatus, QueuedHost, Tail, Transport};
 use std::ffi::{CStr, c_char, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 /// Host extension pointers, read once in `init`.
@@ -48,6 +53,8 @@ pub(crate) struct Instance<P: Plugin> {
     pub shell: Mutex<Option<Shell<P>>>,
     /// The shell's latency and tail, readable while it's busy.
     pub timing: OnceLock<Arc<Timing>>,
+    /// The host is exporting rather than playing live.
+    pub offline: AtomicBool,
     pub editor: Mutex<Option<Box<dyn Editor>>>,
     pub gui_host: OnceLock<Arc<QueuedHost>>,
     /// The plugin's own saved state ([`Plugin::state`]).
@@ -60,6 +67,7 @@ pub(crate) struct Instance<P: Plugin> {
     pub ext_note_ports: clap_plugin_note_ports,
     pub ext_latency: clap_plugin_latency,
     pub ext_tail: clap_plugin_tail,
+    pub ext_render: clap_plugin_render,
     pub ext_gui: clap_sys::ext::gui::clap_plugin_gui,
     pub ext_preset_load: clap_plugin_preset_load,
     pub ext_surround: clap_sys::ext::surround::clap_plugin_surround,
@@ -108,6 +116,7 @@ impl<P: Plugin> Instance<P> {
             params: OnceLock::new(),
             shell: Mutex::new(None),
             timing: OnceLock::new(),
+            offline: AtomicBool::new(false),
             editor: Mutex::new(None),
             gui_host: OnceLock::new(),
             state: OnceLock::new(),
@@ -130,6 +139,10 @@ impl<P: Plugin> Instance<P> {
             },
             ext_tail: clap_plugin_tail {
                 get: Some(Self::tail),
+            },
+            ext_render: clap_plugin_render {
+                has_hard_realtime_requirement: Some(Self::needs_realtime),
+                set: Some(Self::set_render_mode),
             },
             ext_gui: crate::gui::vtable::<P>(),
             ext_surround: crate::surround::surround_vtable::<P>(),
@@ -267,7 +280,8 @@ impl<P: Plugin> Instance<P> {
             };
             let first = shell.config().is_none();
             let before = shell.timing().prepared_latency();
-            if !shell.prepare(sample_rate, max as usize, true) {
+            let realtime = !this.offline.load(Ordering::Relaxed);
+            if !shell.prepare(sample_rate, max as usize, realtime) {
                 return false;
             }
             let changed = !first && shell.timing().prepared_latency() != before;
@@ -322,6 +336,8 @@ impl<P: Plugin> Instance<P> {
                 (&this.ext_latency as *const clap_plugin_latency).cast()
             } else if id == CLAP_EXT_TAIL {
                 (&this.ext_tail as *const clap_plugin_tail).cast()
+            } else if id == CLAP_EXT_RENDER {
+                (&this.ext_render as *const clap_plugin_render).cast()
             } else if id == CLAP_EXT_PRESET_LOAD || id == CLAP_EXT_PRESET_LOAD_COMPAT {
                 (&this.ext_preset_load as *const clap_plugin_preset_load).cast()
             } else if (id == CLAP_EXT_SURROUND || id == CLAP_EXT_SURROUND_COMPAT)
@@ -370,6 +386,7 @@ impl<P: Plugin> Instance<P> {
                     shell.config().map_or(48_000.0, |c| c.sample_rate),
                 )
             };
+            shell.set_realtime(!this.offline.load(Ordering::Relaxed));
             let status = shell.run(transport);
             if shell.latency_moved() {
                 this.request_restart();
@@ -400,6 +417,25 @@ impl<P: Plugin> Instance<P> {
                 Tail::Samples(n) => n.min(i32::MAX as u32 - 1),
                 Tail::Infinite => u32::MAX,
             }
+        })
+    }
+
+    /// Only for plugins tied to hardware, say, that can't render faster.
+    unsafe extern "C" fn needs_realtime(_: *const clap_plugin) -> bool {
+        false
+    }
+
+    unsafe extern "C" fn set_render_mode(
+        plugin: *const clap_plugin,
+        mode: clap_plugin_render_mode,
+    ) -> bool {
+        with::<P, _>(plugin, false, |this| {
+            if mode != CLAP_RENDER_REALTIME && mode != CLAP_RENDER_OFFLINE {
+                return false;
+            }
+            this.offline
+                .store(mode == CLAP_RENDER_OFFLINE, Ordering::Relaxed);
+            true
         })
     }
 

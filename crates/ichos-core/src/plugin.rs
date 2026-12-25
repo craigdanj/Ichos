@@ -143,7 +143,9 @@ pub struct ProcessConfig {
     pub max_block_frames: usize,
     pub input_channels: usize,
     pub output_channels: usize,
-    /// `false` during offline (faster than real time) rendering.
+    /// `false` during offline (faster than real time) rendering. Hosts may
+    /// switch later without preparing again: [`ProcessContext::realtime`] is
+    /// always up to date.
     pub realtime: bool,
 }
 
@@ -177,6 +179,9 @@ pub struct ProcessContext<'a> {
     pub sidechain: &'a [&'a [f32]],
     pub transport: Transport,
     pub sample_rate: f64,
+    /// `false` while the host renders offline (an export or a freeze), when
+    /// there's no deadline: a chance to use a slower, better method.
+    pub realtime: bool,
 }
 
 impl<'a> ProcessContext<'a> {
@@ -189,12 +194,19 @@ impl<'a> ProcessContext<'a> {
             sidechain: &[],
             transport: Transport::default(),
             sample_rate,
+            realtime: true,
         }
     }
 
     /// With the host's transport (tempo, position, playing).
     pub fn with_transport(mut self, transport: Transport) -> Self {
         self.transport = transport;
+        self
+    }
+
+    /// As a block of an offline render.
+    pub fn offline(mut self) -> Self {
+        self.realtime = false;
         self
     }
 

@@ -207,6 +207,7 @@ impl OversampledRunner {
                 sidechain: &side_table[..side_count],
                 transport,
                 sample_rate: context.sample_rate * f as f64,
+                realtime: context.realtime,
             };
             plugin.process(os_buffer, &mut os_context)
         });

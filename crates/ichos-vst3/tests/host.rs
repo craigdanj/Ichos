@@ -27,6 +27,9 @@ struct TestParams {
     mode: IntParam,
 }
 
+/// The right channel's last sample in an offline render.
+const OFFLINE: f32 = 0.125;
+
 /// Writes `level` to the output, adds 1.0 on samples with a note-on, and
 /// echoes CC events out as MIDI.
 struct Probe {
@@ -75,6 +78,9 @@ impl Plugin for Probe {
         let level = self.params.level.value();
         for c in buffer.channels_mut() {
             c.fill(level);
+        }
+        if !ctx.realtime {
+            *buffer.channel_mut(1).last_mut().unwrap() = OFFLINE;
         }
         for e in ctx.events {
             match e.kind {
@@ -460,6 +466,15 @@ fn behaves_like_a_vst3_plugin() {
         assert_eq!(left, expected_left);
         data.inputEvents = std::ptr::null_mut();
         data.inputParameterChanges = to_zero.as_ptr();
+        assert_eq!(processor.process(&mut data), kResultOk);
+
+        // A host switches to an offline render between blocks.
+        assert_eq!(processor.process(&mut data), kResultOk);
+        assert_eq!(right[15], 0.0);
+        data.processMode = ProcessModes_::kOffline as i32;
+        assert_eq!(processor.process(&mut data), kResultOk);
+        assert_eq!(right[15], OFFLINE);
+        data.processMode = ProcessModes_::kRealtime as i32;
         assert_eq!(processor.process(&mut data), kResultOk);
 
         // State round trip through a stream that only reads 7 bytes at a time.

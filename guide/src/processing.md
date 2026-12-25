@@ -180,6 +180,15 @@ oversampled rate; the wrapper converts them. Oversampled plugins process in
 To oversample only part of your processing, use `ichos::dsp::Oversampler`
 around that part instead.
 
+## Exports
+
+`context.realtime` is `false` while the DAW renders offline (an export, a
+bounce, a freeze). There's no deadline then, so it's the moment for a slower,
+better method: more oversampling, a finer interpolation. Keep the sound
+recognisably the same, since people mix by what they heard live, and keep the
+latency the same too. `ProcessConfig::realtime` says the same in `prepare`,
+but a DAW may switch without preparing again, so go by the context's.
+
 ## Latency and tail
 
 - `latency_samples()`: if your plugin delays its output (a look-ahead

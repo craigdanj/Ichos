@@ -123,6 +123,7 @@ pub fn render_offline<P: Plugin>(plugin: &mut P, job: &OfflineRender<'_>) -> Ren
                     ..job.transport.advanced(start, job.sample_rate)
                 },
                 sample_rate: job.sample_rate,
+                realtime: false,
             };
             {
                 let _audio_thread = crate::audio_thread::enter();

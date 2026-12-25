@@ -5,12 +5,13 @@
 use clap_sys::audio_buffer::clap_audio_buffer;
 use clap_sys::events::*;
 use clap_sys::ext::latency::*;
+use clap_sys::ext::render::*;
 use clap_sys::factory::plugin_factory::{CLAP_PLUGIN_FACTORY_ID, clap_plugin_factory};
 use clap_sys::host::clap_host;
 use clap_sys::plugin::clap_plugin;
 use clap_sys::process::clap_process;
 use clap_sys::version::CLAP_VERSION;
-use ichos_core::{Buffer, Plugin, PluginInfo, ProcessContext, ProcessStatus};
+use ichos_core::{Buffer, Plugin, PluginInfo, ProcessConfig, ProcessContext, ProcessStatus};
 use ichos_params::{IntParam, stable_hash};
 use std::cell::RefCell;
 use std::ffi::{CStr, c_char, c_void};
@@ -25,8 +26,11 @@ struct ProbeParams {
     quality: IntParam,
 }
 
+/// Plays 1 while prepared for, or processing, an offline render: the left
+/// channel for one and the right for the other.
 struct Probe {
     params: Arc<ProbeParams>,
+    prepared_offline: bool,
 }
 
 impl Default for Probe {
@@ -35,6 +39,7 @@ impl Default for Probe {
             params: Arc::new(ProbeParams {
                 quality: IntParam::new("quality", "Quality", 0, 0..=64),
             }),
+            prepared_offline: false,
         }
     }
 }
@@ -53,7 +58,19 @@ impl Plugin for Probe {
     fn latency_samples(&self) -> u32 {
         self.params.quality.value() as u32
     }
-    fn process(&mut self, _: &mut Buffer<'_, '_>, _: &mut ProcessContext<'_>) -> ProcessStatus {
+    fn prepare(&mut self, config: &ProcessConfig) -> bool {
+        self.prepared_offline = !config.realtime;
+        true
+    }
+    fn process(
+        &mut self,
+        buffer: &mut Buffer<'_, '_>,
+        context: &mut ProcessContext<'_>,
+    ) -> ProcessStatus {
+        buffer
+            .channel_mut(0)
+            .fill(self.prepared_offline as u8 as f32);
+        buffer.channel_mut(1).fill(!context.realtime as u8 as f32);
         ProcessStatus::Normal
     }
 }
@@ -154,7 +171,8 @@ impl Daw {
     }
 
     /// One block, setting parameters (by ID, to plain CLAP values) at its start.
-    fn block(&self, params: &[(&str, f64)]) {
+    /// Returns the first sample of each channel.
+    fn block(&self, params: &[(&str, f64)]) -> [f32; 2] {
         let events: Vec<clap_event_param_value> = params
             .iter()
             .map(|&(id, value)| clap_event_param_value {
@@ -220,6 +238,7 @@ impl Daw {
             out_events: &output,
         };
         unsafe { (*self.plugin).process.unwrap()(self.plugin, &process) };
+        [l[0], r[0]]
     }
 }
 
@@ -255,4 +274,27 @@ fn a_new_latency_restarts_the_plugin() {
     daw.deactivate();
     daw.activate();
     assert_eq!(daw.calls(), [""; 0]);
+}
+
+#[test]
+fn plugins_hear_about_offline_renders() {
+    let daw = Daw::new();
+    let render: &clap_plugin_render = daw.extension(CLAP_EXT_RENDER);
+    let set = |mode| unsafe { render.set.unwrap()(daw.plugin, mode) };
+    assert!(!unsafe { render.has_hard_realtime_requirement.unwrap()(daw.plugin) });
+    daw.activate();
+    assert_eq!(daw.block(&[]), [0.0, 0.0]);
+    // while it's running: each block says
+    assert!(set(CLAP_RENDER_OFFLINE));
+    assert_eq!(daw.block(&[]), [0.0, 1.0]);
+    // and from the start
+    daw.deactivate();
+    daw.activate();
+    assert_eq!(daw.block(&[]), [1.0, 1.0]);
+    assert!(!set(7));
+    assert!(set(CLAP_RENDER_REALTIME));
+    assert_eq!(daw.block(&[]), [1.0, 0.0]);
+    daw.deactivate();
+    daw.activate();
+    assert_eq!(daw.block(&[]), [0.0, 0.0]);
 }
