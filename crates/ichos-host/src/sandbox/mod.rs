@@ -206,10 +206,19 @@ impl Conn {
             {
                 Err(self.crash("the plugin stopped responding"))
             }
-            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => {
-                Err(self.crash("the plugin's helper exited"))
+            Err(e) => Err(self.lost(e)),
+        }
+    }
+
+    /// The connection broke: `crash`, saying why.
+    fn lost(&mut self, e: io::Error) -> HostError {
+        use io::ErrorKind::*;
+        // how a dead helper's end of the connection looks varies by system
+        match e.kind() {
+            UnexpectedEof | ConnectionReset | ConnectionAborted | BrokenPipe => {
+                self.crash("the plugin's helper exited")
             }
-            Err(e) => Err(self.crash(format!("lost the plugin's helper: {e}"))),
+            _ => self.crash(format!("lost the plugin's helper: {e}")),
         }
     }
 
@@ -219,7 +228,7 @@ impl Conn {
             return Err(self.stopped());
         };
         if let Err(e) = self.out.send(&mut &link.stream) {
-            return Err(self.crash(format!("lost the plugin's helper: {e}")));
+            return Err(self.lost(e));
         }
         self.receive()
     }
