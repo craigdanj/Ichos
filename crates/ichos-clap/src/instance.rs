@@ -26,6 +26,9 @@ use clap_sys::ext::render::{
 use clap_sys::ext::state::{CLAP_EXT_STATE, clap_plugin_state};
 use clap_sys::ext::surround::{CLAP_EXT_SURROUND, CLAP_EXT_SURROUND_COMPAT, clap_plugin_surround};
 use clap_sys::ext::tail::{CLAP_EXT_TAIL, clap_plugin_tail};
+use clap_sys::ext::voice_info::{
+    CLAP_EXT_VOICE_INFO, clap_host_voice_info, clap_plugin_voice_info,
+};
 use clap_sys::fixedpoint::{CLAP_BEATTIME_FACTOR, CLAP_SECTIME_FACTOR};
 use clap_sys::host::clap_host;
 use clap_sys::id::CLAP_INVALID_ID;
@@ -46,12 +49,14 @@ pub(crate) struct HostExts {
     pub params: SendPtr<clap_host_params>,
     pub latency: SendPtr<clap_host_latency>,
     pub note_name: SendPtr<clap_host_note_name>,
+    pub voice_info: SendPtr<clap_host_voice_info>,
 }
 
 /// What to tell the host on the main thread, the next time it calls there.
 #[derive(Default)]
 pub(crate) struct News {
     pub note_names: AtomicBool,
+    pub voices: AtomicBool,
 }
 
 /// One plugin instance. `#[repr(C)]` with `clap_plugin` first so the host's
@@ -87,6 +92,7 @@ pub(crate) struct Instance<P: Plugin> {
     pub ext_render: clap_plugin_render,
     pub ext_remote_controls: clap_plugin_remote_controls,
     pub ext_note_name: clap_plugin_note_name,
+    pub ext_voice_info: clap_plugin_voice_info,
     pub ext_gui: clap_sys::ext::gui::clap_plugin_gui,
     pub ext_preset_load: clap_plugin_preset_load,
     pub ext_surround: clap_sys::ext::surround::clap_plugin_surround,
@@ -168,6 +174,7 @@ impl<P: Plugin> Instance<P> {
             },
             ext_remote_controls: crate::remote::vtable::<P>(),
             ext_note_name: crate::notes::vtable::<P>(),
+            ext_voice_info: crate::voices::vtable::<P>(),
             ext_gui: crate::gui::vtable::<P>(),
             ext_surround: crate::surround::surround_vtable::<P>(),
             ext_ambisonic: crate::surround::ambisonic_vtable::<P>(),
@@ -247,6 +254,7 @@ impl<P: Plugin> Instance<P> {
                 params: unsafe { this.host_extension(CLAP_EXT_PARAMS) },
                 latency: unsafe { this.host_extension(CLAP_EXT_LATENCY) },
                 note_name: unsafe { this.host_extension(CLAP_EXT_NOTE_NAME) },
+                voice_info: unsafe { this.host_extension(CLAP_EXT_VOICE_INFO) },
             };
             let _ = this.host_exts.set(exts);
 
@@ -368,6 +376,13 @@ impl<P: Plugin> Instance<P> {
                     }
                 }
             }
+            if this.news.voices.swap(false, Ordering::Relaxed) {
+                if let Some(ext) = unsafe { exts.voice_info.0.as_ref() } {
+                    if let Some(changed) = ext.changed {
+                        unsafe { changed(this.host.0) };
+                    }
+                }
+            }
         })
     }
 
@@ -399,6 +414,10 @@ impl<P: Plugin> Instance<P> {
                 (&this.ext_remote_controls as *const clap_plugin_remote_controls).cast()
             } else if id == CLAP_EXT_NOTE_NAME && this.note_names().is_some() {
                 (&this.ext_note_name as *const clap_plugin_note_name).cast()
+            } else if id == CLAP_EXT_VOICE_INFO
+                && this.timing.get().is_some_and(|t| t.voices().is_some())
+            {
+                (&this.ext_voice_info as *const clap_plugin_voice_info).cast()
             } else if id == CLAP_EXT_PRESET_LOAD || id == CLAP_EXT_PRESET_LOAD_COMPAT {
                 (&this.ext_preset_load as *const clap_plugin_preset_load).cast()
             } else if (id == CLAP_EXT_SURROUND || id == CLAP_EXT_SURROUND_COMPAT)
@@ -451,6 +470,10 @@ impl<P: Plugin> Instance<P> {
             let status = shell.run(transport);
             if shell.latency_moved() {
                 this.request_restart();
+            }
+            if shell.voices_changed() {
+                this.news.voices.store(true, Ordering::Relaxed);
+                unsafe { request_callback(this.host) };
             }
             unsafe { write_outputs(process, shell, host_frames) };
             unsafe { write_output_events(process.out_events, shell, this.gui_host.get()) };

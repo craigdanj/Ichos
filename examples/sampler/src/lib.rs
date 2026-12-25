@@ -21,7 +21,7 @@ use ichos::gui::{
     FileDialog, Keyboard, create_editor, egui, file_slot, param_slider, scope, undo_buttons,
 };
 use ichos::prelude::*;
-use ichos::voices::{NoteState, Voice, VoiceConfig, Voices};
+use ichos::voices::{NoteState, Voice, VoiceConfig, VoiceInfo, Voices};
 use ichos::{
     EventReceiver, EventSender, LoadReceiver, LoadStatus, Loader, PluginState, event_queue, loader,
 };
@@ -557,6 +557,10 @@ impl Plugin for Sampler {
 
     fn state(&mut self) -> Option<Arc<dyn PluginState>> {
         Some(self.saved_path())
+    }
+
+    fn voice_info(&self) -> Option<VoiceInfo> {
+        Some(self.voices.info())
     }
 
     fn editor(&mut self) -> Option<Box<dyn Editor>> {

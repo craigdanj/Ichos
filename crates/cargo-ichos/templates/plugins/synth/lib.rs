@@ -7,7 +7,7 @@ mod editor;
 use ichos::Preset;
 use ichos::dsp::{Adsr, AdsrSettings, FilterMode, Oscillator, Smoother, Svf, Waveform};
 use ichos::prelude::*;
-use ichos::voices::{NoteState, Voice, VoiceConfig, Voices};
+use ichos::voices::{NoteState, Voice, VoiceConfig, VoiceInfo, Voices};
 
 /// The oscillator's shape.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -255,6 +255,10 @@ impl Plugin for __TYPE__ {
     }
 
     /// The editor, in `src/editor.rs`.
+    fn voice_info(&self) -> Option<VoiceInfo> {
+        Some(self.voices.info())
+    }
+
     fn editor(&mut self) -> Option<Box<dyn Editor>> {
         Some(editor::create(self.params.clone()))
     }

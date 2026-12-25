@@ -15,7 +15,7 @@ use ichos::modulation::{EnvelopeSettings, Lfo, LfoRate, LfoSettings, LfoTrigger,
 use ichos::modulation::{ModMatrix, ModRoute, ModSource, ModSources};
 use ichos::prelude::*;
 use ichos::tempo::LfoShape;
-use ichos::voices::{NoteState, Voice, VoiceConfig, Voices};
+use ichos::voices::{NoteState, Voice, VoiceConfig, VoiceInfo, Voices};
 use ichos::{EventReceiver, EventSender, event_queue};
 use ichos::{PluginState, Preset, PresetLibrary};
 use std::sync::Mutex;
@@ -440,6 +440,10 @@ impl Plugin for PolySynth {
         } else {
             ProcessStatus::Sleep
         }
+    }
+
+    fn voice_info(&self) -> Option<VoiceInfo> {
+        Some(self.voices.info())
     }
 
     fn editor(&mut self) -> Option<Box<dyn Editor>> {

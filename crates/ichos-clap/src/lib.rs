@@ -18,7 +18,7 @@
 //! What's supported: audio ports (main in/out + sidechain), note ports (CLAP
 //! notes and MIDI in, MIDI out), parameters with sample-accurate automation
 //! and GUI gestures, a bypass parameter, state, latency (which may change), tail, offline rendering, knob pages for
-//! hardware controllers, names for keys, presets in the
+//! hardware controllers, names for keys, voice counts, presets in the
 //! host's browser (preset discovery and preset-load), and (with an editor) the
 //! GUI extension.
 
@@ -34,6 +34,7 @@ mod remote;
 mod state;
 mod surround;
 mod util;
+mod voices;
 
 #[doc(hidden)]
 pub use clap_sys as sys;

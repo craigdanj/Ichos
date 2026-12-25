@@ -64,6 +64,7 @@ pub struct Shell<P: Plugin> {
     realtime: bool,
     /// The last block changed the latency.
     latency_moved: bool,
+    voices_changed: bool,
     failed: bool,
     /// Runs `process` at [`Plugin::OVERSAMPLING`].
     runner: super::OversampledRunner,
@@ -82,6 +83,8 @@ impl<P: Plugin> std::fmt::Debug for Shell<P> {
 
 impl<P: Plugin> Shell<P> {
     pub fn new(plugin: P, table: Arc<ParamTable>) -> Self {
+        let timing = Arc::<super::Timing>::default();
+        timing.follow_voices(plugin.voice_info());
         Self {
             plugin,
             table,
@@ -98,9 +101,10 @@ impl<P: Plugin> Shell<P> {
             output: EventOutput::with_capacity(MAX_EVENTS),
             segment_output: EventOutput::with_capacity(MAX_EVENTS),
             config: None,
-            timing: Arc::default(),
+            timing,
             realtime: true,
             latency_moved: false,
+            voices_changed: false,
             failed: false,
             runner: super::OversampledRunner::new(),
             dry: DryDelay::default(),
@@ -190,19 +194,26 @@ impl<P: Plugin> Shell<P> {
         self.latency_moved
     }
 
-    /// Reads the latency again, on the audio thread.
-    fn follow_latency(&mut self) {
+    /// Whether [`Plugin::voice_info`] changed during the last block.
+    pub fn voices_changed(&self) -> bool {
+        self.voices_changed
+    }
+
+    /// Reads the latency and voices again, on the audio thread.
+    fn follow_plugin(&mut self) {
         self.latency_moved = false;
+        self.voices_changed = false;
         if self.failed {
             return;
         }
         let plugin = &self.plugin;
-        let latency = catch_unwind(AssertUnwindSafe(|| {
+        let read = catch_unwind(AssertUnwindSafe(|| {
             let _audio_thread = crate::audio_thread::enter();
-            plugin.latency_samples()
+            (plugin.latency_samples(), plugin.voice_info())
         }));
-        if let Ok(latency) = latency {
+        if let Ok((latency, voices)) = read {
             self.latency_moved = self.timing.follow(self.runner.latency(latency));
+            self.voices_changed = self.timing.follow_voices(voices);
         }
     }
 
@@ -359,7 +370,7 @@ impl<P: Plugin> Shell<P> {
     pub fn run(&mut self, transport: Transport) -> ProcessStatus {
         let start = std::time::Instant::now();
         let status = self.run_block(transport);
-        self.follow_latency();
+        self.follow_plugin();
         if let Some(config) = self.config {
             self.table
                 .process_load()

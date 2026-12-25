@@ -8,12 +8,14 @@ use clap_sys::ext::latency::*;
 use clap_sys::ext::note_name::*;
 use clap_sys::ext::remote_controls::*;
 use clap_sys::ext::render::*;
+use clap_sys::ext::voice_info::*;
 use clap_sys::factory::plugin_factory::{CLAP_PLUGIN_FACTORY_ID, clap_plugin_factory};
 use clap_sys::host::clap_host;
 use clap_sys::id::CLAP_INVALID_ID;
 use clap_sys::plugin::clap_plugin;
 use clap_sys::process::clap_process;
 use clap_sys::version::CLAP_VERSION;
+use ichos_core::voices::VoiceInfo;
 use ichos_core::{
     Buffer, ControlPage, NoteName, NoteNames, Plugin, PluginInfo, ProcessConfig, ProcessContext,
     ProcessStatus,
@@ -30,6 +32,7 @@ use std::sync::Arc;
 struct ProbeParams {
     /// How many samples late the plugin says it is.
     quality: IntParam,
+    polyphony: IntParam,
 }
 
 /// Plays 1 while prepared for, or processing, an offline render: the left
@@ -50,6 +53,7 @@ impl Default for Probe {
         Self {
             params: Arc::new(ProbeParams {
                 quality: IntParam::new("quality", "Quality", 0, 0..=64),
+                polyphony: IntParam::new("polyphony", "Polyphony", 8, 0..=16),
             }),
             prepared_offline: false,
             names: LAST_NAMES.with_borrow_mut(|last| {
@@ -79,6 +83,13 @@ impl Plugin for Probe {
     }
     fn note_names(&self) -> Option<Arc<NoteNames>> {
         Some(self.names.clone())
+    }
+    fn voice_info(&self) -> Option<VoiceInfo> {
+        Some(VoiceInfo {
+            count: self.params.polyphony.value() as u32,
+            capacity: 16,
+            overlapping: true,
+        })
     }
     fn latency_samples(&self) -> u32 {
         self.params.quality.value() as u32
@@ -125,8 +136,13 @@ unsafe extern "C" fn host_extension(_: *const clap_host, id: *const c_char) -> *
     static NOTE_NAME: clap_host_note_name = clap_host_note_name {
         changed: Some(names_changed),
     };
+    static VOICE_INFO: clap_host_voice_info = clap_host_voice_info {
+        changed: Some(voices_changed),
+    };
     if id == CLAP_EXT_LATENCY {
         (&raw const LATENCY).cast()
+    } else if id == CLAP_EXT_VOICE_INFO {
+        (&raw const VOICE_INFO).cast()
     } else if id == CLAP_EXT_NOTE_NAME {
         (&raw const NOTE_NAME).cast()
     } else {
@@ -138,6 +154,9 @@ unsafe extern "C" fn latency_changed(host: *const clap_host) {
 }
 unsafe extern "C" fn names_changed(host: *const clap_host) {
     unsafe { call(host, "note names changed") };
+}
+unsafe extern "C" fn voices_changed(host: *const clap_host) {
+    unsafe { call(host, "voices changed") };
 }
 unsafe extern "C" fn callback(host: *const clap_host) {
     unsafe { call(host, "callback") };
@@ -403,4 +422,26 @@ fn keys_have_names_that_can_change() {
     let calls = daw.finish();
     held.set([]);
     assert_eq!(*calls.borrow(), [""; 0]);
+}
+
+#[test]
+fn the_voice_count_follows_the_settings() {
+    let daw = Daw::new();
+    let ext: &clap_plugin_voice_info = daw.extension(CLAP_EXT_VOICE_INFO);
+    let voices = || {
+        let mut info: clap_voice_info = unsafe { std::mem::zeroed() };
+        assert!(unsafe { ext.get.unwrap()(daw.plugin, &mut info) });
+        (info.voice_count, info.voice_capacity, info.flags)
+    };
+    let overlapping = CLAP_VOICE_INFO_SUPPORTS_OVERLAPPING_NOTES;
+    assert_eq!(voices(), (8, 16, overlapping), "before it's activated");
+    daw.activate();
+    daw.block(&[]);
+    assert_eq!(daw.calls(), [""; 0]);
+    daw.block(&[("polyphony", 1.0)]);
+    daw.block(&[]);
+    assert_eq!(daw.calls(), ["callback"]);
+    daw.call_back();
+    assert_eq!(daw.calls(), ["voices changed"]);
+    assert_eq!(voices(), (1, 16, overlapping));
 }

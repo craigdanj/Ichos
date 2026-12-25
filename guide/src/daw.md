@@ -40,3 +40,18 @@ Fill it with `NoteNames::new([NoteName::new(36, "Kick"), NoteName::new(38, "Snar
 When the player loads another kit, call `names.set(…)` from the editor or the
 loader's thread (not from `process`) and the DAW shows the new ones. Only CLAP
 plugins pass these on so far.
+
+## How many notes at once
+
+A CLAP host that modulates every note separately, as Bitwig Studio does, keeps
+its own set of voices and matches it to yours. An instrument built on `Voices`
+has the answer ready:
+
+```rust,ignore
+fn voice_info(&self) -> Option<VoiceInfo> {
+    Some(self.voices.info())
+}
+```
+
+It follows the settings: when the player switches to mono, the host hears
+about it. It's read after every block, so return something you already have.

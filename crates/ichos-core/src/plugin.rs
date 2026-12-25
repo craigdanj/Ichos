@@ -1,3 +1,4 @@
+use crate::voices::VoiceInfo;
 use crate::{
     Buffer, ChannelLayout, ControlPage, Editor, Event, EventOutput, NoteNames, Preset, Transport,
 };
@@ -257,7 +258,8 @@ pub const BYPASS_ID: &str = "ichos.bypass";
 /// Wrappers call [`Plugin::editor`] once, on the main thread, right after
 /// `Default`. [`Plugin::prepare`] and [`Plugin::tail`] run on the main thread
 /// while audio is stopped. [`Plugin::process`] and [`Plugin::reset`] run on
-/// the audio thread. [`Plugin::latency_samples`] runs on either.
+/// the audio thread. [`Plugin::latency_samples`] and [`Plugin::voice_info`]
+/// run on either.
 pub trait Plugin: Default + Send + 'static {
     const INFO: PluginInfo;
     type Params: Params;
@@ -346,6 +348,18 @@ pub trait Plugin: Default + Send + 'static {
     /// change the names through it. Called once, on the main thread, right
     /// after [`Plugin::state`]. CLAP only so far.
     fn note_names(&self) -> Option<Arc<NoteNames>> {
+        None
+    }
+
+    /// How many notes an instrument can play at once. With
+    /// [`Voices`](crate::voices::Voices), return its
+    /// [`info`](crate::voices::Voices::info).
+    ///
+    /// CLAP only: hosts that modulate each note separately (Bitwig Studio)
+    /// match their own voices to it. Read after [`Plugin::editor`], and again
+    /// after each block on the audio thread, so it may change with the
+    /// settings but must be quick and allocate nothing.
+    fn voice_info(&self) -> Option<VoiceInfo> {
         None
     }
 

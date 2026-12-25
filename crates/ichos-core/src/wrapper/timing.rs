@@ -1,9 +1,11 @@
-//! A plugin's latency and tail, for hosts to read while audio runs.
+//! A plugin's latency, tail and voices, for hosts to read while audio runs.
 
 use crate::Tail;
+use crate::voices::VoiceInfo;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};
 
-/// What a [`Shell`](super::Shell) last knew of its plugin's latency and tail.
+/// What a [`Shell`](super::Shell) last knew of its plugin's latency, tail and
+/// voices.
 /// Hosts ask for these at any time; reading them here instead of locking the
 /// shell can't hold up the audio thread.
 #[derive(Debug, Default)]
@@ -12,8 +14,13 @@ pub struct Timing {
     latency: AtomicU32,
     /// The samples, or one of the two values above any `u32`.
     tail: AtomicU64,
+    /// The count and capacity, 31 bits each, then `overlapping` and whether
+    /// there are any.
+    voices: AtomicU64,
 }
 
+/// The most voices that fit.
+const MOST: u32 = u32::MAX >> 1;
 const NO_TAIL: u64 = 0;
 const ENDLESS: u64 = u64::MAX;
 
@@ -35,6 +42,24 @@ impl Timing {
             ENDLESS => Tail::Infinite,
             n => Tail::Samples(n as u32),
         }
+    }
+
+    pub fn voices(&self) -> Option<VoiceInfo> {
+        let bits = self.voices.load(Relaxed);
+        (bits & 1 != 0).then_some(VoiceInfo {
+            count: (bits >> 33) as u32,
+            capacity: (bits >> 2) as u32 & MOST,
+            overlapping: bits & 2 != 0,
+        })
+    }
+
+    /// Notes the voices after a block; whether they're new.
+    pub(super) fn follow_voices(&self, voices: Option<VoiceInfo>) -> bool {
+        let bits = voices.map_or(0, |v| {
+            let (count, capacity) = (v.count.min(MOST), v.capacity.min(MOST));
+            (count as u64) << 33 | (capacity as u64) << 2 | (v.overlapping as u64) << 1 | 1
+        });
+        self.voices.swap(bits, Relaxed) != bits
     }
 
     pub(super) fn prepare(&self, latency: u32, tail: Tail) {

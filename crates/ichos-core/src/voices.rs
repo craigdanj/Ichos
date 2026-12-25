@@ -141,6 +141,20 @@ pub enum Glide {
     Legato,
 }
 
+/// How many notes a plugin can play at once, returned by
+/// [`Plugin::voice_info`](crate::Plugin::voice_info).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VoiceInfo {
+    /// Notes the current settings allow: 1 for a mono patch. Not how many are
+    /// sounding.
+    pub count: u32,
+    /// The most any settings allow.
+    pub capacity: u32,
+    /// Whether a key can sound several times over, each note told apart by
+    /// its ID. If not, the host ends a key's old note before a new one.
+    pub overlapping: bool,
+}
+
 /// How [`Voices`] behaves. Change it any time with [`Voices::set_config`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct VoiceConfig {
@@ -444,6 +458,20 @@ impl<V: Voice> Voices<V> {
 
     pub fn config(&self) -> &VoiceConfig {
         &self.config
+    }
+
+    /// How many notes the current settings can play at once, to return from
+    /// [`Plugin::voice_info`](crate::Plugin::voice_info).
+    pub fn info(&self) -> VoiceInfo {
+        VoiceInfo {
+            count: match self.config.mode {
+                VoiceMode::Poly => (self.config.polyphony / self.config.unison.max(1)).max(1),
+                VoiceMode::Mono | VoiceMode::Legato => 1,
+            } as u32,
+            capacity: self.slots.len() as u32,
+            // playing a key again takes over its voice
+            overlapping: false,
+        }
     }
 
     /// Changes the settings, for example from parameters once per block.
@@ -1404,5 +1432,30 @@ mod tests {
         v.set_tuning(&Tuning::equal());
         v.advance(50);
         assert!((pitches(&mut v)[0] - 64.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn info_counts_notes_not_voices() {
+        let config = VoiceConfig {
+            polyphony: 16,
+            ..VoiceConfig::default()
+        };
+        let mut v = Voices::new(config, 48_000.0, |_| Probe::default());
+        let mut counts = |config| {
+            v.set_config(config);
+            (v.info().count, v.info().capacity)
+        };
+        assert_eq!(counts(config), (16, 16));
+        let fewer = VoiceConfig {
+            polyphony: 8,
+            ..config
+        };
+        assert_eq!(counts(fewer), (8, 16));
+        assert_eq!(counts(VoiceConfig { unison: 3, ..fewer }), (2, 16));
+        let mono = VoiceConfig {
+            mode: VoiceMode::Mono,
+            ..config
+        };
+        assert_eq!(counts(mono), (1, 16));
     }
 }
