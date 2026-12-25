@@ -67,8 +67,26 @@ fn uri(ns: &str, name: &str) -> String {
 }
 
 fn file_uri(path: &Path) -> String {
+    path_to_uri(&path.to_string_lossy(), cfg!(windows))
+}
+
+/// `C:\a b` is `file:///C:/a%20b`, and `\\server\share` `file://server/share`.
+fn path_to_uri(path: &str, windows: bool) -> String {
     let mut s = String::from("file://");
-    for c in path.to_string_lossy().chars() {
+    let path = if windows {
+        // the prefix of canonical paths
+        let path = path
+            .strip_prefix(r"\\?\")
+            .unwrap_or(path)
+            .replace('\\', "/");
+        match path.strip_prefix("//") {
+            Some(share) => share.to_owned(),
+            None => format!("/{}", path.trim_start_matches('/')),
+        }
+    } else {
+        path.to_owned()
+    };
+    for c in path.chars() {
         match c {
             ' ' => s.push_str("%20"),
             '#' => s.push_str("%23"),
@@ -80,6 +98,10 @@ fn file_uri(path: &Path) -> String {
 }
 
 fn uri_path(uri: &str) -> Option<PathBuf> {
+    uri_to_path(uri, cfg!(windows)).map(PathBuf::from)
+}
+
+fn uri_to_path(uri: &str, windows: bool) -> Option<String> {
     let rest = uri.strip_prefix("file://")?;
     let rest = rest.strip_prefix("localhost").unwrap_or(rest);
     let mut out = Vec::new();
@@ -100,9 +122,11 @@ fn uri_path(uri: &str) -> Option<PathBuf> {
         i += 1;
     }
     let s = String::from_utf8_lossy(&out).into_owned();
-    #[cfg(windows)]
-    let s = s.trim_start_matches('/').to_owned();
-    Some(PathBuf::from(s))
+    Some(match s.strip_prefix('/') {
+        Some(path) if windows => path.replace('/', "\\"),
+        None if windows => format!(r"\\{}", s.replace('/', "\\")),
+        _ => s,
+    })
 }
 
 // ---- what a bundle says ----
@@ -1327,8 +1351,20 @@ mod tests {
 
     #[test]
     fn file_uris_round_trip() {
-        let p = Path::new("/a b/c#d%e.lv2/manifest.ttl");
-        assert_eq!(uri_path(&file_uri(p)).as_deref(), Some(p));
+        for (path, uri, windows) in [
+            (
+                "/a b/c#d%e.lv2/manifest.ttl",
+                "file:///a%20b/c%23d%25e.lv2/manifest.ttl",
+                false,
+            ),
+            (r"C:\a b\c.lv2", "file:///C:/a%20b/c.lv2", true),
+            (r"\\server\share\c.lv2", "file://server/share/c.lv2", true),
+        ] {
+            assert_eq!(path_to_uri(path, windows), uri);
+            assert_eq!(uri_to_path(uri, windows).as_deref(), Some(path));
+        }
+        assert_eq!(path_to_uri(r"\\?\C:\a", true), "file:///C:/a");
+        assert_eq!(uri_to_path("file://localhost/a", false).unwrap(), "/a");
     }
 
     #[test]
