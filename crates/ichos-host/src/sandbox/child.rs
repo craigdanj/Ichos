@@ -18,6 +18,8 @@ pub(crate) fn main_if_helper() {
     let Some(value) = std::env::var_os(ENV) else {
         return;
     };
+    #[cfg(windows)]
+    crash_at_once();
     let value = value.to_string_lossy().into_owned();
     let code = match value.split_once(':') {
         Some((port, token)) => match serve(port, token) {
@@ -30,6 +32,22 @@ pub(crate) fn main_if_helper() {
         None => 2,
     };
     std::process::exit(code);
+}
+
+/// Keeps Windows from reporting a crash of this process. It would hold the
+/// process, and its connection, open meanwhile, so the host would take a
+/// crashed plugin for one that hangs; the host says what happened instead.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn crash_at_once() {
+    const SEM_FAILCRITICALERRORS: u32 = 0x0001;
+    const SEM_NOGPFAULTERRORBOX: u32 = 0x0002;
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn SetErrorMode(mode: u32) -> u32;
+    }
+    // SAFETY: takes no pointers, and any thread may call it
+    unsafe { SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX) };
 }
 
 /// Reads from a stream with a read timeout, retrying the timeouts: safe,
