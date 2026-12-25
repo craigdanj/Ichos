@@ -125,7 +125,7 @@ impl TrackEvent {
         match &self.kind {
             EventKind::Meta { kind, data } if *kind == meta::TEMPO && data.len() == 3 => {
                 let us = u32::from_be_bytes([0, data[0], data[1], data[2]]);
-                (us > 0).then(|| 60_000_000.0 / us as f64)
+                (us > 0).then_some(60_000_000.0 / us as f64)
             }
             _ => None,
         }

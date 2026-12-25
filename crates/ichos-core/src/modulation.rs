@@ -172,7 +172,7 @@ impl ModRoute {
 
     fn unpack(bits: u64) -> Option<Self> {
         let source = ModSource((bits >> 32) as u8);
-        (source != ModSource::NONE).then(|| Self {
+        (source != ModSource::NONE).then_some(Self {
             source,
             via: ModSource((bits >> 40) as u8),
             destination: bits as u32,

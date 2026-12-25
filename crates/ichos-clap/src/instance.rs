@@ -615,8 +615,8 @@ unsafe fn transport(t: *const clap_event_transport, sample_rate: f64) -> Transpo
             (t.song_pos_seconds as f64 / CLAP_SECTIME_FACTOR as f64 * sample_rate).round() as i64
         }),
         position_beats: has(CLAP_TRANSPORT_HAS_BEATS_TIMELINE)
-            .then(|| t.song_pos_beats as f64 / CLAP_BEATTIME_FACTOR as f64),
+            .then_some(t.song_pos_beats as f64 / CLAP_BEATTIME_FACTOR as f64),
         bar_start_beats: has(CLAP_TRANSPORT_HAS_BEATS_TIMELINE)
-            .then(|| t.bar_start as f64 / CLAP_BEATTIME_FACTOR as f64),
+            .then_some(t.bar_start as f64 / CLAP_BEATTIME_FACTOR as f64),
     }
 }

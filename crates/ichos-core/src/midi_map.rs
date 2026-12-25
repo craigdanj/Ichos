@@ -65,7 +65,7 @@ impl CcMapping {
     }
 
     fn unpack(slot: usize, bits: u64) -> Option<Self> {
-        (bits & VALID != 0).then(|| Self {
+        (bits & VALID != 0).then_some(Self {
             channel: (slot / CONTROLLERS) as u8,
             cc: (slot % CONTROLLERS) as u8,
             param: bits as u32,
