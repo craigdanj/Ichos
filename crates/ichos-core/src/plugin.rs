@@ -241,9 +241,9 @@ pub const BYPASS_ID: &str = "ichos.bypass";
 /// # Threads
 ///
 /// Wrappers call [`Plugin::editor`] once, on the main thread, right after
-/// `Default`. [`Plugin::prepare`], [`Plugin::latency_samples`] and
-/// [`Plugin::tail`] run on the main thread while audio is stopped.
-/// [`Plugin::process`] and [`Plugin::reset`] run on the audio thread.
+/// `Default`. [`Plugin::prepare`] and [`Plugin::tail`] run on the main thread
+/// while audio is stopped. [`Plugin::process`] and [`Plugin::reset`] run on
+/// the audio thread. [`Plugin::latency_samples`] runs on either.
 pub trait Plugin: Default + Send + 'static {
     const INFO: PluginInfo;
     type Params: Params;
@@ -320,7 +320,12 @@ pub trait Plugin: Default + Send + 'static {
     }
 
     /// Processing delay in samples, so hosts can compensate for it.
-    /// Read after each [`Plugin::prepare`].
+    ///
+    /// Read after each [`Plugin::prepare`], and after each block on the audio
+    /// thread, so it must be quick and allocate nothing. When it changes
+    /// while playing (a quality setting, say), the wrapper has the DAW line
+    /// its tracks up again. Most DAWs stop and prepare the plugin for that,
+    /// with a short gap in the sound, so don't let it change continuously.
     fn latency_samples(&self) -> u32 {
         0
     }

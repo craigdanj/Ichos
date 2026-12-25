@@ -8,6 +8,7 @@ mod presets;
 mod shell;
 mod state;
 mod table;
+mod timing;
 
 pub use denormals::DenormalGuard;
 pub use oversample::OversampledRunner;
@@ -15,6 +16,7 @@ pub use presets::{apply_preset, host_presets, read_preset_file};
 pub use shell::Shell;
 pub use state::{load_state, save_state};
 pub use table::{ParamTable, WrapperParams};
+pub use timing::Timing;
 
 /// How a parameter's normalized value is presented to hosts that want
 /// discrete steps as whole numbers (CLAP, VST3 step counts).

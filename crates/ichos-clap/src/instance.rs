@@ -7,7 +7,7 @@ use clap_sys::ext::ambisonic::{
     CLAP_EXT_AMBISONIC, CLAP_EXT_AMBISONIC_COMPAT, clap_plugin_ambisonic,
 };
 use clap_sys::ext::audio_ports::*;
-use clap_sys::ext::latency::{CLAP_EXT_LATENCY, clap_plugin_latency};
+use clap_sys::ext::latency::{CLAP_EXT_LATENCY, clap_host_latency, clap_plugin_latency};
 use clap_sys::ext::note_ports::*;
 use clap_sys::ext::params::{
     CLAP_EXT_PARAMS, CLAP_PARAM_RESCAN_VALUES, clap_host_params, clap_plugin_params,
@@ -23,7 +23,7 @@ use clap_sys::host::clap_host;
 use clap_sys::id::CLAP_INVALID_ID;
 use clap_sys::plugin::{clap_plugin, clap_plugin_descriptor};
 use clap_sys::process::*;
-use ichos_core::wrapper::{ParamTable, Shell, WrapperParams};
+use ichos_core::wrapper::{ParamTable, Shell, Timing, WrapperParams};
 use ichos_core::{Editor, Plugin, PluginState, ProcessStatus, QueuedHost, Tail, Transport};
 use std::ffi::{CStr, c_char, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -33,6 +33,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 #[derive(Clone, Copy)]
 pub(crate) struct HostExts {
     pub params: SendPtr<clap_host_params>,
+    pub latency: SendPtr<clap_host_latency>,
 }
 
 /// One plugin instance. `#[repr(C)]` with `clap_plugin` first so the host's
@@ -45,6 +46,8 @@ pub(crate) struct Instance<P: Plugin> {
     pub table: OnceLock<Arc<ParamTable>>,
     pub params: OnceLock<Arc<WrapperParams<P::Params>>>,
     pub shell: Mutex<Option<Shell<P>>>,
+    /// The shell's latency and tail, readable while it's busy.
+    pub timing: OnceLock<Arc<Timing>>,
     pub editor: Mutex<Option<Box<dyn Editor>>>,
     pub gui_host: OnceLock<Arc<QueuedHost>>,
     /// The plugin's own saved state ([`Plugin::state`]).
@@ -104,6 +107,7 @@ impl<P: Plugin> Instance<P> {
             table: OnceLock::new(),
             params: OnceLock::new(),
             shell: Mutex::new(None),
+            timing: OnceLock::new(),
             editor: Mutex::new(None),
             gui_host: OnceLock::new(),
             state: OnceLock::new(),
@@ -161,6 +165,30 @@ impl<P: Plugin> Instance<P> {
         }
     }
 
+    /// Has the host deactivate and activate the plugin, the only time CLAP
+    /// lets the latency change. Any thread.
+    fn request_restart(&self) {
+        let host = self.host.0;
+        unsafe {
+            if let Some(restart) = (*host).request_restart {
+                restart(host);
+            }
+        }
+    }
+
+    /// Main thread, during `activate`.
+    fn tell_latency_changed(&self) {
+        let ext = self
+            .host_exts
+            .get()
+            .map_or(std::ptr::null(), |e| e.latency.0);
+        if !ext.is_null() {
+            if let Some(changed) = unsafe { (*ext).changed } {
+                unsafe { changed(self.host.0) };
+            }
+        }
+    }
+
     /// Asks the host for an extension by ID.
     pub(crate) unsafe fn host_extension<T>(&self, id: &CStr) -> SendPtr<T> {
         let host = self.host.0;
@@ -176,6 +204,7 @@ impl<P: Plugin> Instance<P> {
         with::<P, _>(plugin, false, |this| {
             let exts = HostExts {
                 params: unsafe { this.host_extension(CLAP_EXT_PARAMS) },
+                latency: unsafe { this.host_extension(CLAP_EXT_LATENCY) },
             };
             let _ = this.host_exts.set(exts);
 
@@ -209,7 +238,9 @@ impl<P: Plugin> Instance<P> {
             let _ = this.params.set(params);
             let _ = this.gui_host.set(gui_host);
             *this.editor.lock().unwrap_or_else(|e| e.into_inner()) = editor;
-            *this.shell.lock().unwrap_or_else(|e| e.into_inner()) = Some(Shell::new(plugin, table));
+            let shell = Shell::new(plugin, table);
+            let _ = this.timing.set(shell.timing().clone());
+            *this.shell.lock().unwrap_or_else(|e| e.into_inner()) = Some(shell);
             true
         })
     }
@@ -230,10 +261,22 @@ impl<P: Plugin> Instance<P> {
         max: u32,
     ) -> bool {
         with::<P, _>(plugin, false, |this| {
-            let mut shell = this.shell.lock().unwrap_or_else(|e| e.into_inner());
-            shell
-                .as_mut()
-                .is_some_and(|s| s.prepare(sample_rate, max as usize, true))
+            let mut guard = this.shell.lock().unwrap_or_else(|e| e.into_inner());
+            let Some(shell) = guard.as_mut() else {
+                return false;
+            };
+            let first = shell.config().is_none();
+            let before = shell.timing().prepared_latency();
+            if !shell.prepare(sample_rate, max as usize, true) {
+                return false;
+            }
+            let changed = !first && shell.timing().prepared_latency() != before;
+            // not held while calling the host, which may call straight back
+            drop(guard);
+            if changed {
+                this.tell_latency_changed();
+            }
+            true
         })
     }
 
@@ -328,6 +371,9 @@ impl<P: Plugin> Instance<P> {
                 )
             };
             let status = shell.run(transport);
+            if shell.latency_moved() {
+                this.request_restart();
+            }
             unsafe { write_outputs(process, shell, host_frames) };
             unsafe { write_output_events(process.out_events, shell, this.gui_host.get()) };
 
@@ -343,23 +389,13 @@ impl<P: Plugin> Instance<P> {
 
     unsafe extern "C" fn latency(plugin: *const clap_plugin) -> u32 {
         with::<P, _>(plugin, 0, |this| {
-            this.shell
-                .lock()
-                .ok()
-                .and_then(|s| s.as_ref().map(Shell::latency))
-                .unwrap_or(0)
+            this.timing.get().map_or(0, |t| t.prepared_latency())
         })
     }
 
     unsafe extern "C" fn tail(plugin: *const clap_plugin) -> u32 {
         with::<P, _>(plugin, 0, |this| {
-            match this
-                .shell
-                .lock()
-                .ok()
-                .and_then(|s| s.as_ref().map(Shell::tail))
-                .unwrap_or_default()
-            {
+            match this.timing.get().map(|t| t.tail()).unwrap_or_default() {
                 Tail::None => 0,
                 Tail::Samples(n) => n.min(i32::MAX as u32 - 1),
                 Tail::Infinite => u32::MAX,

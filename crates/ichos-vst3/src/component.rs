@@ -1,15 +1,18 @@
 use crate::ids::IdMap;
+use crate::main_thread::MainThread;
 use crate::util::{SendPtr, copy_wstr, read_wstr};
 use crate::view::View;
 use ichos_core::preset::PresetEntry;
-use ichos_core::wrapper::{ParamTable, Shell, WrapperParams, host_presets, load_state, save_state};
+use ichos_core::wrapper::{
+    ParamTable, Shell, Timing, WrapperParams, host_presets, load_state, save_state,
+};
 use ichos_core::{
     ChannelLayout, Editor, Event, EventKind, ParamEdit, Plugin, PluginState, QueuedHost, Tail,
     Transport,
 };
 use std::ffi::{CStr, c_char, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use vst3::Steinberg::Vst::*;
 use vst3::Steinberg::*;
@@ -22,6 +25,11 @@ pub(crate) struct Shared<P: Plugin> {
     pub table: Arc<ParamTable>,
     pub ids: IdMap,
     pub shell: Mutex<Shell<P>>,
+    /// The shell's latency and tail, readable while it's busy.
+    timing: Arc<Timing>,
+    /// The latency changed and the host hasn't been told.
+    latency_news: AtomicBool,
+    main_thread: MainThread,
     pub editor: Mutex<Option<Box<dyn Editor>>>,
     /// The plugin's own saved state ([`Plugin::state`]).
     pub state: Option<Arc<dyn PluginState>>,
@@ -47,6 +55,23 @@ impl<P: Plugin> Shared<P> {
         self.presets.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// Has the host read the latency again, if it changed. Main thread only.
+    fn tell_latency(&self) {
+        if !self.latency_news.swap(false, Ordering::Relaxed) {
+            return;
+        }
+        // not held while calling the host, which may call straight back
+        let handler = self
+            .handler
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .map(|h| h.0.clone());
+        if let Some(handler) = handler {
+            unsafe { handler.restartComponent(RestartFlags_::kLatencyChanged as int32) };
+        }
+    }
+
     /// Sends queued GUI edits to the host, and follows the editor's preset
     /// changes in the program list. Main thread only.
     pub fn flush_gui_edits(&self) {
@@ -58,6 +83,7 @@ impl<P: Plugin> Shared<P> {
             .as_ref()
             .map(|h| h.0.clone());
         self.sync_programs(handler.as_ref());
+        self.tell_latency();
         let Some(handler) = handler.as_ref() else {
             self.gui_host.drain(|_| {});
             return;
@@ -113,6 +139,14 @@ impl<P: Plugin> Component<P> {
         let editor = plugin.editor();
         let state = plugin.state();
         let shared = Arc::new_cyclic(|weak: &std::sync::Weak<Shared<P>>| {
+            let main_thread = MainThread::new({
+                let weak = weak.clone();
+                move || {
+                    if let Some(shared) = weak.upgrade() {
+                        shared.tell_latency();
+                    }
+                }
+            });
             let weak = weak.clone();
             let mut gui_host = QueuedHost::new(move || {
                 // On macOS and Windows the editor runs on the main thread, so
@@ -131,10 +165,14 @@ impl<P: Plugin> Component<P> {
                 .with_presets(table.preset_sync().clone())
                 .with_process_load(table.process_load().clone());
             let gui_host = Arc::new(gui_host);
+            let shell = Shell::new(plugin, table.clone());
             Shared {
                 table: table.clone(),
                 ids,
-                shell: Mutex::new(Shell::new(plugin, table)),
+                timing: shell.timing().clone(),
+                shell: Mutex::new(shell),
+                latency_news: AtomicBool::new(false),
+                main_thread,
                 editor: Mutex::new(editor),
                 state,
                 gui_host,
@@ -465,7 +503,7 @@ impl<P: Plugin> IAudioProcessorTrait for Component<P> {
     }
 
     unsafe fn getLatencySamples(&self) -> uint32 {
-        self.shared.shell.lock().map_or(0, |s| s.latency())
+        self.shared.timing.latency()
     }
 
     unsafe fn setupProcessing(&self, setup: *mut ProcessSetup) -> tresult {
@@ -502,7 +540,7 @@ impl<P: Plugin> IAudioProcessorTrait for Component<P> {
     }
 
     unsafe fn getTailSamples(&self) -> uint32 {
-        match self.shared.shell.lock().map_or(Tail::None, |s| s.tail()) {
+        match self.shared.timing.tail() {
             Tail::None => 0,
             Tail::Samples(n) => n,
             Tail::Infinite => u32::MAX, // kInfiniteTail
@@ -664,6 +702,10 @@ impl<P: Plugin> Component<P> {
 
         let transport = unsafe { transport(data.processContext) };
         shell.run(transport);
+        if shell.latency_moved() {
+            self.shared.latency_news.store(true, Ordering::Relaxed);
+            self.shared.main_thread.wake();
+        }
 
         // Audio out.
         let outs = unsafe { buses_mut(data.outputs, data.numOutputs) };
@@ -1122,6 +1164,9 @@ impl<P: Plugin> IEditControllerTrait for Component<P> {
         {
             Some(p) => {
                 p.set_normalized(value as f32);
+                if !MainThread::WAKES {
+                    guard((), || self.shared.tell_latency());
+                }
                 kResultOk
             }
             None if self.shared.ids.program_id() == Some(id) => {

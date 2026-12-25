@@ -1,0 +1,258 @@
+//! Drives the CLAP wrapper as a DAW does, through its C interface.
+
+#![allow(unsafe_code)]
+
+use clap_sys::audio_buffer::clap_audio_buffer;
+use clap_sys::events::*;
+use clap_sys::ext::latency::*;
+use clap_sys::factory::plugin_factory::{CLAP_PLUGIN_FACTORY_ID, clap_plugin_factory};
+use clap_sys::host::clap_host;
+use clap_sys::plugin::clap_plugin;
+use clap_sys::process::clap_process;
+use clap_sys::version::CLAP_VERSION;
+use ichos_core::{Buffer, Plugin, PluginInfo, ProcessContext, ProcessStatus};
+use ichos_params::{IntParam, stable_hash};
+use std::cell::RefCell;
+use std::ffi::{CStr, c_char, c_void};
+use std::sync::Arc;
+
+// ---------- the plugin under test ----------
+
+#[derive(ichos_derive::Params)]
+#[params(crate = "ichos_params")]
+struct ProbeParams {
+    /// How many samples late the plugin says it is.
+    quality: IntParam,
+}
+
+struct Probe {
+    params: Arc<ProbeParams>,
+}
+
+impl Default for Probe {
+    fn default() -> Self {
+        Self {
+            params: Arc::new(ProbeParams {
+                quality: IntParam::new("quality", "Quality", 0, 0..=64),
+            }),
+        }
+    }
+}
+
+impl Plugin for Probe {
+    const INFO: PluginInfo = PluginInfo {
+        name: "Probe",
+        vendor: "Ichos",
+        id: "dev.ichos.test.clap-probe",
+        ..PluginInfo::instrument()
+    };
+    type Params = ProbeParams;
+    fn params(&self) -> Arc<ProbeParams> {
+        self.params.clone()
+    }
+    fn latency_samples(&self) -> u32 {
+        self.params.quality.value() as u32
+    }
+    fn process(&mut self, _: &mut Buffer<'_, '_>, _: &mut ProcessContext<'_>) -> ProcessStatus {
+        ProcessStatus::Normal
+    }
+}
+
+// ---------- the DAW ----------
+
+/// Everything the plugin asked of the host, in order.
+type Calls = RefCell<Vec<&'static str>>;
+
+struct Daw {
+    calls: Box<Calls>,
+    _host: Box<clap_host>,
+    plugin: *const clap_plugin,
+}
+
+unsafe fn call(host: *const clap_host, what: &'static str) {
+    unsafe { &*((*host).host_data as *const Calls) }
+        .borrow_mut()
+        .push(what);
+}
+
+unsafe extern "C" fn host_extension(_: *const clap_host, id: *const c_char) -> *const c_void {
+    static LATENCY: clap_host_latency = clap_host_latency {
+        changed: Some(latency_changed),
+    };
+    let id = unsafe { CStr::from_ptr(id) };
+    if id == CLAP_EXT_LATENCY {
+        (&raw const LATENCY).cast()
+    } else {
+        std::ptr::null()
+    }
+}
+unsafe extern "C" fn latency_changed(host: *const clap_host) {
+    unsafe { call(host, "latency changed") };
+}
+unsafe extern "C" fn restart(host: *const clap_host) {
+    unsafe { call(host, "restart") };
+}
+unsafe extern "C" fn nothing(_: *const clap_host) {}
+
+impl Daw {
+    fn new() -> Self {
+        let calls = Box::<Calls>::default();
+        let host = Box::new(clap_host {
+            clap_version: CLAP_VERSION,
+            host_data: (&raw const *calls).cast_mut().cast(),
+            name: c"Test".as_ptr(),
+            vendor: c"".as_ptr(),
+            url: c"".as_ptr(),
+            version: c"1".as_ptr(),
+            get_extension: Some(host_extension),
+            request_restart: Some(restart),
+            request_process: Some(nothing),
+            request_callback: Some(nothing),
+        });
+        let entry = ichos_clap::entry::<Probe>();
+        let plugin = unsafe {
+            let factory = entry.get_factory.unwrap()(CLAP_PLUGIN_FACTORY_ID.as_ptr())
+                as *const clap_plugin_factory;
+            let id = c"dev.ichos.test.clap-probe";
+            let plugin = (*factory).create_plugin.unwrap()(factory, &*host, id.as_ptr());
+            assert!((*plugin).init.unwrap()(plugin));
+            plugin
+        };
+        Self {
+            calls,
+            _host: host,
+            plugin,
+        }
+    }
+
+    fn calls(&self) -> Vec<&'static str> {
+        self.calls.take()
+    }
+
+    fn extension<T>(&self, id: &CStr) -> &T {
+        unsafe {
+            let ext = (*self.plugin).get_extension.unwrap()(self.plugin, id.as_ptr());
+            assert!(!ext.is_null(), "{id:?}");
+            &*ext.cast()
+        }
+    }
+
+    fn activate(&self) {
+        unsafe {
+            let p = &*self.plugin;
+            assert!(p.activate.unwrap()(p, 48_000.0, 1, 64));
+            assert!(p.start_processing.unwrap()(p));
+        }
+    }
+
+    fn deactivate(&self) {
+        unsafe {
+            let p = &*self.plugin;
+            p.stop_processing.unwrap()(p);
+            p.deactivate.unwrap()(p);
+        }
+    }
+
+    /// One block, setting parameters (by ID, to plain CLAP values) at its start.
+    fn block(&self, params: &[(&str, f64)]) {
+        let events: Vec<clap_event_param_value> = params
+            .iter()
+            .map(|&(id, value)| clap_event_param_value {
+                header: clap_event_header {
+                    size: size_of::<clap_event_param_value>() as u32,
+                    time: 0,
+                    space_id: CLAP_CORE_EVENT_SPACE_ID,
+                    type_: CLAP_EVENT_PARAM_VALUE,
+                    flags: 0,
+                },
+                param_id: stable_hash(id),
+                cookie: std::ptr::null_mut(),
+                note_id: -1,
+                port_index: -1,
+                channel: -1,
+                key: -1,
+                value,
+            })
+            .collect();
+        unsafe extern "C" fn size(list: *const clap_input_events) -> u32 {
+            unsafe { &*((*list).ctx as *const Vec<clap_event_param_value>) }.len() as u32
+        }
+        unsafe extern "C" fn get(
+            list: *const clap_input_events,
+            i: u32,
+        ) -> *const clap_event_header {
+            let events = unsafe { &*((*list).ctx as *const Vec<clap_event_param_value>) };
+            &events[i as usize].header
+        }
+        unsafe extern "C" fn push(
+            _: *const clap_output_events,
+            _: *const clap_event_header,
+        ) -> bool {
+            true
+        }
+        let input = clap_input_events {
+            ctx: (&raw const events).cast_mut().cast(),
+            size: Some(size),
+            get: Some(get),
+        };
+        let output = clap_output_events {
+            ctx: std::ptr::null_mut(),
+            try_push: Some(push),
+        };
+        let (mut l, mut r) = ([0.0f32; 64], [0.0f32; 64]);
+        let mut channels = [l.as_mut_ptr(), r.as_mut_ptr()];
+        let mut out = clap_audio_buffer {
+            data32: channels.as_mut_ptr(),
+            data64: std::ptr::null_mut(),
+            channel_count: 2,
+            latency: 0,
+            constant_mask: 0,
+        };
+        let process = clap_process {
+            steady_time: -1,
+            frames_count: 64,
+            transport: std::ptr::null(),
+            audio_inputs: std::ptr::null(),
+            audio_outputs: &mut out,
+            audio_inputs_count: 0,
+            audio_outputs_count: 1,
+            in_events: &input,
+            out_events: &output,
+        };
+        unsafe { (*self.plugin).process.unwrap()(self.plugin, &process) };
+    }
+}
+
+impl Drop for Daw {
+    fn drop(&mut self) {
+        unsafe { (*self.plugin).destroy.unwrap()(self.plugin) };
+    }
+}
+
+// ---------- the tests ----------
+
+#[test]
+fn a_new_latency_restarts_the_plugin() {
+    let daw = Daw::new();
+    let latency: &clap_plugin_latency = daw.extension(CLAP_EXT_LATENCY);
+    let latency = || unsafe { latency.get.unwrap()(daw.plugin) };
+    daw.activate();
+    daw.block(&[]);
+    assert_eq!(latency(), 0);
+    assert_eq!(daw.calls(), [""; 0]);
+
+    // CLAP: it may only change while activating, so ask to be restarted
+    daw.block(&[("quality", 32.0)]);
+    daw.block(&[]);
+    assert_eq!(daw.calls(), ["restart"], "asked once");
+    assert_eq!(latency(), 0, "not before the restart");
+    daw.deactivate();
+    daw.activate();
+    assert_eq!(daw.calls(), ["latency changed"]);
+    assert_eq!(latency(), 32);
+
+    // an ordinary restart says nothing
+    daw.deactivate();
+    daw.activate();
+    assert_eq!(daw.calls(), [""; 0]);
+}

@@ -28,6 +28,7 @@ mod component;
 mod expression;
 mod factory;
 mod ids;
+mod main_thread;
 mod programs;
 mod util;
 mod view;

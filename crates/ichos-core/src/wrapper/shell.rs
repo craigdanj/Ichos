@@ -60,8 +60,9 @@ pub struct Shell<P: Plugin> {
     output: EventOutput,
     segment_output: EventOutput,
     config: Option<ProcessConfig>,
-    latency: u32,
-    tail: Tail,
+    timing: Arc<super::Timing>,
+    /// The last block changed the latency.
+    latency_moved: bool,
     failed: bool,
     /// Runs `process` at [`Plugin::OVERSAMPLING`].
     runner: super::OversampledRunner,
@@ -96,8 +97,8 @@ impl<P: Plugin> Shell<P> {
             output: EventOutput::with_capacity(MAX_EVENTS),
             segment_output: EventOutput::with_capacity(MAX_EVENTS),
             config: None,
-            latency: 0,
-            tail: Tail::None,
+            timing: Arc::default(),
+            latency_moved: false,
             failed: false,
             runner: super::OversampledRunner::new(),
             dry: DryDelay::default(),
@@ -142,14 +143,16 @@ impl<P: Plugin> Shell<P> {
         let double = P::DOUBLE_PRECISION && self.runner.factor() == 1;
         self.main64 = OwnedBuffer::zeroed(if double { channels } else { 0 }, max);
         self.side = OwnedBuffer::new((P::INFO.sidechain_channels as usize).min(MAX_CHANNELS), max);
-        self.latency = self.runner.latency(self.plugin.latency_samples());
+        let latency = self.runner.latency(self.plugin.latency_samples());
         self.dry = if P::INFO.kind == PluginKind::Effect {
             let inputs = (P::INFO.input_channels as usize).min(channels);
-            DryDelay::new(inputs, self.latency as usize)
+            DryDelay::new(inputs, latency as usize)
         } else {
             DryDelay::default()
         };
-        self.tail = self.runner.tail(self.plugin.tail());
+        self.timing
+            .prepare(latency, self.runner.tail(self.plugin.tail()));
+        self.latency_moved = false;
         self.config = Some(config);
         true
     }
@@ -158,12 +161,40 @@ impl<P: Plugin> Shell<P> {
         self.config
     }
 
+    /// The latency as of the last block, in host samples.
     pub fn latency(&self) -> u32 {
-        self.latency
+        self.timing.latency()
     }
 
     pub fn tail(&self) -> Tail {
-        self.tail
+        self.timing.tail()
+    }
+
+    /// The latency and tail, readable while the shell is busy.
+    pub fn timing(&self) -> &Arc<super::Timing> {
+        &self.timing
+    }
+
+    /// Whether the plugin's latency changed during the last block, so the
+    /// wrapper should get the host to read it again.
+    pub fn latency_moved(&self) -> bool {
+        self.latency_moved
+    }
+
+    /// Reads the latency again, on the audio thread.
+    fn follow_latency(&mut self) {
+        self.latency_moved = false;
+        if self.failed {
+            return;
+        }
+        let plugin = &self.plugin;
+        let latency = catch_unwind(AssertUnwindSafe(|| {
+            let _audio_thread = crate::audio_thread::enter();
+            plugin.latency_samples()
+        }));
+        if let Ok(latency) = latency {
+            self.latency_moved = self.timing.follow(self.runner.latency(latency));
+        }
     }
 
     pub fn reset(&mut self) {
@@ -319,6 +350,7 @@ impl<P: Plugin> Shell<P> {
     pub fn run(&mut self, transport: Transport) -> ProcessStatus {
         let start = std::time::Instant::now();
         let status = self.run_block(transport);
+        self.follow_latency();
         if let Some(config) = self.config {
             self.table
                 .process_load()
@@ -1219,6 +1251,55 @@ mod tests {
         s.input_mut(0).unwrap().fill(1.0);
         s.run(Transport::default());
         assert_eq!(s.output(1), &[0.0; 4]);
+    }
+
+    /// Its latency is its parameter's.
+    struct Adjustable(Arc<LevelParams>);
+
+    impl Default for Adjustable {
+        fn default() -> Self {
+            Self(Level::default().params)
+        }
+    }
+
+    impl Plugin for Adjustable {
+        const INFO: PluginInfo = Level::INFO;
+        type Params = LevelParams;
+        fn params(&self) -> Arc<LevelParams> {
+            self.0.clone()
+        }
+        fn latency_samples(&self) -> u32 {
+            (self.0.level.value() * 100.0) as u32
+        }
+        fn process(&mut self, _: &mut Buffer<'_, '_>, _: &mut ProcessContext<'_>) -> ProcessStatus {
+            ProcessStatus::Normal
+        }
+    }
+
+    #[test]
+    fn a_new_latency_is_noticed_once() {
+        let plugin = Adjustable::default();
+        let (table, _) = ParamTable::for_plugin(plugin.params());
+        let mut s = Shell::new(plugin, Arc::new(table));
+        assert!(s.prepare(48_000.0, 4, true));
+        let timing = s.timing().clone();
+        let mut block = |level: Option<f32>| {
+            s.begin(4);
+            if let Some(level) = level {
+                s.push_param(2, stable_hash("level"), level);
+            }
+            s.run(Transport::default());
+            s.latency_moved()
+        };
+        assert!(!block(None));
+        assert!(block(Some(0.5)));
+        assert_eq!((timing.latency(), timing.prepared_latency()), (50, 0));
+        assert!(!block(None), "said once");
+        assert!(block(Some(0.0)), "going back is a change too");
+        assert!(block(Some(0.25)));
+        assert!(s.prepare(48_000.0, 4, true));
+        assert!(!s.latency_moved());
+        assert_eq!((timing.latency(), timing.prepared_latency()), (25, 25));
     }
 
     #[test]

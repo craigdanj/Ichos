@@ -184,7 +184,11 @@ around that part instead.
 
 - `latency_samples()`: if your plugin delays its output (a look-ahead
   limiter, linear-phase EQ), say by how much, and the DAW will line it up
-  with the other tracks.
+  with the other tracks. It may change while playing, when a quality setting
+  does, say: return the new value and the DAW is asked to line things up
+  again. Most stop and prepare the plugin for that, leaving a short gap, so
+  don't tie it to something that moves all the time. It's read after every
+  block on the audio thread, so return a number you already have.
 - `tail()`: how long sound continues after the input stops: `Tail::None`,
   `Tail::Samples(n)` for a reverb or delay, or `Tail::Infinite`. Hosts use it
   to decide when they can stop processing a silent track.

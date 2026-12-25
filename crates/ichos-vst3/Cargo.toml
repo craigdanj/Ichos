@@ -17,3 +17,8 @@ workspace = true
 
 [dev-dependencies]
 ichos-derive.workspace = true
+
+# runs an event loop, which macOS allows on the main thread only
+[[test]]
+name = "main_thread"
+harness = false

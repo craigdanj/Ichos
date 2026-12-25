@@ -17,7 +17,7 @@
 //!
 //! What's supported: audio ports (main in/out + sidechain), note ports (CLAP
 //! notes and MIDI in, MIDI out), parameters with sample-accurate automation
-//! and GUI gestures, a bypass parameter, state, latency, tail, presets in the
+//! and GUI gestures, a bypass parameter, state, latency (which may change), tail, presets in the
 //! host's browser (preset discovery and preset-load), and (with an editor) the
 //! GUI extension.
 
