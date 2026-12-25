@@ -65,6 +65,8 @@ pub struct Shell<P: Plugin> {
     failed: bool,
     /// Runs `process` at [`Plugin::OVERSAMPLING`].
     runner: super::OversampledRunner,
+    /// An effect's input, for when it's bypassed.
+    dry: DryDelay,
 }
 
 impl<P: Plugin> std::fmt::Debug for Shell<P> {
@@ -98,6 +100,7 @@ impl<P: Plugin> Shell<P> {
             tail: Tail::None,
             failed: false,
             runner: super::OversampledRunner::new(),
+            dry: DryDelay::default(),
         }
     }
 
@@ -140,6 +143,12 @@ impl<P: Plugin> Shell<P> {
         self.main64 = OwnedBuffer::zeroed(if double { channels } else { 0 }, max);
         self.side = OwnedBuffer::new((P::INFO.sidechain_channels as usize).min(MAX_CHANNELS), max);
         self.latency = self.runner.latency(self.plugin.latency_samples());
+        self.dry = if P::INFO.kind == PluginKind::Effect {
+            let inputs = (P::INFO.input_channels as usize).min(channels);
+            DryDelay::new(inputs, self.latency as usize)
+        } else {
+            DryDelay::default()
+        };
         self.tail = self.runner.tail(self.plugin.tail());
         self.config = Some(config);
         true
@@ -158,6 +167,7 @@ impl<P: Plugin> Shell<P> {
     }
 
     pub fn reset(&mut self) {
+        self.dry.reset();
         if !self.failed {
             self.runner.reset();
             let plugin = &mut self.plugin;
@@ -423,8 +433,14 @@ impl<P: Plugin> Shell<P> {
             failed,
             output,
             runner,
+            dry,
             ..
         } = self;
+        if *double {
+            dry.run(main64, range.clone(), bypassed);
+        } else {
+            dry.run(main, range.clone(), bypassed);
+        }
         let segment = Segment {
             events: segment_events,
             segment_output,
@@ -436,12 +452,18 @@ impl<P: Plugin> Shell<P> {
             failed,
             bypassed,
         };
-        if *double {
+        let status = if *double {
             segment.run(plugin, main64, range, P::process_f64)
         } else {
             segment.run(plugin, main, range, |plugin, buffer, context| {
                 runner.process(plugin, buffer, context)
             })
+        };
+        // a bypassed effect may still have sound to come
+        if bypassed && !dry.is_empty() && !*failed {
+            ProcessStatus::Normal
+        } else {
+            status
         }
     }
 
@@ -489,6 +511,65 @@ impl<P: Plugin> Shell<P> {
     /// Whether the plugin has panicked and been silenced.
     pub fn failed(&self) -> bool {
         self.failed
+    }
+}
+
+/// Holds an effect's input back by its latency. Hosts line tracks up by the
+/// latency a plugin reports and don't know when it's bypassed, so the input
+/// must come out as late as the processed sound would. Always fed, so that
+/// switching bypass on carries straight on.
+#[derive(Default)]
+struct DryDelay {
+    /// The last `latency` samples of each channel. `f64` holds either
+    /// precision exactly.
+    channels: Vec<Vec<f64>>,
+    next: usize,
+}
+
+impl DryDelay {
+    fn new(channels: usize, latency: usize) -> Self {
+        Self {
+            channels: if latency == 0 {
+                Vec::new()
+            } else {
+                vec![vec![0.0; latency]; channels]
+            },
+            next: 0,
+        }
+    }
+
+    /// Whether there's nothing to delay.
+    fn is_empty(&self) -> bool {
+        self.channels.is_empty()
+    }
+
+    fn reset(&mut self) {
+        for c in &mut self.channels {
+            c.fill(0.0);
+        }
+        self.next = 0;
+    }
+
+    /// Takes in samples `range` of `main`, and with `replace` puts the
+    /// delayed input in their place.
+    fn run<T: Sample>(
+        &mut self,
+        main: &mut OwnedBuffer<T>,
+        range: std::ops::Range<usize>,
+        replace: bool,
+    ) {
+        let start = self.next;
+        for (c, held) in self.channels.iter_mut().enumerate() {
+            let mut next = start;
+            for x in &mut main.channel_mut(c)[range.clone()] {
+                let late = std::mem::replace(&mut held[next], x.to_f64());
+                if replace {
+                    *x = T::from_f64(late);
+                }
+                next = if next + 1 == held.len() { 0 } else { next + 1 };
+            }
+            self.next = next;
+        }
     }
 }
 
@@ -962,6 +1043,92 @@ mod tests {
         std::panic::set_hook(hook);
         assert!(s.failed());
         assert_eq!(s.output(0), &[0.0; 4]);
+    }
+
+    /// An effect that delays by five samples, says so, and halves the level.
+    #[derive(Default)]
+    struct Late {
+        held: [f32; 5],
+    }
+
+    impl Plugin for Late {
+        const INFO: PluginInfo = PluginInfo {
+            name: "Late",
+            vendor: "t",
+            id: "t.late",
+            input_channels: 1,
+            output_channels: 1,
+            ..PluginInfo::effect()
+        };
+        type Params = ichos_params::NoParams;
+        fn params(&self) -> Arc<ichos_params::NoParams> {
+            Arc::default()
+        }
+        fn latency_samples(&self) -> u32 {
+            5
+        }
+        fn process(
+            &mut self,
+            buffer: &mut Buffer<'_, '_>,
+            _: &mut ProcessContext<'_>,
+        ) -> ProcessStatus {
+            for x in buffer.channel_mut(0) {
+                self.held.rotate_left(1);
+                let out = std::mem::replace(&mut self.held[4], *x);
+                *x = out * 0.5;
+            }
+            ProcessStatus::Sleep
+        }
+    }
+
+    #[test]
+    fn bypass_is_as_late_as_the_plugin() {
+        let plugin = Late::default();
+        let (table, _) = ParamTable::for_plugin(plugin.params());
+        let mut s = Shell::new(plugin, Arc::new(table));
+        assert!(s.prepare(48_000.0, 8, true));
+        // 1, 2, 3... in blocks of 4 and 8, switching bypass on at the start
+        // of the third block and off partway through the fourth
+        let bypass = stable_hash(crate::BYPASS_ID);
+        let (mut next, mut out) = (0.0, Vec::new());
+        for (block, frames) in [4, 8, 4, 8].into_iter().enumerate() {
+            s.begin(frames);
+            for x in s.input_mut(0).unwrap() {
+                next += 1.0;
+                *x = next;
+            }
+            match block {
+                2 => _ = s.push_param(0, bypass, 1.0),
+                3 => _ = s.push_param(3, bypass, 0.0),
+                _ => {}
+            }
+            let status = s.run(Transport::default());
+            if block == 2 {
+                assert_eq!(status, ProcessStatus::Normal, "sound still to come");
+            }
+            out.extend_from_slice(s.output(0));
+        }
+        let halves: Vec<f32> = (0..12).map(|i| (i as f32 - 4.0).max(0.0) * 0.5).collect();
+        assert_eq!(out[..12], halves);
+        // sample n comes out at n + 5 with no jump in time, at full level
+        assert_eq!(out[12..19], [8.0, 9.0, 10.0, 11.0, 12.0, 13.0, 14.0]);
+
+        // a reset forgets what was held
+        s.reset();
+        s.table().by_hash(bypass).unwrap().set_normalized(1.0);
+        s.begin(8);
+        s.input_mut(0).unwrap().fill(1.0);
+        s.run(Transport::default());
+        assert_eq!(s.output(0), &[0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0]);
+
+        // and hosts in double precision get the same
+        s.reset();
+        s.begin_f64(8);
+        s.write_input(0, &[1.0f64; 8]);
+        s.run(Transport::default());
+        let mut wide = [9.0f64; 8];
+        s.read_output(0, &mut wide);
+        assert_eq!(wide, [0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0]);
     }
 
     #[test]
