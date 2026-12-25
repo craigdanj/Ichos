@@ -1,7 +1,7 @@
 use super::ParamTable;
 use crate::{
     Buffer, Event, EventKind, EventOutput, MAX_CHANNELS, OwnedBuffer, Plugin, PluginKind,
-    ProcessConfig, ProcessContext, ProcessStatus, Sample, Tail, Transport, convert,
+    ProcessConfig, ProcessContext, ProcessStatus, Sample, Speaker, Tail, Transport, convert,
 };
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
@@ -453,12 +453,19 @@ impl<P: Plugin> Shell<P> {
             bypassed,
         };
         let status = if *double {
-            segment.run(plugin, main64, range, P::process_f64)
+            segment.run(plugin, main64, range.clone(), P::process_f64)
         } else {
-            segment.run(plugin, main, range, |plugin, buffer, context| {
+            segment.run(plugin, main, range.clone(), |plugin, buffer, context| {
                 runner.process(plugin, buffer, context)
             })
         };
+        if bypassed && !*failed && spreads_mono::<P>() {
+            if *double {
+                spread_mono(main64, range);
+            } else {
+                spread_mono(main, range);
+            }
+        }
         // a bypassed effect may still have sound to come
         if bypassed && !dry.is_empty() && !*failed {
             ProcessStatus::Normal
@@ -512,6 +519,26 @@ impl<P: Plugin> Shell<P> {
     pub fn failed(&self) -> bool {
         self.failed
     }
+}
+
+/// Whether a bypassed `P` plays its mono input on both the left and right.
+/// Otherwise it would come out of the left side only.
+fn spreads_mono<P: Plugin>() -> bool {
+    P::INFO.kind == PluginKind::Effect
+        && P::INFO.input_channels == 1
+        && P::INFO
+            .output_layout()
+            .speakers()
+            .starts_with(&[Speaker::Left, Speaker::Right])
+}
+
+fn spread_mono<T: Sample>(main: &mut OwnedBuffer<T>, range: std::ops::Range<usize>) {
+    main.with_range(range, |buffer| {
+        for i in 0..buffer.frames() {
+            let x = buffer.channel(0)[i];
+            buffer.channel_mut(1)[i] = x;
+        }
+    });
 }
 
 /// Holds an effect's input back by its latency. Hosts line tracks up by the
@@ -1129,6 +1156,69 @@ mod tests {
         let mut wide = [9.0f64; 8];
         s.read_output(0, &mut wide);
         assert_eq!(wide, [0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0]);
+    }
+
+    /// Mono in, stereo out, with a little latency.
+    #[derive(Default)]
+    struct Widen;
+
+    impl Plugin for Widen {
+        const INFO: PluginInfo = PluginInfo {
+            name: "Widen",
+            vendor: "t",
+            id: "t.widen",
+            input_channels: 1,
+            output_channels: 2,
+            ..PluginInfo::effect()
+        };
+        const DOUBLE_PRECISION: bool = true;
+        type Params = ichos_params::NoParams;
+        fn params(&self) -> Arc<ichos_params::NoParams> {
+            Arc::default()
+        }
+        fn latency_samples(&self) -> u32 {
+            2
+        }
+        fn process(&mut self, _: &mut Buffer<'_, '_>, _: &mut ProcessContext<'_>) -> ProcessStatus {
+            ProcessStatus::Normal
+        }
+    }
+
+    #[test]
+    fn bypass_plays_a_mono_input_on_both_sides() {
+        let plugin = Widen;
+        let (table, _) = ParamTable::for_plugin(plugin.params());
+        let mut s = Shell::new(plugin, Arc::new(table));
+        assert!(s.prepare(48_000.0, 4, true));
+        let bypass = s.table().by_hash(stable_hash(crate::BYPASS_ID)).unwrap();
+        bypass.set_normalized(1.0);
+        s.begin(4);
+        s.input_mut(0)
+            .unwrap()
+            .copy_from_slice(&[1.0, 2.0, 3.0, 4.0]);
+        s.run(Transport::default());
+        assert_eq!(s.output(0), &[0.0, 0.0, 1.0, 2.0]);
+        assert_eq!(s.output(1), s.output(0));
+
+        s.reset();
+        s.begin_f64(4);
+        s.write_input(0, &[1.0f64, 2.0, 3.0, 4.0]);
+        s.run(Transport::default());
+        for side in 0..2 {
+            let mut out = [9.0f64; 4];
+            s.read_output(side, &mut out);
+            assert_eq!(out, [0.0, 0.0, 1.0, 2.0], "side {side}");
+        }
+
+        // not bypassed, the right side is the plugin's to fill
+        s.table()
+            .by_hash(stable_hash(crate::BYPASS_ID))
+            .unwrap()
+            .set_normalized(0.0);
+        s.begin(4);
+        s.input_mut(0).unwrap().fill(1.0);
+        s.run(Transport::default());
+        assert_eq!(s.output(1), &[0.0; 4]);
     }
 
     #[test]
