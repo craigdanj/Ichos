@@ -58,17 +58,20 @@ fn a_crashed_plugin_is_wired_around_and_restarted() {
     assert!(rack.slots[0].sandboxed);
     assert_eq!(out(&engine, 0.8), [0.2, 0.2]);
 
-    // input of 100 crashes the sandboxed one; the rack carries on
-    out(&engine, 100.0);
-    rack.idle(&engine);
-    let why = rack.slots[0].crashed.clone().expect("noticed the crash");
-    assert!(why.contains("exited"), "{why}");
-    assert_eq!(out(&engine, 0.8), [0.4, 0.4], "the chain goes around it");
+    // several times: how long the system takes over a crash varies
+    for _ in 0..5 {
+        // input of 100 crashes the sandboxed one; the rack carries on
+        out(&engine, 100.0);
+        rack.idle(&engine);
+        let why = rack.slots[0].crashed.clone().expect("noticed the crash");
+        assert!(why.contains("exited"), "{why}");
+        assert_eq!(out(&engine, 0.8), [0.4, 0.4], "the chain goes around it");
 
-    rack.restart(&engine, 0);
-    rack.idle(&engine);
-    assert!(rack.slots[0].crashed.is_none());
-    assert_eq!(out(&engine, 0.8), [0.2, 0.2]);
+        rack.restart(&engine, 0);
+        rack.idle(&engine);
+        assert!(rack.slots[0].crashed.is_none());
+        assert_eq!(out(&engine, 0.8), [0.2, 0.2]);
+    }
 }
 
 #[cfg(target_os = "macos")]

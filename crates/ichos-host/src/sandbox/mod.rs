@@ -45,7 +45,7 @@ use std::collections::HashMap;
 use std::io;
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
-use std::process::{Child, Command, ExitStatus, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 use wire::{In, Out};
 
@@ -134,31 +134,37 @@ struct Link {
 }
 
 impl Link {
-    /// Stops the helper now. Returns how it had ended by itself, if it had.
-    fn kill(mut self) -> Option<ExitStatus> {
-        let ended = self.child.try_wait().ok().flatten();
+    /// Stops the helper now.
+    fn kill(mut self) {
         let _ = self.child.kill();
-        let status = self.child.wait().ok();
+        let _ = self.child.wait();
         std::mem::forget(self);
-        ended.or(status.filter(crashed_by_itself))
+    }
+
+    /// How the helper ended by itself, if it has.
+    fn ended(&mut self) -> Option<String> {
+        // Linux writes a crashed program's core dump before it's gone, which
+        // can take longer than the host waits for a block. Look for that
+        // first: it may end in between.
+        #[cfg(target_os = "linux")]
+        if std::fs::read_to_string(format!("/proc/{}/status", self.child.id()))
+            .is_ok_and(|status| dumping_core(&status))
+        {
+            return Some("dumping its core".into());
+        }
+        let status = self.child.try_wait().ok().flatten();
+        status.map(|s| s.to_string())
     }
 }
 
-/// Whether a helper that was then killed was crashing already. Linux writes
-/// a crashed program's core dump before it's gone, which can take longer than
-/// the host waits for a block; the signal it crashed with stays its status.
-fn crashed_by_itself(killed: &ExitStatus) -> bool {
-    #[cfg(unix)]
-    {
-        const SIGKILL: i32 = 9;
-        use std::os::unix::process::ExitStatusExt;
-        killed.signal().is_some_and(|s| s != SIGKILL)
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = killed;
-        false
-    }
+/// Whether a process with this `/proc/…/status` crashed and is still being
+/// written out.
+#[cfg(any(target_os = "linux", test))]
+fn dumping_core(status: &str) -> bool {
+    status
+        .lines()
+        .filter_map(|l| l.strip_prefix("CoreDumping:"))
+        .any(|v| v.trim() == "1")
 }
 
 impl Drop for Link {
@@ -193,8 +199,11 @@ impl Conn {
     fn crash(&mut self, why: impl Into<String>) -> HostError {
         let mut why = why.into();
         // a helper that died says how
-        if let Some(status) = self.link.take().and_then(Link::kill) {
-            why = format!("the plugin's helper exited ({status})");
+        if let Some(mut link) = self.link.take() {
+            if let Some(how) = link.ended() {
+                why = format!("the plugin's helper exited ({how})");
+            }
+            link.kill();
         }
         log::warn!("{}: {why}", self.name);
         self.crashed = Some(why.clone());
@@ -694,33 +703,15 @@ impl HostedPlugin for Sandboxed {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
-    use super::*;
-
-    /// A helper running `script`, once it has printed a line.
-    fn helper(script: &str) -> Link {
-        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let stream = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
-        let mut child = Command::new("/bin/sh")
-            .args(["-c", script])
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let mut line = String::new();
-        let out = child.stdout.take().unwrap();
-        io::BufRead::read_line(&mut io::BufReader::new(out), &mut line).unwrap();
-        Link { child, stream }
-    }
-
     #[test]
-    fn only_a_helper_that_ended_by_itself_says_so() {
-        assert_eq!(helper("echo; exec sleep 60").kill(), None, "it was hanging");
-
-        let mut crashed = helper("echo; kill -ABRT $$");
-        let _ = crashed.child.wait();
-        let status = crashed.kill().expect("it crashed");
-        assert!(status.to_string().contains('6'), "{status}");
-        assert!(crashed_by_itself(&status));
+    fn a_core_dump_is_told_from_a_hang() {
+        let status = "Name:\track\nState:\tD (disk sleep)\nCoreDumping:\t1\nThreads:\t3\n";
+        assert!(super::dumping_core(status));
+        assert!(!super::dumping_core(
+            &status.replace("Dumping:\t1", "Dumping:\t0")
+        ));
+        assert!(!super::dumping_core("Name:\track\nThreads:\t1\n"));
     }
 }
