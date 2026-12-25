@@ -208,7 +208,7 @@ impl IsolatedScan {
     }
 
     /// Scans every plugin under `roots` (as [`scan_paths`] finds them).
-    /// Audio Units aren't files: add [`audio_units`](crate::audio_units),
+    /// Audio Units aren't files: add `audio_units`,
     /// which runs no plugin code, on macOS.
     pub fn scan(&self, roots: &[PathBuf]) -> ScanReport {
         self.scan_files(&plugin_files(roots))
