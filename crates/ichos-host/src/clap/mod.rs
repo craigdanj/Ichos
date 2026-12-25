@@ -338,7 +338,7 @@ pub(crate) fn load(description: &PluginDescription) -> Result<ClapPlugin, HostEr
         active: None,
         processing: false,
         gui_open: false,
-        pending: Vec::new(),
+        pending: Vec::with_capacity(256),
         inputs: InputEvents::default(),
         outputs: OutputEvents::default(),
         steady_time: 0,
@@ -439,16 +439,23 @@ impl ClapPlugin {
         let Some(flush) = (unsafe { (*self.params_ext).flush }) else {
             return;
         };
-        let pending = std::mem::take(&mut self.pending);
         self.inputs.clear();
-        for (id, v) in pending {
+        self.send_pending();
+        self.outputs.clear();
+        unsafe { flush(self.plugin, self.inputs.as_clap(), self.outputs.as_clap()) };
+        self.convert_outputs();
+    }
+
+    /// Queues the pending parameter changes for the plugin. Keeps the list's
+    /// storage: this and `set_param` run on the audio thread.
+    fn send_pending(&mut self) {
+        let mut pending = std::mem::take(&mut self.pending);
+        for (id, v) in pending.drain(..) {
             if let Some(plain) = self.to_plain(id, v) {
                 self.inputs.push_param(0, id, plain);
             }
         }
-        self.outputs.clear();
-        unsafe { flush(self.plugin, self.inputs.as_clap(), self.outputs.as_clap()) };
-        self.convert_outputs();
+        self.pending = pending;
     }
 
     fn convert_outputs(&mut self) {
@@ -570,11 +577,7 @@ impl HostedPlugin for ClapPlugin {
         }
 
         self.inputs.clear();
-        for (id, v) in std::mem::take(&mut self.pending) {
-            if let Some(plain) = self.to_plain(id, v) {
-                self.inputs.push_param(0, id, plain);
-            }
-        }
+        self.send_pending();
         for e in events {
             self.inputs.push_event(e);
         }

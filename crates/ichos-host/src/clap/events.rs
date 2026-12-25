@@ -302,7 +302,11 @@ impl OutputEvents {
         }
     }
 
+    /// Copies the changes out rather than giving the list away, so the next
+    /// ones don't allocate on the audio thread.
     pub fn take_param_changes(&mut self) -> Vec<ParamChange> {
-        std::mem::take(&mut self.changes)
+        let taken = self.changes.clone();
+        self.changes.clear();
+        taken
     }
 }
