@@ -319,13 +319,13 @@ impl<P: Plugin> IComponentTrait for Component<P> {
             bus.flags = if aux {
                 0
             } else {
-                BusInfo_::BusFlags_::kDefaultActive
+                BusInfo_::BusFlags_::kDefaultActive as uint32
             };
         } else {
             bus.channelCount = 16;
             copy_wstr(if input { "MIDI In" } else { "MIDI Out" }, &mut bus.name);
             bus.busType = BusTypes_::kMain as BusType;
-            bus.flags = BusInfo_::BusFlags_::kDefaultActive;
+            bus.flags = BusInfo_::BusFlags_::kDefaultActive as uint32;
         }
         kResultOk
     }
@@ -898,7 +898,8 @@ unsafe fn transport(ctx: *mut ProcessContext) -> Transport {
         return Transport::default();
     }
     let c = unsafe { &*ctx };
-    let has = |flag: u32| c.state & flag != 0;
+    // the SDK's enums are signed on Windows and unsigned elsewhere
+    let has = |flag: ProcessContext_::StatesAndFlags| c.state & flag as uint32 != 0;
     use ProcessContext_::StatesAndFlags_::*;
     Transport {
         playing: has(kPlaying),
@@ -915,11 +916,11 @@ unsafe fn transport(ctx: *mut ProcessContext) -> Transport {
 impl<P: Plugin> IProcessContextRequirementsTrait for Component<P> {
     unsafe fn getProcessContextRequirements(&self) -> uint32 {
         use IProcessContextRequirements_::Flags_::*;
-        kNeedTempo
+        (kNeedTempo
             | kNeedTimeSignature
             | kNeedTransportState
             | kNeedProjectTimeMusic
-            | kNeedBarPositionMusic
+            | kNeedBarPositionMusic) as uint32
     }
 }
 

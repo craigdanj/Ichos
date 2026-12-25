@@ -1116,7 +1116,7 @@ fn vst_context(t: Transport, sample_rate: f64) -> ProcessContext {
         c.projectTimeMusic = beats;
         state |= kProjectTimeMusicValid;
     }
-    c.state = state;
+    c.state = state as uint32; // signed on Windows
     c
 }
 
