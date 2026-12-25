@@ -2,7 +2,12 @@
 //! the system's event loop. Run without the test harness, which would put
 //! this on another thread.
 
-#![allow(unsafe_code, non_snake_case, clippy::missing_safety_doc)]
+#![allow(
+    unsafe_code,
+    non_snake_case,
+    clippy::missing_safety_doc,
+    clippy::unnecessary_cast
+)]
 
 use ichos_core::{Buffer, Plugin, PluginInfo, ProcessContext, ProcessStatus};
 use ichos_params::{IntParam, Params};
