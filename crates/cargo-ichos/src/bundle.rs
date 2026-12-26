@@ -210,7 +210,7 @@ fn clap_bundle_for_au(pkg: &Package, lib: &Path, out: &Path) -> Result<PathBuf> 
     clap(pkg, lib, out)
 }
 
-fn fresh(path: &Path) -> Result<()> {
+pub(crate) fn fresh(path: &Path) -> Result<()> {
     if path.is_dir() {
         std::fs::remove_dir_all(path).map_err(|e| format!("{}: {e}", path.display()))?;
     } else if path.exists() {
@@ -226,6 +226,13 @@ fn copy(from: &Path, to: &Path) -> Result<()> {
     std::fs::copy(from, to)
         .map(|_| ())
         .map_err(|e| format!("{} -> {}: {e}", from.display(), to.display()))
+}
+
+pub(crate) fn xml(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
 }
 
 fn info_plist(pkg: &Package, executable: &str, suffix: &str) -> String {
@@ -246,7 +253,11 @@ fn info_plist(pkg: &Package, executable: &str, suffix: &str) -> String {
 </dict>
 </plist>
 "#,
-        pkg.bundle_id, pkg.bundle_name, pkg.version, pkg.version
+        xml(&pkg.bundle_id),
+        xml(&pkg.bundle_name),
+        pkg.version,
+        pkg.version,
+        executable = xml(executable),
     )
 }
 
@@ -364,5 +375,26 @@ fn lv2_ttl(lib: &Path, binary: &str) -> Result<(String, String)> {
             first.to_string_lossy().into_owned(),
             second.to_string_lossy().into_owned(),
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn any_name_fits_in_info_plist() {
+        let pkg = Package {
+            name: "salt".into(),
+            version: "1.0.0".into(),
+            bundle_name: "Salt & <Pepper>".into(),
+            bundle_id: "com.me.salt".into(),
+            lib_name: "salt".into(),
+            target_dir: "target".into(),
+        };
+        let plist = info_plist(&pkg, &pkg.bundle_name, "clap");
+        let name = "<string>Salt &amp; &lt;Pepper&gt;</string>";
+        assert_eq!(plist.matches(name).count(), 2, "{plist}");
+        assert!(plist.contains("<string>com.me.salt.clap</string>"));
     }
 }
