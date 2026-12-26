@@ -3,9 +3,9 @@
 //!
 //! `cargo run -p ichos-vello --release --example widgets`
 //!
-//! `-- --theme N` opens on theme N of the picker (0–4, 4 is sci-fi).
+//! `-- --theme N` opens on theme N of the picker (0–5: 4 is sci-fi, 5 Field Radio).
 //! `-- --snapshot <folder> [--theme N]` draws each page without a window
-//! (theme N of the picker, 0–4) to `<folder>/<theme>-<page>.png` instead.
+//! (theme N of the picker) to `<folder>/<theme>-<page>.png` instead.
 
 mod panel;
 

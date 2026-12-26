@@ -18,7 +18,7 @@ use ichos_vello::{
 pub const SIZE: (u32, u32) = (1180, 760);
 
 pub const PAGES: [&str; 4] = ["CONTROLS", "METERING", "EDITORS", "ARRANGE"];
-pub const THEMES: [&str; 5] = ["SKEUO", "FLAT", "VINTAGE", "CHROMA", "SCI-FI"];
+pub const THEMES: [&str; 6] = ["SKEUO", "FLAT", "VINTAGE", "CHROMA", "SCI-FI", "FIELD"];
 
 /// Everything the tour's widgets change.
 pub struct State {
@@ -362,6 +362,7 @@ fn theme(i: usize) -> Theme {
         2 => Theme::vintage(),
         3 => Theme::chroma_metallic(),
         4 => Theme::scifi(),
+        5 => Theme::field_radio(),
         _ => Theme::skeuomorphic(),
     }
 }
@@ -370,7 +371,7 @@ pub fn draw(ui: &mut Ui<'_>, s: &mut State, t: f32) {
     ui.set_theme(theme(s.theme));
     let inside = Chassis::new().margin(14.0).show(ui, ui.rect());
     let (bar, body) = layout::split_top(inside, 34.0, 12.0);
-    let (pages, themes) = layout::split_right(bar, 450.0, 12.0);
+    let (pages, themes) = layout::split_right(bar, 500.0, 12.0);
     let pw = (PAGES.len() as f32 * 130.0).min(pages.width());
     Segmented::new(Choice::index(&mut s.page, &PAGES)).show(
         ui,

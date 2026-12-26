@@ -97,6 +97,7 @@ fn gallery() {
         ("graphite", Palette::graphite()),
         ("vintage", Palette::vintage()),
         ("scifi", Palette::scifi()),
+        ("field-radio", Palette::field_radio()),
         ("daylight", Palette::daylight()),
     ];
     let mut themes = Vec::new();
@@ -105,6 +106,7 @@ fn gallery() {
         ("flat", Theme::flat()),
         ("vintage", Theme::vintage()),
         ("scifi", Theme::scifi()),
+        ("field-radio", Theme::field_radio()),
     ] {
         for (palette, colours) in &palettes {
             themes.push((
@@ -147,10 +149,15 @@ mod controls;
 #[ignore = "renders on the GPU; run by hand to look at every control"]
 fn every_control() {
     let mut state = controls::controls();
-    snapshot("controls-skeuo", (1120, 760), |ui| {
-        ui.set_theme(Theme::skeuomorphic());
-        controls::draw(ui, &mut state, 1.0);
-    });
+    for (name, theme) in [
+        ("controls-skeuo", Theme::skeuomorphic()),
+        ("controls-field-radio", Theme::field_radio()),
+    ] {
+        snapshot(name, (1120, 760), |ui| {
+            ui.set_theme(theme);
+            controls::draw(ui, &mut state, 1.0);
+        });
+    }
 }
 
 #[path = "../examples/widgets/panel.rs"]
