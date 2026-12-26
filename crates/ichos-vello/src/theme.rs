@@ -224,6 +224,33 @@ impl Palette {
         }
     }
 
+    /// Winter glass: deep blue panes, pale ice and cold blue light, with
+    /// violet and rose beside it.
+    pub fn frost() -> Self {
+        let ice = Color32::from_rgb(112, 218, 248);
+        Self {
+            background: Color32::from_rgb(12, 24, 35),
+            chassis: Color32::from_rgb(27, 46, 62),
+            chassis_rim: Color32::from_rgb(80, 118, 138),
+            module: Color32::from_rgb(33, 56, 72),
+            highlight: Color32::from_rgb(70, 110, 132),
+            well: Color32::from_rgb(10, 24, 35),
+            knob: Color32::from_rgb(150, 170, 182),
+            screen: Color32::from_rgb(18, 36, 50),
+            grid: Color32::from_rgb(42, 70, 87),
+            text: Color32::from_rgb(232, 245, 252),
+            text_dim: Color32::from_rgb(158, 190, 208),
+            shadow: Color32::from_black_alpha(140),
+            accent: ice,
+            accents: [
+                ice,
+                Color32::from_rgb(196, 170, 255),
+                Color32::from_rgb(255, 168, 206),
+                Color32::from_rgb(150, 236, 214),
+            ],
+        }
+    }
+
     /// Light "studio daylight" palette.
     pub fn daylight() -> Self {
         Self {
@@ -446,6 +473,22 @@ impl Theme {
             skin: Arc::new(crate::skin::SciFiSkin::default()),
             typography: Typography {
                 heading_size: 15.0,
+                ..Typography::default()
+            },
+        }
+    }
+
+    /// The frost skin on its palette: frosted glass panes with icicles,
+    /// brushed metal knobs, crystal buttons and cold blue light.
+    pub fn frost() -> Self {
+        Self {
+            palette: Palette::frost(),
+            skin: Arc::new(crate::skin::FrostSkin::default()),
+            typography: Typography {
+                heading_size: 14.5,
+                heading_weight: 600.0,
+                label_size: 11.5,
+                label_weight: 600.0,
                 ..Typography::default()
             },
         }
