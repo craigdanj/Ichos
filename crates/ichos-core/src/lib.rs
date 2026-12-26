@@ -34,6 +34,7 @@ mod transport;
 pub mod tuning;
 pub mod ump;
 pub mod undo;
+mod vary;
 pub mod voices;
 #[doc(hidden)]
 pub mod wrapper;
@@ -66,3 +67,4 @@ pub use preset::{
 pub use transport::Transport;
 pub use tuning::{KeyboardMap, Scale, Tuning, TuningError};
 pub use undo::{UndoHistory, UndoHost};
+pub use vary::{Morph, Randomize, randomize};

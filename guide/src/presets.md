@@ -71,6 +71,24 @@ found. Favourites are kept in the user preset folder.
 keeps its own edits and preset, so you can compare before and after, or two
 presets. "Copy A to B" in the browser makes them the same again.
 
+## Random sounds and morphing
+
+At the bottom of the browser, **Randomise** moves the knobs by chance. The
+percentage says how far: a small one gives variations of the sound you have,
+100% anything at all. **Locks** lists the knobs to leave alone. Anything with
+"output", "volume" or "master" in its name starts locked, so a random sound
+isn't a painfully loud one, and `PresetBar::with_locked(&["mix"])` locks more.
+
+**Morph** glides between the sounds in A and B: load one preset in each, then
+drag. Knobs glide, and switches and choices change over halfway. A plugin's
+own state, such as a loaded sample, can't be blended and stays. Each roll or
+glide is one step to undo.
+
+In your own code these are `ichos::core::randomize`, `Morph` and
+`PresetLibrary::morph_to`.
+
+## Your own controls
+
 For your own controls, `PresetLibrary` does the work: `search` with a
 `PresetFilter`, `set_favourite`, `step_in`, `compare_switch` and
 `compare_copy`.

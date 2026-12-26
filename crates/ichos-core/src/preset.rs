@@ -25,6 +25,7 @@
 //! changes; parameters a preset doesn't mention go to their defaults, so a
 //! preset made before a parameter existed still sounds as it did.
 
+use crate::vary::{Morph, Morphing};
 use crate::{GuiHost, PluginInfo, PluginState};
 use ichos_params::{Params, StateError, parse_state, save_state};
 use std::fmt;
@@ -591,6 +592,7 @@ pub struct PresetLibrary {
     slot: CompareSlot,
     /// The other slot, once it's been used.
     kept: Option<Kept>,
+    morphing: Option<Morphing>,
 }
 
 /// The file in the user preset folder that lists favourites.
@@ -613,6 +615,7 @@ impl PresetLibrary {
             favourites: Vec::new(),
             slot: CompareSlot::A,
             kept: None,
+            morphing: None,
         };
         lib.rescan();
         lib
@@ -764,6 +767,8 @@ impl PresetLibrary {
         host: &dyn GuiHost,
         state: Option<&dyn PluginState>,
     ) -> Result<(), PresetError> {
+        self.morph_end(params, host);
+        self.morphing = None;
         let playing = self.capture(params, state);
         let slot = self.slot.other();
         if let Some(other) = self.kept.replace(playing) {
@@ -784,7 +789,61 @@ impl PresetLibrary {
 
     /// Makes the other sound the same as the one playing.
     pub fn compare_copy(&mut self, params: &dyn Params, state: Option<&dyn PluginState>) {
+        self.morphing = None;
         self.kept = Some(self.capture(params, state));
+    }
+
+    /// How far between A (0) and B (1) the sound is: at the end of the one
+    /// that's playing until a morph moves it, and again once it's edited.
+    /// `None` until there's a B.
+    pub fn morph_position(&self, params: &dyn Params) -> Option<f32> {
+        self.kept.as_ref()?;
+        let current = self
+            .morphing
+            .as_ref()
+            .filter(|m| m.held || m.is_current(params));
+        let end = match self.slot {
+            CompareSlot::A => 0.0,
+            CompareSlot::B => 1.0,
+        };
+        Some(current.map_or(end, |m| m.position))
+    }
+
+    /// Glides the sound that's playing between A and B: call it as a slider
+    /// moves, then [`morph_end`](Self::morph_end) when it's let go. The whole
+    /// move is one undoable step, and the sound in the other slot stays as it
+    /// was. Does nothing until there's a B. A plugin's own
+    /// [`PluginState`] can't be blended and isn't.
+    pub fn morph_to(&mut self, position: f32, params: &dyn Params, host: &dyn GuiHost) {
+        let Some(kept) = &self.kept else {
+            return;
+        };
+        let stale = |m: &Morphing| !m.held && !m.is_current(params);
+        if self.morphing.as_ref().is_none_or(stale) {
+            let playing = params.list().iter().map(|p| p.normalized()).collect();
+            let (from, to) = match self.slot {
+                CompareSlot::A => (playing, kept.values.clone()),
+                CompareSlot::B => (kept.values.clone(), playing),
+            };
+            self.morphing = Some(Morphing {
+                morph: Morph { from, to },
+                position,
+                held: false,
+            });
+        }
+        if let Some(m) = &mut self.morphing {
+            if !m.held {
+                m.begin(params, host);
+            }
+            m.set(position, params, host);
+        }
+    }
+
+    /// Ends the edit [`morph_to`](Self::morph_to) began, if there is one.
+    pub fn morph_end(&mut self, params: &dyn Params, host: &dyn GuiHost) {
+        if let Some(m) = self.morphing.as_mut().filter(|m| m.held) {
+            m.end(params, host);
+        }
     }
 
     fn capture(&self, params: &dyn Params, state: Option<&dyn PluginState>) -> Kept {
@@ -1248,6 +1307,48 @@ mod tests {
         lib.compare_copy(&p, Some(&extra));
         lib.compare_switch(&p, &DirectHost, Some(&extra)).unwrap();
         assert_eq!((p.cutoff.value(), p.voices.value()), (100.0, 2));
+    }
+
+    #[test]
+    fn morphing_between_a_and_b() {
+        let p = params();
+        let host = crate::UndoHost::new(
+            std::sync::Arc::new(DirectHost),
+            std::sync::Arc::new(crate::UndoHistory::new()),
+        );
+        let mut lib = PresetLibrary::with_dir(None, Vec::new());
+        p.cutoff.set_plain(20.0);
+        assert_eq!(lib.morph_position(&p), None);
+        lib.morph_to(0.5, &p, &host);
+        assert_eq!(p.cutoff.value(), 20.0, "there's no B yet");
+
+        lib.compare_switch(&p, &host, None).unwrap();
+        p.cutoff.set_plain(20_000.0);
+        p.voices.set_plain(16.0);
+        assert_eq!(lib.morph_position(&p), Some(1.0));
+        for t in [0.9, 0.4, 0.25] {
+            lib.morph_to(t, &p, &host);
+            assert_eq!(lib.morph_position(&p), Some(t));
+        }
+        lib.morph_end(&p, &host);
+        assert!((p.cutoff.value() - 5015.0).abs() < 1.0);
+        assert_eq!(p.voices.value(), 8, "a choice changes over halfway");
+        // picked up again, it goes on between the same two
+        lib.morph_to(0.5, &p, &host);
+        lib.morph_end(&p, &host);
+        assert!((p.cutoff.value() - 10_010.0).abs() < 1.0);
+        // each move is one step
+        assert_eq!(host.undo(&p).as_deref(), Some("Morph"));
+        assert!((p.cutoff.value() - 5015.0).abs() < 1.0);
+        assert_eq!(host.undo(&p).as_deref(), Some("Morph"));
+        assert_eq!((p.cutoff.value(), p.voices.value()), (20_000.0, 16));
+
+        // A wasn't touched, and B keeps where the morph left it
+        lib.morph_to(0.5, &p, &host);
+        lib.compare_switch(&p, &host, None).unwrap();
+        assert_eq!(p.cutoff.value(), 20.0);
+        lib.compare_switch(&p, &host, None).unwrap();
+        assert!((p.cutoff.value() - 10_010.0).abs() < 1.0);
     }
 
     #[test]

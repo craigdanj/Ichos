@@ -3,8 +3,10 @@
 use crate::gui_host;
 use egui::{Color32, Popup, PopupCloseBehavior, Pos2, Response, Sense, Shape, Ui, Vec2};
 use ichos_core::preset::{PresetSource, parse_tags};
-use ichos_core::{GuiHost, PluginState, PresetError, PresetFilter, PresetLibrary};
-use ichos_params::Params;
+use ichos_core::{
+    GuiHost, PluginState, PresetError, PresetFilter, PresetLibrary, Randomize, randomize,
+};
+use ichos_params::{Params, stable_hash};
 
 type Done = Option<Result<(), PresetError>>;
 
@@ -29,7 +31,8 @@ struct SaveForm {
 ///
 /// The browser finds presets by words, category, tags and favourites, and
 /// stays open while you try them; `‹ ›` and the up and down keys step through
-/// what it found. A/B switches between two sounds, each with its own edits.
+/// what it found. A/B switches between two sounds, each with its own edits;
+/// the browser can also glide between them, and make up new ones by chance.
 #[derive(Debug)]
 pub struct PresetBar {
     library: PresetLibrary,
@@ -41,6 +44,10 @@ pub struct PresetBar {
     seen: u64,
     /// The browser was open last frame.
     browsing: bool,
+    randomize: Randomize,
+    /// The loudness is locked once, when the parameters are first seen.
+    loudness_locked: bool,
+    show_locks: bool,
 }
 
 impl PresetBar {
@@ -52,7 +59,19 @@ impl PresetBar {
             message: None,
             seen: 0,
             browsing: false,
+            randomize: Randomize::default(),
+            loudness_locked: false,
+            show_locks: false,
         }
+    }
+
+    /// Locks parameters, by ID, so **Randomise** leaves them alone. Anything
+    /// with "output", "volume" or "master" in its name is locked anyway. The
+    /// user can unlock them.
+    pub fn with_locked(mut self, ids: &[&str]) -> Self {
+        let hashes = ids.iter().map(|id| stable_hash(id));
+        self.randomize.locked.extend(hashes);
+        self
     }
 
     pub fn library(&self) -> &PresetLibrary {
@@ -75,6 +94,10 @@ impl PresetBar {
             if let Some(key) = sync.changed_since(&mut self.seen) {
                 self.library.select(key.as_ref(), params);
             }
+        }
+        if !self.loudness_locked {
+            self.randomize.lock_loudness(params);
+            self.loudness_locked = true;
         }
         let on = Target {
             params,
@@ -103,7 +126,9 @@ impl PresetBar {
                 .width(300.0)
                 .close_behavior(PopupCloseBehavior::CloseOnClickOutside);
             let opened = popup.is_open();
-            popup.show(|ui| self.browser(ui, &on, &mut done));
+            if popup.show(|ui| self.browser(ui, &on, &mut done)).is_none() {
+                self.library.morph_end(params, on.host);
+            }
             self.browsing = opened;
 
             let slot = self.library.compare_slot();
@@ -262,15 +287,94 @@ impl PresetBar {
         ui.separator();
         self.list(ui, on, done);
         ui.separator();
+        ui.horizontal(|ui| self.morph(ui, on));
+        ui.horizontal(|ui| self.randomizer(ui, on));
+        if self.show_locks {
+            self.locks(ui, on.params);
+        }
+    }
+
+    /// Making the two sounds the same, and gliding between them.
+    fn morph(&mut self, ui: &mut Ui, on: &Target<'_>) {
         let slot = self.library.compare_slot();
         let copy = format!("Copy {} to {}", slot.name(), slot.other().name());
         if ui
-            .small_button(copy)
+            .button(copy)
             .on_hover_text("Make the other sound the same as this one")
             .clicked()
         {
             self.library.compare_copy(on.params, on.state);
         }
+        let position = self.library.morph_position(on.params);
+        ui.label("Morph A");
+        let mut t = position.unwrap_or(0.0);
+        let slider = egui::Slider::new(&mut t, 0.0..=1.0).show_value(false);
+        let slider = ui
+            .add_enabled(position.is_some(), slider)
+            .on_hover_text("Glide between the two sounds")
+            .on_disabled_hover_text("Click A in the bar for a second sound to glide to");
+        ui.label("B");
+        if slider.changed() {
+            self.library.morph_to(t, on.params, on.host);
+        }
+        if !slider.dragged() {
+            self.library.morph_end(on.params, on.host);
+        }
+    }
+
+    fn randomizer(&mut self, ui: &mut Ui, on: &Target<'_>) {
+        if ui
+            .button("Randomise")
+            .on_hover_text("Move the knobs by chance")
+            .clicked()
+        {
+            let time = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+            let seed = time.map_or(0, |t| t.as_nanos() as u64);
+            randomize(on.params, on.host, &self.randomize, seed);
+            self.message = None;
+        }
+        let mut percent = self.randomize.amount * 100.0;
+        let amount = egui::Slider::new(&mut percent, 1.0..=100.0)
+            .fixed_decimals(0)
+            .suffix("%");
+        if ui
+            .add(amount)
+            .on_hover_text("How far from this sound")
+            .changed()
+        {
+            self.randomize.amount = percent / 100.0;
+        }
+        let locks = match self.randomize.locked.len() {
+            0 => "Locks".to_string(),
+            n => format!("Locks ({n})"),
+        };
+        let locks = ui.selectable_label(self.show_locks, locks);
+        if locks.on_hover_text("Knobs to leave alone").clicked() {
+            self.show_locks = !self.show_locks;
+        }
+    }
+
+    /// Every parameter, ticked if it's locked.
+    fn locks(&mut self, ui: &mut Ui, params: &dyn Params) {
+        egui::ScrollArea::vertical()
+            .id_salt("ichos-preset-locks")
+            .max_height(120.0)
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                for p in params.list() {
+                    if p.id() == ichos_core::BYPASS_ID {
+                        continue;
+                    }
+                    let mut locked = self.randomize.locked.contains(&p.hash());
+                    if ui.checkbox(&mut locked, p.name()).changed() {
+                        if locked {
+                            self.randomize.locked.insert(p.hash());
+                        } else {
+                            self.randomize.locked.remove(&p.hash());
+                        }
+                    }
+                }
+            });
     }
 
     /// The presets found, by category.
