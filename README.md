@@ -545,13 +545,13 @@ Sidechain input stays `f32`.
 | `ichos-egui-baseview` | egui 0.38 backend for plugin windows (fork of egui-baseview) |
 | `ichos-clap`, `ichos-vst3`, `ichos-lv2` | Plugin format wrappers |
 | `ichos-io` | WAV/AIFF/FLAC/MP3 reading, WAV/FLAC writing, sound regression tests, resampling, impulse-response loading, disk recording, file playback |
-| `ichos-release` | Notices of new versions, for plugins you give out or sell (feature `release`) |
+| `ichos-release` | License keys, trials and notices of new versions, for plugins you give out or sell (feature `release`) |
 | `ichos-link` | Tempo and beat in step with Ableton Link apps on the local network (feature `link`) |
 | `ichos-neural` | Neural amp models: plays `.nam` captures of real amps at any sample rate (feature `neural`) |
 | `ichos-sampler` | Multi-sample instruments: SFZ reader, sample-library format and shared loader, interpolated playback, sample preparation (feature `sampler`) |
 | `ichos-host` | Scan (crash-safe, in helper processes), load and run CLAP and VST3 plugins |
 | `ichos-rack` | An app for chaining plugins and playing them live: devices, MIDI, editors, sandboxing, setups |
-| `cargo-ichos` | `new`, `dev`, `bundle`, `install`, `validate`, `sign`, `installer` |
+| `cargo-ichos` | `new`, `dev`, `bundle`, `install`, `validate`, `sign`, `installer`, `license` |
 
 Examples: `poly-synth` (16-voice synth with presets and an on-screen keyboard), `sampler`
 (plays a sound file across the keyboard and shows its waveform), `delay`

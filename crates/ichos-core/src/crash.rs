@@ -257,7 +257,7 @@ fn system() -> String {
 }
 
 /// `2026-12-26` and `14:03:12`, from seconds since 1970.
-fn date_time(seconds: u64) -> (String, String) {
+pub fn date_time(seconds: u64) -> (String, String) {
     let (days, s) = (seconds / 86_400, seconds % 86_400);
     // years that start in March have the leap day last, and 400 of them
     // always have as many days

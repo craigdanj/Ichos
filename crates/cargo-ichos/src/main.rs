@@ -10,6 +10,7 @@
 //! cargo ichos sign <package> --identity <id> [--notarize <keychain-profile>]   (macOS)
 //! cargo ichos installer <package> [--format ...] [--universal] [--features <list>]   (macOS, Windows)
 //!     [--identity <id>] [--installer-identity <id>] [--notarize <keychain-profile>]
+//! cargo ichos license new-keys <file> | make --key <file> --product <id> --name <name> ...
 //! ```
 //!
 //! Bundles go to `target/bundled/`. The bundle name comes from
@@ -21,6 +22,7 @@ mod au;
 mod bundle;
 mod dev;
 mod installer;
+mod license;
 mod new;
 mod tools;
 
@@ -88,7 +90,8 @@ cargo ichos install <package> [--format ...] [--release] [--universal] [--featur
 cargo ichos validate <package> [--format ...] [--release] [--universal] [--features <list>]
 cargo ichos sign <package> --identity <codesign identity> [--notarize <keychain profile>] [--universal]
 cargo ichos installer <package> [--format ...] [--universal] [--features <list>]
-    [--identity <codesign identity>] [--installer-identity <identity>] [--notarize <keychain profile>]";
+    [--identity <codesign identity>] [--installer-identity <identity>] [--notarize <keychain profile>]
+cargo ichos license new-keys <file> | make --key <file> --product <id> --name <name> ...";
 
 fn main() -> ExitCode {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
@@ -198,6 +201,7 @@ fn run(mut args: Vec<String>) -> Result<()> {
             println!("{USAGE}");
             Ok(())
         }
+        "license" => license::run(args.into_iter()),
         "dev" => dev::run(args),
         "bundle" => {
             let (opts, _) = options(args)?;

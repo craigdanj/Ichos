@@ -11,7 +11,7 @@ mod state;
 mod table;
 mod timing;
 
-pub use crate::crash::install as report_crashes;
+pub use crate::crash::{date_time, install as report_crashes};
 pub use denormals::DenormalGuard;
 pub use oversample::OversampledRunner;
 pub use pages::{HostPage, host_pages};

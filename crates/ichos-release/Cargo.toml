@@ -1,6 +1,6 @@
 [package]
 name = "ichos-release"
-description = "For plugins that are given out or sold: notices of new versions, for the Ichos audio framework"
+description = "For plugins that are given out or sold: license keys and notices of new versions, for the Ichos audio framework"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

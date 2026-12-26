@@ -162,6 +162,61 @@ asked. Say so where you describe the plugin, and offer a switch for
 The version it compares with is the one in your `PluginInfo`. Set that to
 `env!("CARGO_PKG_VERSION")`, so it's always the one in `Cargo.toml`.
 
+## License keys
+
+If you sell a plugin, the `release` feature can check that people have a license.
+A license is a few lines of text with their name in it, signed with a secret key
+that only you have. The plugin has the public key that goes with it, so it can
+check the license by itself, without the internet.
+
+Make the keys once, and keep the secret one out of your repository:
+
+```sh
+cargo ichos license new-keys ~/secrets/loud.key
+```
+
+That prints the public key, for the plugin:
+
+```rust,ignore
+use ichos::release::{LicenseStatus, LicenseTerms, Licensing};
+
+const TERMS: LicenseTerms = LicenseTerms {
+    public_key: "ichos-public-…",
+    released: Some("2026-12-26"), // the day this version came out
+    trial_days: 14,               // 0 for no trial
+};
+
+// in the plugin's default(), in an Arc for the editor to share
+let licensing = Arc::new(Licensing::new(&Loud::INFO, &TERMS));
+
+// in the editor
+match licensing.status() {
+    LicenseStatus::Licensed(l) => { ui.label(format!("Licensed to {}", l.name)); }
+    LicenseStatus::Trial { days_left } => { ui.label(format!("{days_left} days left")); }
+    _ => { /* a text box to paste a license, and licensing.enter(&text) */ }
+}
+```
+
+`licensing.is_active()` is real-time safe. What happens without a license is up
+to you: a second of silence each minute is usual. `enter` says why a license
+doesn't do, in words you can show.
+
+For each sale, make a license and send it:
+
+```sh
+cargo ichos license make --key ~/secrets/loud.key --product com.us.loud --name "Jane Doe"
+```
+
+- `--updates-until 2027-12-31` makes it good for versions that came out by then,
+  `--expires` for that long only, and `--note` adds an order number, say.
+- A web shop can make them itself with `SecretKey::license`. In another language,
+  it's an Ed25519 signature of the `key = value` lines, both in URL-safe base64
+  without padding, with a dot between them.
+- If you lose the secret key, you need a new one, a new version of the plugin and
+  new licenses for everybody. Keep a copy.
+- This keeps honest people honest. Someone determined can take a check out of any
+  plugin, and the trial starts over if they delete its file.
+
 ## Exporting formats by hand
 
 `cargo ichos new` sets this up, but to do it yourself, build the crate as a
