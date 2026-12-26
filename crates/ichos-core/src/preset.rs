@@ -548,7 +548,7 @@ pub fn user_preset_dir(info: &PluginInfo) -> Option<PathBuf> {
 }
 
 /// A name made safe to use as a file name on every platform.
-fn file_name(name: &str) -> String {
+pub(crate) fn file_name(name: &str) -> String {
     let cleaned: String = name
         .chars()
         .map(|c| {

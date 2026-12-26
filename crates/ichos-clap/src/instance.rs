@@ -37,7 +37,9 @@ use clap_sys::host::clap_host;
 use clap_sys::id::CLAP_INVALID_ID;
 use clap_sys::plugin::{clap_plugin, clap_plugin_descriptor};
 use clap_sys::process::*;
-use ichos_core::wrapper::{HostPage, ParamTable, Shell, Timing, WrapperParams, host_pages};
+use ichos_core::wrapper::{
+    HostPage, ParamTable, Shell, Timing, WrapperParams, host_pages, report_crashes,
+};
 use ichos_core::{
     Editor, NoteNames, Plugin, PluginState, ProcessStatus, QueuedHost, Tail, Transport,
 };
@@ -263,6 +265,7 @@ impl<P: Plugin> Instance<P> {
             };
             let _ = this.host_exts.set(exts);
 
+            report_crashes(P::INFO, "CLAP");
             let mut plugin = P::default();
             let (table, params) = ParamTable::for_plugin(plugin.params());
             let table = Arc::new(table);

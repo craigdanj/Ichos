@@ -97,6 +97,31 @@ program with Microsoft's `signtool`.
 
 [Inno Setup]: https://jrsoftware.org/isinfo.php
 
+## Crash reports
+
+When code in a plugin panics, the wrapper silences it and the host goes on.
+In a release, it also writes a report that the user can send you: a text file
+with the message, the line, the plugin's version, the host, the system and how
+the code got there. Nothing is sent by itself, and the user's name is taken out
+of the paths.
+
+| | Where |
+|---|---|
+| macOS | `~/Library/Logs/<vendor>/<name>/` (also in the Console app) |
+| Windows | `%LOCALAPPDATA%\<vendor>\<name>\Crashes\` |
+| Linux | `~/.local/state/<vendor>/<name>/crashes/` |
+
+- Set `url` in your `PluginInfo`: the report asks the user to send it there.
+- `ichos::crash_reports(&MySynth::INFO)` lists them, newest first, so your
+  editor can say that there is one.
+- For function names in the report, don't strip them: leave `strip` out of the
+  release profile in `Cargo.toml`. On Windows they're in the `.pdb` file, so keep
+  that of each release.
+- Memory errors in `unsafe` code or C libraries aren't panics. They end the
+  host, and are in the system's or the DAW's own crash report.
+- `ICHOS_CRASH_REPORTS` sets another folder, or `off`. Under `cargo` there are
+  no reports unless it's set, as the panic is in the terminal.
+
 ## Exporting formats by hand
 
 `cargo ichos new` sets this up, but to do it yourself, build the crate as a

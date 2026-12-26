@@ -88,6 +88,7 @@ pub fn run<P: Plugin>() -> Result<(), StandaloneError> {
 /// Runs an existing plugin instance with explicit options. Blocks until the
 /// window closes (or Enter is pressed, for plugins without an editor).
 pub fn run_with<P: Plugin>(mut plugin: P, options: Options) -> Result<(), StandaloneError> {
+    ichos_core::wrapper::report_crashes(P::INFO, "app");
     let host = cpal::default_host();
     if options.list_devices {
         devices::print_devices(&host);

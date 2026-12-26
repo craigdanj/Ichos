@@ -1,6 +1,8 @@
 use crate::sys::*;
 use crate::ttl::{Layout, plugin_uri};
-use ichos_core::wrapper::{ParamTable, Shell, WrapperParams, load_state, save_state};
+use ichos_core::wrapper::{
+    ParamTable, Shell, WrapperParams, load_state, report_crashes, save_state,
+};
 use ichos_core::{Editor, Event, EventKind, Plugin, PluginState, Transport};
 use std::cell::UnsafeCell;
 use std::ffi::{CStr, CString, c_char, c_void};
@@ -135,6 +137,7 @@ unsafe extern "C" fn instantiate<P: Plugin>(
         if (P::INFO.wants_midi || P::INFO.produces_midi) && urids.is_none() {
             return std::ptr::null_mut(); // urid:map is a required feature
         }
+        report_crashes(P::INFO, "LV2");
         let mut plugin = P::default();
         let editor = plugin.editor();
         let custom = plugin.state();

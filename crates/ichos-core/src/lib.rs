@@ -15,6 +15,7 @@ pub mod audio_thread;
 mod buffer;
 mod control_pages;
 pub mod cpu;
+pub mod crash;
 mod editor;
 mod event;
 pub mod layout;
@@ -43,6 +44,7 @@ pub mod wrapper;
 pub use buffer::{Buffer, MAX_CHANNELS, OwnedBuffer, Sample, convert};
 pub use control_pages::ControlPage;
 pub use cpu::{LoadStats, ProcessLoad, Profile};
+pub use crash::{crash_report_dir, crash_reports};
 pub use editor::{
     DirectHost, Editor, EditorError, EditorWindow, GuiHost, ParamEdit, ParentWindow, QueuedHost,
     clamp_editor_size, fit_editor_size,

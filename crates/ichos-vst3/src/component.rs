@@ -4,7 +4,7 @@ use crate::util::{SendPtr, copy_wstr, read_wstr};
 use crate::view::View;
 use ichos_core::preset::PresetEntry;
 use ichos_core::wrapper::{
-    ParamTable, Shell, Timing, WrapperParams, host_presets, load_state, save_state,
+    ParamTable, Shell, Timing, WrapperParams, host_presets, load_state, report_crashes, save_state,
 };
 use ichos_core::{
     ChannelLayout, Editor, Event, EventKind, ParamEdit, Plugin, PluginState, QueuedHost, Tail,
@@ -132,6 +132,7 @@ impl<P: Plugin> Class for Component<P> {
 
 impl<P: Plugin> Component<P> {
     pub fn new() -> Self {
+        report_crashes(P::INFO, "VST3");
         let mut plugin = P::default();
         let (table, params) = ParamTable::for_plugin(plugin.params());
         let table = Arc::new(table);
