@@ -5,8 +5,8 @@ use crate::devices::InputAudio;
 use cpal::{FromSample, SizedSample};
 use ichos_core::wrapper::{OversampledRunner, ParamTable};
 use ichos_core::{
-    Event, EventKind, EventOutput, EventReceiver, EventSender, MidiMap, OwnedBuffer, Plugin,
-    ProcessConfig, ProcessContext, ProcessStatus, Transport,
+    Event, EventKind, EventOutput, EventReceiver, EventSender, MidiMap, MpeReader, OwnedBuffer,
+    Plugin, ProcessConfig, ProcessContext, ProcessStatus, Transport,
 };
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
@@ -20,6 +20,9 @@ pub(crate) struct Engine<P: Plugin> {
     plugin: P,
     scratch: OwnedBuffer,
     events: Vec<Event>,
+    /// For a plugin that takes note expressions.
+    mpe: Option<MpeReader>,
+    mpe_events: Vec<Event>,
     output_events: EventOutput,
     midi: Vec<EventReceiver>,
     /// Where the plugin's output events go (to a MIDI output port).
@@ -73,6 +76,8 @@ impl<P: Plugin> Engine<P> {
             plugin,
             scratch: OwnedBuffer::new(config.output_channels, MAX_BLOCK_FRAMES),
             events: Vec::with_capacity(MAX_EVENTS),
+            mpe: P::INFO.note_expressions.then(MpeReader::new),
+            mpe_events: Vec::with_capacity(MAX_EVENTS),
             output_events: EventOutput::with_capacity(MAX_EVENTS),
             midi,
             midi_out: None,
@@ -279,6 +284,22 @@ impl<P: Plugin> Engine<P> {
                 None => true,
             }
         });
+        // An MPE controller's channels become note expressions.
+        if let Some(mpe) = &mut self.mpe {
+            let map = table.midi_map();
+            map.follow_mpe(mpe);
+            self.mpe_events.clear();
+            let out = &mut self.mpe_events;
+            for &event in &self.events {
+                mpe.read(event, &mut |e| {
+                    if out.len() < out.capacity() {
+                        out.push(e);
+                    }
+                });
+            }
+            std::mem::swap(&mut self.events, &mut self.mpe_events);
+            map.follow_mpe(mpe);
+        }
     }
 
     /// Input and output devices run on separate clocks. If input piles up

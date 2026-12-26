@@ -33,7 +33,7 @@ pub use egui;
 pub use file_dialog::{FileDialog, drop_zone, file_slot};
 pub use ichos_core::GuiHost;
 pub use keyboard::Keyboard;
-pub use midi_learn::{midi_learn_items, midi_learn_menu};
+pub use midi_learn::{midi_learn_items, midi_learn_menu, mpe_menu};
 pub use mod_matrix::mod_matrix;
 pub use monitor::{level_meter, scope, spectrum};
 pub use presets::PresetBar;

@@ -185,6 +185,36 @@ impl<P: Plugin> INoteExpressionControllerTrait for Component<P> {
     }
 }
 
+/// Which expression each of an MPE controller's movements is. Hosts that read
+/// MPE themselves ask; pressure arrives as poly pressure events.
+impl<P: Plugin> INoteExpressionPhysicalUIMappingTrait for Component<P> {
+    unsafe fn getPhysicalUIMapping(
+        &self,
+        bus: int32,
+        _channel: int16,
+        list: *mut PhysicalUIMapList,
+    ) -> tresult {
+        if !P::INFO.note_expressions || bus != 0 || list.is_null() {
+            return kResultFalse;
+        }
+        let list = unsafe { &*list };
+        if list.map.is_null() {
+            return kInvalidArgument;
+        }
+        let maps = unsafe { std::slice::from_raw_parts_mut(list.map, list.count as usize) };
+        for map in maps {
+            let e = match map.physicalUITypeID as PhysicalUITypeIDs {
+                PhysicalUITypeIDs_::kPUIXMovement => Some(NoteExpression::Tuning),
+                PhysicalUITypeIDs_::kPUIYMovement => Some(NoteExpression::Brightness),
+                _ => None,
+            };
+            let id = e.and_then(to_type_id);
+            map.noteExpressionTypeID = id.unwrap_or(kInvalidTypeID as NoteExpressionTypeID);
+        }
+        kResultOk
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

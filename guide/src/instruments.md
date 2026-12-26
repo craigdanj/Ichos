@@ -139,11 +139,23 @@ pedals work in every mode.
 
 ## Expressive controllers
 
-Per-note pitch bend, pressure and timbre arrive from MPE controllers (as MIDI
-on separate channels), from CLAP note expressions and from VST3 note
-expressions. `Voices` matches each to the note it belongs to, so a voice
-reads its own with `note.expression(NoteExpression::Pressure)` and the like.
-Set `note_expressions: true` in `PluginInfo` to tell hosts you want them.
+Per-note pitch bend, pressure and timbre arrive from MPE controllers (the
+Seaboard, LinnStrument and others), from CLAP note expressions and from VST3
+note expressions. Set `note_expressions: true` in `PluginInfo` to get them all
+as `EventKind::NoteExpression`. `Voices` matches each to the note it belongs
+to: bend is already in `note.frequency()`, and a voice reads the rest with
+`note.pressure()` and `note.expression(NoteExpression::Brightness)`.
+
+An MPE controller sends each note on a MIDI channel of its own. Ichos notices
+by itself, from the message such controllers send when they're set up or from
+the way they play. Some DAWs hold that message back, so give the user a switch:
+`ichos::gui::mpe_menu(ui)` offers Auto, On and Off, and shows when MPE is being
+read. The choice is saved with the project. In your own editor, use
+`MidiMap::mpe` and `set_mpe`.
+
+Bend ranges come from the controller: 48 semitones for a note's own bend and 2
+for the whole instrument's unless it says otherwise. The sustain pedal on the
+main channel holds every note.
 
 ## An on-screen keyboard
 

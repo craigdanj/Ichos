@@ -70,6 +70,7 @@ pub struct Shell<P: Plugin> {
     runner: super::OversampledRunner,
     /// An effect's input, for when it's bypassed.
     dry: DryDelay,
+    mpe: crate::MpeReader,
 }
 
 impl<P: Plugin> std::fmt::Debug for Shell<P> {
@@ -108,6 +109,7 @@ impl<P: Plugin> Shell<P> {
             failed: false,
             runner: super::OversampledRunner::new(),
             dry: DryDelay::default(),
+            mpe: crate::MpeReader::new(),
         }
     }
 
@@ -219,6 +221,7 @@ impl<P: Plugin> Shell<P> {
 
     pub fn reset(&mut self) {
         self.dry.reset();
+        self.mpe.reset();
         if !self.failed {
             self.runner.reset();
             let plugin = &mut self.plugin;
@@ -400,6 +403,27 @@ impl<P: Plugin> Shell<P> {
         std::mem::swap(&mut self.events, &mut self.segment_events);
     }
 
+    /// Turns an MPE controller's channels into note expressions, for a plugin
+    /// that takes those. Real-time safe.
+    fn read_mpe(&mut self) {
+        if !P::INFO.note_expressions {
+            return;
+        }
+        let map = self.table.midi_map();
+        map.follow_mpe(&mut self.mpe);
+        self.segment_events.clear();
+        let out = &mut self.segment_events;
+        for &event in &self.events {
+            self.mpe.read(event, &mut |e| {
+                if out.len() < out.capacity() {
+                    out.push(e);
+                }
+            });
+        }
+        std::mem::swap(&mut self.events, &mut self.segment_events);
+        map.follow_mpe(&mut self.mpe);
+    }
+
     fn run_block(&mut self, transport: Transport) -> ProcessStatus {
         let Some(config) = self.config else {
             return ProcessStatus::Error("not prepared");
@@ -412,6 +436,7 @@ impl<P: Plugin> Shell<P> {
             self.params.sort_unstable_by_key(|c| c.time);
         }
         self.sort_events();
+        self.read_mpe();
 
         let mut status = ProcessStatus::Sleep;
         let mut start = 0usize;
@@ -787,6 +812,7 @@ mod tests {
             id: "t.level",
             input_channels: 1,
             output_channels: 1,
+            note_expressions: true,
             ..PluginInfo::effect()
         };
         type Params = LevelParams;
@@ -852,6 +878,43 @@ mod tests {
             buffer.channel_mut(0).iter_mut().for_each(|s| *s += TINY);
             ProcessStatus::Normal
         }
+    }
+
+    #[test]
+    fn an_mpe_controllers_channels_become_note_expressions() {
+        let plugin = Level::default();
+        let (table, _) = ParamTable::for_plugin(plugin.params());
+        let mut shell = Shell::new(plugin, Arc::new(table));
+        assert!(shell.prepare(48_000.0, 64, true));
+        let map = shell.table().midi_map().clone();
+        let mut play = |events: &[(u32, [u8; 3])]| -> Vec<EventKind> {
+            shell.begin(64);
+            for (time, bytes) in events {
+                let kind = EventKind::from_midi(bytes).unwrap();
+                shell.push_event(Event::new(*time, kind));
+            }
+            shell.run(Transport::default());
+            shell.output_events().iter().map(|e| e.kind).collect()
+        };
+        let bend = EventKind::PitchBend {
+            channel: 1,
+            value: 0.5,
+        };
+        // the note first, though the host queued it last
+        let block = [(8, [0xE1, 0, 96]), (0, [0x91, 60, 100])];
+        assert_eq!(play(&block)[1], bend, "nothing says it's MPE");
+        assert!(!map.mpe_active());
+        map.set_mpe(crate::MpeMode::On);
+        play(&[(0, [0xE1, 0, 64])]);
+        let tuned = EventKind::NoteExpression {
+            note_id: -1,
+            channel: 1,
+            key: 60,
+            expression: crate::NoteExpression::Tuning,
+            value: 24.0,
+        };
+        assert_eq!(play(&[(8, [0xE1, 0, 96])]), [tuned]);
+        assert!(map.mpe_active());
     }
 
     #[test]

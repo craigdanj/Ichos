@@ -172,6 +172,8 @@ impl Plugin for __TYPE__ {
         vendor: "Example",
         id: "com.example.__CRATE__",
         version: env!("CARGO_PKG_VERSION"),
+        // bend, pressure and slide for each note, from MPE controllers and DAWs
+        note_expressions: true,
         ..PluginInfo::instrument()
     };
     type Params = __TYPE__Params;

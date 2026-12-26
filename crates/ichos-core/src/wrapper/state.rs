@@ -14,7 +14,7 @@
 //! readable by older versions where possible.
 
 use super::ParamTable;
-use crate::PluginState;
+use crate::{MpeMode, PluginState};
 
 const MAGIC: &[u8; 4] = b"ICHS";
 const HAS_EXTRA: u32 = 1;
@@ -23,7 +23,7 @@ const HAS_EXTRA: u32 = 1;
 pub fn save_state(table: &ParamTable, custom: Option<&dyn PluginState>) -> Vec<u8> {
     let text = ichos_params::save_state(table.params());
     let midi = table.midi_map();
-    let midi = (!midi.mappings().is_empty())
+    let midi = (!midi.mappings().is_empty() || midi.mpe() != MpeMode::Auto)
         .then(|| midi.to_text(|h| table.by_hash(h).map(|p| p.id().to_string())));
     let extra = custom.map(|c| c.save());
     let mut out = Vec::new();
@@ -77,7 +77,10 @@ pub fn load_state(table: &ParamTable, custom: Option<&dyn PluginState>, data: &[
             midi.load_text(t, |id| table.params().find(id).map(|p| p.hash()));
         }
         Some(Err(_)) => {}
-        None => midi.clear(),
+        None => {
+            midi.clear();
+            midi.set_mpe(MpeMode::Auto);
+        }
     }
     match (custom, parts.extra) {
         (Some(custom), Some(extra)) => custom.load(extra),
@@ -209,9 +212,16 @@ mod tests {
             assert!(load_state(&t, custom, &saved));
             assert_eq!(t.midi_map().mappings(), [CcMapping::new(2, 74, gain)]);
         }
+        t.midi_map().clear();
+        t.midi_map().set_mpe(MpeMode::On);
+        let saved = save_state(&t, None);
+        t.midi_map().set_mpe(MpeMode::Off);
+        assert!(load_state(&t, None, &saved));
+        assert_eq!(t.midi_map().mpe(), MpeMode::On);
         // a project saved without links clears the current ones
         let (other, _) = table();
         assert!(load_state(&t, None, &save_state(&other, None)));
         assert!(t.midi_map().mappings().is_empty());
+        assert_eq!(t.midi_map().mpe(), MpeMode::Auto);
     }
 }

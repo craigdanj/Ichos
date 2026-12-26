@@ -3,6 +3,7 @@
 
 use crate::gui_host;
 use egui::{Response, Stroke, StrokeKind, Ui};
+use ichos_core::MpeMode;
 use ichos_params::Param;
 use std::time::Duration;
 
@@ -88,6 +89,41 @@ pub fn midi_learn_items(ui: &mut Ui, param: &dyn Param) -> bool {
         }
     }
     chosen
+}
+
+/// A menu for when to read [MPE](ichos_core::mpe), with a dot while it is
+/// being read. Adds nothing where the host has no MIDI input.
+pub fn mpe_menu(ui: &mut Ui) {
+    let host = gui_host(ui.ctx());
+    let Some(map) = host.midi_map() else {
+        return;
+    };
+    let mut mode = map.mpe();
+    let title = format!("MPE: {}", mode.name());
+    let color = if map.mpe_active() {
+        ui.visuals().selection.stroke.color
+    } else {
+        ui.visuals().weak_text_color()
+    };
+    let menu = egui::ComboBox::from_id_salt("ichos-mpe")
+        .selected_text(egui::RichText::new(title).color(color))
+        .width(90.0)
+        .show_ui(ui, |ui| {
+            let hints = [
+                "Follow the controller",
+                "For a controller that isn't recognised",
+                "Ordinary MIDI only",
+            ];
+            for (choice, hint) in MpeMode::ALL.into_iter().zip(hints) {
+                ui.selectable_value(&mut mode, choice, choice.name())
+                    .on_hover_text(hint);
+            }
+        });
+    menu.response
+        .on_hover_text("Expressive controllers: bend, pressure and slide for each finger");
+    if mode != map.mpe() {
+        map.set_mpe(mode);
+    }
 }
 
 #[cfg(test)]

@@ -125,6 +125,7 @@ impl<P: Plugin> Class for Component<P> {
         IEditController,
         IMidiMapping,
         INoteExpressionController,
+        INoteExpressionPhysicalUIMapping,
         IUnitInfo,
     );
 }

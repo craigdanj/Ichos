@@ -8,8 +8,8 @@ use ichos::cpu::Profile;
 use ichos::dsp::monitor::{Scope, TapReader, TapWriter, audio_tap};
 use ichos::dsp::{Adsr, AdsrSettings, FilterMode, Oscillator, Smoother, Svf, Waveform, db_to_gain};
 use ichos::gui::{
-    Keyboard, PresetBar, cpu_meter, create_editor, mod_matrix, param_choice, param_slider,
-    profile_view, scope, undo_buttons,
+    Keyboard, PresetBar, cpu_meter, create_editor, mod_matrix, mpe_menu, param_choice,
+    param_slider, profile_view, scope, undo_buttons,
 };
 use ichos::modulation::{EnvelopeSettings, Lfo, LfoRate, LfoSettings, LfoTrigger, ModEnvelope};
 use ichos::modulation::{ModMatrix, ModRoute, ModSource, ModSources};
@@ -338,6 +338,7 @@ impl Plugin for PolySynth {
         vendor: "Ichos",
         id: "dev.ichos.poly-synth",
         version: env!("CARGO_PKG_VERSION"),
+        note_expressions: true,
         ..PluginInfo::instrument()
     };
     type Params = SynthParams;
@@ -468,6 +469,7 @@ impl Plugin for PolySynth {
                         ichos::gui::egui::Layout::right_to_left(ichos::gui::egui::Align::Center),
                         |ui| {
                             cpu_meter(ui);
+                            mpe_menu(ui);
                         },
                     );
                 });

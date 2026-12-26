@@ -17,8 +17,9 @@
 //! channel-mode messages (120–127), which keyboards send on their own;
 //! [`MidiMap::map`] can still link 0–119 explicitly.
 
+use crate::{MpeMode, MpeReader};
 use ichos_params::ParamHash;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
 
 const CHANNELS: usize = 16;
 const CONTROLLERS: usize = 128;
@@ -26,6 +27,8 @@ const VALID: u64 = 1 << 63;
 /// Range ends are stored in 15 bits each.
 const SCALE: f32 = 32767.0;
 const TEXT_HEADER: &str = "ichos-midi 1";
+/// A comment to versions that don't know it.
+const MPE_LINE: &str = "#mpe ";
 
 /// One link from a controller to a parameter.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -93,6 +96,9 @@ pub struct MidiMap {
     /// `VALID | hash` while waiting to learn a parameter.
     learning: AtomicU64,
     changes: AtomicU32,
+    /// [`MpeMode`] as chosen, and whether the audio thread is reading MPE.
+    mpe: AtomicU8,
+    mpe_active: AtomicBool,
 }
 
 impl std::fmt::Debug for MidiMap {
@@ -118,6 +124,8 @@ impl MidiMap {
                 .collect(),
             learning: AtomicU64::new(0),
             changes: AtomicU32::new(0),
+            mpe: AtomicU8::new(MpeMode::Auto as u8),
+            mpe_active: AtomicBool::new(false),
         }
     }
 
@@ -248,11 +256,37 @@ impl MidiMap {
         Some((mapping.param, mapping.value(value)))
     }
 
+    /// When channels are read as [MPE](crate::mpe). Saved with the links.
+    pub fn mpe(&self) -> MpeMode {
+        let mode = self.mpe.load(Ordering::Relaxed);
+        MpeMode::ALL[mode as usize % MpeMode::ALL.len()]
+    }
+
+    pub fn set_mpe(&self, mode: MpeMode) {
+        self.mpe.store(mode as u8, Ordering::Relaxed);
+        self.changed();
+    }
+
+    /// Whether MPE is being read now, for an editor to show.
+    pub fn mpe_active(&self) -> bool {
+        self.mpe_active.load(Ordering::Relaxed)
+    }
+
+    /// Follows the chosen mode, and says whether `reader` is reading MPE.
+    /// Call it each block. Real-time safe.
+    pub fn follow_mpe(&self, reader: &mut MpeReader) {
+        reader.set_mode(self.mpe());
+        self.mpe_active.store(reader.is_active(), Ordering::Relaxed);
+    }
+
     /// The links as text, naming parameters by ID (`id_of` turns a hash into
     /// one; links to unknown parameters are left out). One line each:
     /// channel (1–16), controller, min, max, parameter ID.
     pub fn to_text(&self, id_of: impl Fn(ParamHash) -> Option<String>) -> String {
         let mut out = format!("{TEXT_HEADER}\n");
+        if self.mpe() != MpeMode::Auto {
+            out.push_str(&format!("{MPE_LINE}{}\n", self.mpe().name()));
+        }
         for m in self.mappings() {
             if let Some(id) = id_of(m.param) {
                 out.push_str(&format!(
@@ -313,6 +347,9 @@ impl MidiMap {
                 });
             }
         }
+        let mode = text.lines().find_map(|l| l.trim().strip_prefix(MPE_LINE));
+        let mode = mode.and_then(|name| MpeMode::ALL.into_iter().find(|m| m.name() == name));
+        self.set_mpe(mode.unwrap_or_default());
         for slot in self.slots.iter() {
             slot.store(0, Ordering::Release);
         }

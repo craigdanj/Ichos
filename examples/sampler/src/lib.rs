@@ -407,6 +407,7 @@ impl Plugin for Sampler {
         id: "dev.ichos.sampler",
         url: "https://github.com/ichos-audio/ichos",
         version: env!("CARGO_PKG_VERSION"),
+        note_expressions: true,
         ..PluginInfo::instrument()
     };
     type Params = SamplerParams;

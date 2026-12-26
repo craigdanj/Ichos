@@ -609,6 +609,9 @@ impl<P: Plugin> Instance<P> {
         info.id = 0;
         info.supported_dialects =
             CLAP_NOTE_DIALECT_CLAP | CLAP_NOTE_DIALECT_MIDI | CLAP_NOTE_DIALECT_MIDI2;
+        if is_input && P::INFO.note_expressions {
+            info.supported_dialects |= CLAP_NOTE_DIALECT_MIDI_MPE;
+        }
         info.preferred_dialect = CLAP_NOTE_DIALECT_CLAP;
         crate::util::write_cstr(
             &mut info.name,
