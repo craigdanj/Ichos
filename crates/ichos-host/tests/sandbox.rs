@@ -230,7 +230,9 @@ fn a_crash_goes_silent_and_restarts() {
     let first = p.helper_id();
     let (r, out) = block(&mut p, 100.0, 64);
     let why = r.unwrap_err();
-    assert!(why.contains("exited"), "{why}");
+    // Windows may hold on to a crashed process while it writes a report
+    let held = cfg!(windows) && why.contains("stopped responding");
+    assert!(why.contains("exited") || held, "{why}");
     assert!(out.iter().all(|&s| s == 0.0), "outputs are silent");
     assert!(p.crashed().is_some());
     // later blocks stay silent without asking the helper
