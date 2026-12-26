@@ -16,6 +16,8 @@
 //! // report limiter.latency() samples to the host
 //! ```
 
+use crate::loudness::TruePeak;
+
 /// One delay line per channel, for look-ahead.
 #[derive(Debug, Clone)]
 struct Lookahead {
@@ -167,17 +169,36 @@ pub struct Limiter {
     released: f32,
     gain: f32,
     safety: u64,
+    /// By channel, if peaks between samples count too.
+    true_peaks: Vec<TruePeak>,
+    /// The peak before the latest sample, which the one after it belongs to
+    /// as well.
+    before: f32,
 }
 
 impl Limiter {
     /// A limiter for `channels` channels looking `lookahead_ms` ahead (1–5 ms
     /// is usual; more is smoother on bass). Allocates; call off the audio thread.
     pub fn new(sample_rate: f64, channels: usize, lookahead_ms: f32) -> Self {
+        Self::build(sample_rate, channels, lookahead_ms, false)
+    }
+
+    /// A limiter that also keeps the wave *between* samples under the ceiling,
+    /// as mastering for streaming asks for (a ceiling of -1 dB is usual).
+    /// Without it, sound at the ceiling can rise above it by a few dB when it's
+    /// played or turned into an MP3. Give it a look-ahead of 1 ms or more.
+    pub fn true_peak(sample_rate: f64, channels: usize, lookahead_ms: f32) -> Self {
+        Self::build(sample_rate, channels, lookahead_ms, true)
+    }
+
+    fn build(sample_rate: f64, channels: usize, lookahead_ms: f32, between: bool) -> Self {
         let lookahead = (f64::from(lookahead_ms.max(0.0)) * 0.001 * sample_rate).round() as usize;
         let window = lookahead + 1;
+        // finding those peaks takes a few samples more
+        let extra = if between { TruePeak::LATENCY } else { 0 };
         let mut limiter = Self {
             sample_rate,
-            delay: Lookahead::new(channels, lookahead),
+            delay: Lookahead::new(channels, lookahead + extra),
             hold: MinHold::new(window),
             smooth: BoxAverage::new(window, 1.0),
             ceiling: 1.0,
@@ -185,6 +206,8 @@ impl Limiter {
             released: 1.0,
             gain: 1.0,
             safety: 0,
+            true_peaks: vec![TruePeak::new(); if between { channels.max(1) } else { 0 }],
+            before: 0.0,
         };
         limiter.set_release_ms(100.0);
         limiter
@@ -216,12 +239,21 @@ impl Limiter {
         self.smooth.reset(1.0);
         self.released = 1.0;
         self.gain = 1.0;
+        self.true_peaks.iter_mut().for_each(TruePeak::reset);
+        self.before = 0.0;
     }
 
     /// Limits one frame (a sample per channel) in place.
     #[inline]
     pub fn process_frame(&mut self, frame: &mut [f32]) {
-        let peak = frame.iter().fold(0.0f32, |m, x| m.max(x.abs()));
+        let peak = if self.true_peaks.is_empty() {
+            frame.iter().fold(0.0f32, |m, x| m.max(x.abs()))
+        } else {
+            // the peak is somewhere between two samples: both turn down
+            let each = frame.iter().zip(&mut self.true_peaks);
+            let after = each.fold(0.0f32, |m, (x, peak)| m.max(peak.process(*x)));
+            after.max(std::mem::replace(&mut self.before, after))
+        };
         let needed = if peak > self.ceiling {
             self.ceiling / peak
         } else {
@@ -623,5 +655,59 @@ mod tests {
         let mut y = vec![0.5f32; 4_800];
         rms.process_mono(&mut y);
         assert!(rms.gain_reduction_db() < -1.0 && y.iter().all(|s| s.is_finite()));
+    }
+
+    #[test]
+    fn true_peak_limiting_holds_between_samples_too() {
+        // noise and tones whose samples miss their tops, much too loud
+        let mut seed = 5u32;
+        let mut noise = || {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 8) as f32 / (1u32 << 23) as f32 - 1.0
+        };
+        let (mut last, mut left) = (0.0, Vec::new());
+        for i in 0..30_000 {
+            last += (noise() * 2.0 - last) * 0.5;
+            left.push(last * (1.0 + (i as f32 * 0.0007).sin()));
+        }
+        let right: Vec<f32> = (0..30_000)
+            .map(|i| (i as f32 * std::f32::consts::FRAC_PI_2 + 0.785).sin() * 1.6)
+            .collect();
+        let peak = |limiter: &mut Limiter, left: &[f32]| {
+            let (mut l, mut r) = (left.to_vec(), right.clone());
+            limiter.set_ceiling_db(-1.0);
+            limiter.process_stereo(&mut l, &mut r);
+            let mut meter = crate::LoudnessMeter::new(48_000.0, 2);
+            meter.process(&[&l, &r]);
+            meter.readings().true_peak_db
+        };
+        assert!(peak(&mut Limiter::new(48_000.0, 2, 5.0), &right) > 1.0);
+        for lookahead in [1.5, 5.0] {
+            for left in [&left, &right] {
+                let db = peak(&mut Limiter::true_peak(48_000.0, 2, lookahead), left);
+                assert!(db < -0.9 && db > -1.6, "{lookahead}: {db}");
+            }
+        }
+    }
+
+    #[test]
+    fn true_peak_limiting_leaves_quiet_sound_alone() {
+        let mut limiter = Limiter::true_peak(48_000.0, 1, 2.0);
+        let latency = limiter.latency();
+        assert_eq!(latency, 96 + TruePeak::LATENCY);
+        let x: Vec<f32> = (0..2000).map(|i| (i as f32 * 0.2).sin() * 0.7).collect();
+        let mut y = x.clone();
+        limiter.process_mono(&mut y);
+        assert_eq!(y[latency..], x[..2000 - latency]);
+        // and a spike is met by the gain already down
+        let mut spike = vec![0.01f32; 1000];
+        spike[500] = 4.0;
+        limiter.reset();
+        limiter.process_mono(&mut spike);
+        assert!(
+            (spike[500 + latency] - 1.0).abs() < 0.1,
+            "{}",
+            spike[500 + latency]
+        );
     }
 }
