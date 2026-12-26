@@ -9,6 +9,7 @@
 //! - [`start_recording`]: record from the audio thread to disk. The audio side
 //!   only copies into a ring buffer; a background thread does the writing.
 //! - [`FilePlayer`]: real-time-safe playback of a loaded file.
+//! - [`SoundTest`]: fails a test when code changes how something sounds.
 //! - [`midi_file`]: read and write Standard MIDI Files.
 
 mod aiff;
@@ -19,12 +20,14 @@ pub mod midi_file;
 mod mp3;
 mod player;
 mod recorder;
+mod reference;
 mod resample;
 mod wav;
 
 pub use data::{AudioData, FileFormat, read_file, read_impulse_response, write_file};
 pub use player::FilePlayer;
 pub use recorder::{RecordInput, RecorderConfig, Recording, RecordingSummary, start_recording};
+pub use reference::{SoundChanged, SoundTest};
 pub use resample::resample;
 pub use wav::{SampleFormat, WavReader, WavSpec, WavWriter};
 

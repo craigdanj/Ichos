@@ -544,7 +544,7 @@ Sidechain input stays `f32`.
 | `ichos-egui` | egui editors (standalone and embedded), parameter widgets with automation gestures, generic editor, on-screen keyboard |
 | `ichos-egui-baseview` | egui 0.38 backend for plugin windows (fork of egui-baseview) |
 | `ichos-clap`, `ichos-vst3`, `ichos-lv2` | Plugin format wrappers |
-| `ichos-io` | WAV/AIFF/FLAC/MP3 reading, WAV/FLAC writing, resampling, impulse-response loading, disk recording, file playback |
+| `ichos-io` | WAV/AIFF/FLAC/MP3 reading, WAV/FLAC writing, sound regression tests, resampling, impulse-response loading, disk recording, file playback |
 | `ichos-link` | Tempo and beat in step with Ableton Link apps on the local network (feature `link`) |
 | `ichos-neural` | Neural amp models: plays `.nam` captures of real amps at any sample rate (feature `neural`) |
 | `ichos-sampler` | Multi-sample instruments: SFZ reader, sample-library format and shared loader, interpolated playback, sample preparation (feature `sampler`) |

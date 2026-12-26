@@ -211,5 +211,35 @@ above is a test as it stands; put tests like it in your crate's `tests/`
 folder. In debug builds they also catch any allocation in `process` (see
 [Catching real-time mistakes](realtime-safety.md)).
 
+### Has the sound changed?
+
+A test can keep watch over how your plugin sounds, so that tidying up its code,
+or updating Ichos, doesn't change people's songs by accident:
+
+```rust,ignore
+#[test]
+fn lead_sounds_the_same() {
+    let sound = ichos::render(&mut MySynth::default(), 48_000.0, 256, 24_000, &notes);
+    ichos::io::SoundTest::new("tests/sounds/lead.flac")
+        .check(&sound, 48_000.0)
+        .unwrap();
+}
+```
+
+The first run saves the sound: listen to it and commit the file. When it
+changes later on, the test fails and tells you how:
+
+```text
+tests/sounds/lead.flac sounds different now:
+- it starts at 0.23 s
+- the difference is loudest at 0.41 s in channel 1: -31.2 dB, with the sound at -14.0 dB there (-80 dB is allowed)
+- it's -0.4 dB overall
+- around 8000 Hz: -3.1 dB
+The new sound is in tests/sounds/lead.new.flac. If that's how it should be, run the tests again with ICHOS_UPDATE_SOUNDS=1.
+```
+
+Half a second of each preset is plenty. The poly-synth example has such a test.
+Differences below -80 dB pass, as computers differ a little in their maths.
+
 To call `process` yourself, build a context with `ProcessContext::new(events,
 &mut output, sample_rate)` and `ProcessConfig::default()` for `prepare`.

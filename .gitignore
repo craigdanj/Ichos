@@ -23,5 +23,9 @@ rustc-ice-*.txt
 #  option (not recommended) you can uncomment the following to ignore the entire idea folder.
 #.idea/
 
+# What a sound test heard instead of its reference
+*.new.flac
+*.new.wav
+
 # macOS
 .DS_Store

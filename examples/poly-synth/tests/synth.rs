@@ -94,6 +94,22 @@ fn plays_a_note_then_falls_silent() {
     );
 }
 
+/// The sound itself: see `ichos::io::SoundTest` for what to do when it changes.
+#[test]
+fn sounds_the_same() {
+    let mut synth = PolySynth::default();
+    let events = [
+        note_on(0, 45),
+        note_on(4_000, 64),
+        note_off(12_000, 45),
+        note_off(14_000, 64),
+    ];
+    let out = render(&mut synth, 48_000.0, 256, 24_000, &events);
+    ichos::io::SoundTest::new("tests/sounds/two-notes.flac")
+        .check(&out, 48_000.0)
+        .unwrap();
+}
+
 #[test]
 fn many_notes_steal_voices_without_blowing_up() {
     let mut synth = PolySynth::default();
