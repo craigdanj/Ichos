@@ -9,6 +9,11 @@ each.
   channel as the audio thread writes to it. In the editor, `MeterBallistics`
   turns the readings into what a meter shows: falling peaks, peak hold and
   clip lights. `ichos::gui::level_meter` draws them.
+- **Loudness.** `LoudnessMeter` measures as streaming services do, in LUFS:
+  momentary, short-term and integrated loudness, loudness range, and the true
+  peak between samples. It runs on the audio thread; a shared
+  `LoudnessDisplay` carries its readings to the editor, and a click on "start
+  again" back.
 - **Waveforms and spectra.** `audio_tap(channels, capacity)` makes a stream
   of samples from the audio thread to the editor. Feed it to a `Scope`, a
   waveform that starts on a zero crossing so it stands still, drawn by
