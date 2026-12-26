@@ -519,6 +519,30 @@ impl PresetSync {
     }
 }
 
+/// The folder for a plugin's or app's settings, following each platform's
+/// convention:
+///
+/// * macOS: `~/Library/Application Support/<vendor>/<name>`
+/// * Windows: `%APPDATA%\<vendor>\<name>`
+/// * Linux and others: `$XDG_CONFIG_HOME/<vendor>/<name>` (`~/.config/…` by
+///   default)
+pub fn user_config_dir(info: &PluginInfo) -> Option<PathBuf> {
+    let env = |k: &str| {
+        std::env::var_os(k)
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+    };
+    let base = if cfg!(target_os = "macos") {
+        env("HOME")?.join("Library/Application Support")
+    } else if cfg!(target_os = "windows") {
+        env("APPDATA")?
+    } else {
+        env("XDG_CONFIG_HOME").or_else(|| env("HOME").map(|h| h.join(".config")))?
+    };
+    let dir = base.join(file_name(info.vendor));
+    Some(dir.join(file_name(info.name)))
+}
+
 /// The folder user presets are saved in, following each platform's convention:
 ///
 /// * macOS: `~/Library/Audio/Presets/<vendor>/<name>` (where AU presets live too)

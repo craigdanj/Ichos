@@ -2016,6 +2016,7 @@ dependencies = [
  "ichos-lv2",
  "ichos-neural",
  "ichos-params",
+ "ichos-release",
  "ichos-sampler",
  "ichos-standalone",
  "ichos-vello",
@@ -2165,6 +2166,14 @@ dependencies = [
  "serde_json",
  "wgpu",
  "winit",
+]
+
+[[package]]
+name = "ichos-release"
+version = "0.2.0"
+dependencies = [
+ "ichos-core",
+ "log",
 ]
 
 [[package]]

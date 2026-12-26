@@ -20,6 +20,7 @@ ichos-egui = { path = "crates/ichos-egui", version = "0.2.0" }
 ichos-vello = { path = "crates/ichos-vello", version = "0.2.0" }
 ichos-clap = { path = "crates/ichos-clap", version = "0.2.0" }
 ichos-io = { path = "crates/ichos-io", version = "0.2.0" }
+ichos-release = { path = "crates/ichos-release", version = "0.2.0" }
 ichos-sampler = { path = "crates/ichos-sampler", version = "0.2.0" }
 ichos-link = { path = "crates/ichos-link", version = "0.2.0" }
 ichos-neural = { path = "crates/ichos-neural", version = "0.2.0" }

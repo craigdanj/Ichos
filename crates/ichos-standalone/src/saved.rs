@@ -18,43 +18,7 @@ use std::time::Duration;
 /// * Linux and others: `$XDG_CONFIG_HOME/<vendor>/<name>/state.ichosstate`
 ///   (`~/.config/…` by default)
 pub fn default_state_path(info: &PluginInfo) -> Option<PathBuf> {
-    let env = |k: &str| {
-        std::env::var_os(k)
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-    };
-    let base = if cfg!(target_os = "macos") {
-        env("HOME")?.join("Library/Application Support")
-    } else if cfg!(target_os = "windows") {
-        env("APPDATA")?
-    } else {
-        env("XDG_CONFIG_HOME").or_else(|| env("HOME").map(|h| h.join(".config")))?
-    };
-    Some(
-        base.join(file_name(info.vendor))
-            .join(file_name(info.name))
-            .join("state.ichosstate"),
-    )
-}
-
-/// `name` made safe as a file name on every platform.
-fn file_name(name: &str) -> String {
-    let cleaned: String = name
-        .chars()
-        .map(|c| {
-            if c.is_control() || "/\\:*?\"<>|".contains(c) {
-                '_'
-            } else {
-                c
-            }
-        })
-        .collect();
-    let trimmed = cleaned.trim().trim_matches('.');
-    if trimmed.is_empty() {
-        "Untitled".into()
-    } else {
-        trimmed.into()
-    }
+    Some(ichos_core::user_config_dir(info)?.join("state.ichosstate"))
 }
 
 /// A plugin's state, kept in a file between launches of the standalone app.

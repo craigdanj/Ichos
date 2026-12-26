@@ -122,6 +122,46 @@ of the paths.
 - `ICHOS_CRASH_REPORTS` sets another folder, or `off`. Under `cargo` there are
   no reports unless it's set, as the panic is in the terminal.
 
+## Telling people about new versions
+
+With the `release` feature, an editor can say when there's a new version. Put a
+small text file on your website, and change it at each release:
+
+```text
+version = 1.3.0
+url = https://example.com/loud
+notes = Two new amps, and it uses half as much CPU.
+```
+
+```rust,ignore
+use ichos::release::Updates;
+
+// when the editor opens
+let updates = Updates::new(&Loud::INFO, "https://example.com/loud/version.txt");
+updates.look(); // in the background, once a day at most
+
+// where it's drawn, here with egui
+if let Some(update) = updates.available() {
+    ui.horizontal(|ui| {
+        ui.label(format!("Version {} is out. {}", update.version, update.notes));
+        if ui.button("Get it").clicked() {
+            update.open(); // the page, in the browser
+        }
+        if ui.button("Skip").clicked() {
+            updates.skip();
+        }
+    });
+}
+```
+
+It only points to your page: nothing is downloaded or installed. Nothing about
+the user is sent, but your server sees that someone at their internet address
+asked. Say so where you describe the plugin, and offer a switch for
+`updates.set_enabled(false)`.
+
+The version it compares with is the one in your `PluginInfo`. Set that to
+`env!("CARGO_PKG_VERSION")`, so it's always the one in `Cargo.toml`.
+
 ## Exporting formats by hand
 
 `cargo ichos new` sets this up, but to do it yourself, build the crate as a

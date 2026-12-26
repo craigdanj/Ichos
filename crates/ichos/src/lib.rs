@@ -19,6 +19,7 @@
 //! | `lv2` | LV2 plugin export (feature `lv2`) |
 //! | `host` | Load and run CLAP/VST3 plugins (feature `host`) |
 //! | `io` | Audio files (WAV, AIFF, FLAC, MP3), resampling, recording, playback (feature `io`) |
+//! | `release` | Notices of new versions (feature `release`) |
 //! | `sampler` | Multi-sample instruments: SFZ, sample libraries, interpolated playback, sample prep (feature `sampler`) |
 //! | `link` | Tempo and beat in step with Ableton Link apps (feature `link`) |
 //! | `neural` | Neural amp models: play through `.nam` captures (feature `neural`) |
@@ -64,6 +65,8 @@ pub use ichos_sampler as sampler;
 pub use ichos_link as link;
 #[cfg(feature = "neural")]
 pub use ichos_neural as neural;
+#[cfg(feature = "release")]
+pub use ichos_release as release;
 
 /// Everything a typical plugin needs: `use ichos::prelude::*;`
 pub mod prelude {

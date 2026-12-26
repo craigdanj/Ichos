@@ -67,6 +67,7 @@ pub use plugin::{
 };
 pub use preset::{
     CompareSlot, Preset, PresetError, PresetFilter, PresetKey, PresetLibrary, PresetSync,
+    user_config_dir,
 };
 pub use transport::Transport;
 pub use tuning::{KeyboardMap, Scale, Tuning, TuningError};

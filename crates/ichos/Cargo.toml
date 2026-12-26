@@ -39,6 +39,7 @@ sampler = ["io", "dep:ichos-sampler"]
 ## Neural amp models: play through `.nam` captures of real amps.
 neural = ["dep:ichos-neural"]
 link = ["dep:ichos-link"]
+release = ["dep:ichos-release"]
 
 [dependencies]
 ichos-core.workspace = true
@@ -55,6 +56,7 @@ ichos-host = { workspace = true, optional = true }
 ichos-sampler = { workspace = true, optional = true }
 ichos-neural = { workspace = true, optional = true }
 ichos-link = { workspace = true, optional = true }
+ichos-release = { workspace = true, optional = true }
 
 [lints]
 workspace = true
