@@ -237,8 +237,9 @@ pub fn ttl<P: Plugin>(binary: &str) -> (String, String) {
         symbols.push(sym);
     }
     ports.push(format!(
-        "    [\n        a lv2:ControlPort , lv2:OutputPort ;\n        lv2:index {} ;\n        lv2:symbol \"latency\" ;\n        lv2:name \"Latency\" ;\n        lv2:designation lv2:latency ;\n        lv2:portProperty lv2:reportsLatency , lv2:integer ;\n        lv2:minimum 0 ;\n        lv2:maximum 192000 ;\n        units:unit units:frame\n    ]",
-        layout.latency
+        "    [\n        a lv2:ControlPort , lv2:OutputPort ;\n        lv2:index {} ;\n        lv2:symbol \"{}\" ;\n        lv2:name \"Latency\" ;\n        lv2:designation lv2:latency ;\n        lv2:portProperty lv2:reportsLatency , lv2:integer ;\n        lv2:minimum 0 ;\n        lv2:maximum 192000 ;\n        units:unit units:frame\n    ]",
+        layout.latency,
+        symbol("latency", &mut used)
     ));
     ports.push(format!(
         "    [\n        a lv2:ControlPort , lv2:InputPort ;\n        lv2:index {} ;\n        lv2:symbol \"{}\" ;\n        lv2:name \"Free wheeling\" ;\n        lv2:designation lv2:freeWheeling ;\n        lv2:portProperty lv2:toggled , lv2:integer , pprops:notOnGUI ;\n        lv2:default 0 ;\n        lv2:minimum 0 ;\n        lv2:maximum 1\n    ]",
@@ -397,7 +398,7 @@ pub(crate) fn ttl_name<P: Plugin>() -> String {
 mod tests {
     use super::*;
     use ichos_core::{Buffer, ChannelLayout, PluginInfo, ProcessContext, ProcessStatus};
-    use ichos_params::NoParams;
+    use ichos_params::{FloatParam, FloatRange, NoParams, Params};
     use std::sync::Arc;
 
     #[derive(Default)]
@@ -416,6 +417,48 @@ mod tests {
         fn process(&mut self, _: &mut Buffer<'_, '_>, _: &mut ProcessContext<'_>) -> ProcessStatus {
             ProcessStatus::Normal
         }
+    }
+
+    /// Its parameters are called what the wrapper's own ports are.
+    struct Clash(Arc<ClashParams>);
+    struct ClashParams([FloatParam; 2]);
+    impl Params for ClashParams {
+        fn list(&self) -> Vec<&dyn Param> {
+            self.0.iter().map(|p| p as &dyn Param).collect()
+        }
+    }
+    impl Default for Clash {
+        fn default() -> Self {
+            let range = FloatRange::Linear { min: 0.0, max: 1.0 };
+            let param = |id| FloatParam::new(id, id, 0.0, range);
+            Self(Arc::new(ClashParams(["latency", "free_wheel"].map(param))))
+        }
+    }
+    impl Plugin for Clash {
+        const INFO: PluginInfo = PluginInfo {
+            name: "Clash",
+            id: "dev.ichos.test.clash",
+            ..PluginInfo::effect()
+        };
+        type Params = ClashParams;
+        fn params(&self) -> Arc<ClashParams> {
+            self.0.clone()
+        }
+        fn process(&mut self, _: &mut Buffer<'_, '_>, _: &mut ProcessContext<'_>) -> ProcessStatus {
+            ProcessStatus::Normal
+        }
+    }
+
+    #[test]
+    fn no_two_ports_share_a_symbol() {
+        let (_, plugin) = ttl::<Clash>("clash.so");
+        let symbols = plugin.split("lv2:symbol \"").skip(1);
+        let mut symbols: Vec<&str> = symbols.filter_map(|s| s.split('"').next()).collect();
+        assert!(symbols.contains(&"latency") && symbols.contains(&"free_wheel"));
+        let count = symbols.len();
+        symbols.sort_unstable();
+        symbols.dedup();
+        assert_eq!(symbols.len(), count, "{symbols:?}");
     }
 
     #[test]
