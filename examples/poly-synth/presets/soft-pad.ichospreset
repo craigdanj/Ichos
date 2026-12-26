@@ -3,6 +3,7 @@ name = Soft Pad
 category = Pads
 author = Ichos
 comment = Slow attack and release over a mellow triangle.
+tags = dark, slow, warm
 ichos-state 1
 wave = 1
 cutoff = 1400

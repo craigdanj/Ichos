@@ -60,7 +60,9 @@ pub use plugin::{
     BYPASS_ID, Plugin, PluginInfo, PluginKind, PluginState, ProcessConfig, ProcessContext,
     ProcessStatus, Tail,
 };
-pub use preset::{Preset, PresetError, PresetKey, PresetLibrary, PresetSync};
+pub use preset::{
+    CompareSlot, Preset, PresetError, PresetFilter, PresetKey, PresetLibrary, PresetSync,
+};
 pub use transport::Transport;
 pub use tuning::{KeyboardMap, Scale, Tuning, TuningError};
 pub use undo::{UndoHistory, UndoHost};

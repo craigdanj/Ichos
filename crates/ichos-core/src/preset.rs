@@ -13,6 +13,7 @@
 //! category = Pads
 //! author = CJ
 //! comment = Slow attack, dark filter.
+//! tags = dark, slow, evolving
 //! state = SGVsbG8=
 //! ichos-state 1
 //! cutoff = 1200
@@ -88,6 +89,8 @@ pub struct Preset {
     pub category: String,
     pub author: String,
     pub comment: String,
+    /// Words to find it by, such as "dark" or "plucked". Without commas.
+    pub tags: Vec<String>,
     /// Parameter values in `ichos-state` text (see [`ichos_params::save_state`]).
     pub params: String,
     /// The plugin's [`PluginState`] bytes, if it has any.
@@ -137,6 +140,7 @@ impl Preset {
                 "category" => preset.category = value,
                 "author" => preset.author = value,
                 "comment" => preset.comment = value,
+                "tags" => preset.tags = parse_tags(&value),
                 "state" => preset.state = Some(base64_decode(&value).ok_or(PresetError::BadState)?),
                 _ => {} // metadata from a newer version
             }
@@ -156,10 +160,12 @@ impl Preset {
     /// The preset as file text.
     pub fn to_text(&self) -> String {
         let mut out = format!("{HEADER}\nname = {}\n", escape(&self.name));
+        let tags = self.tags.join(", ");
         for (key, value) in [
             ("category", &self.category),
             ("author", &self.author),
             ("comment", &self.comment),
+            ("tags", &tags),
         ] {
             if !value.is_empty() {
                 out.push_str(&format!("{key} = {}\n", escape(value)));
@@ -205,20 +211,138 @@ impl Preset {
         state: Option<&dyn PluginState>,
     ) -> Result<(), PresetError> {
         let values = self.values(params)?;
-        host.begin_group(&format!("Preset: {}", self.name));
-        for (p, value) in params.list().into_iter().zip(values) {
-            if (p.normalized() - value).abs() > 1e-6 {
-                host.begin_edit(p);
-                host.set_param(p, value);
-                host.end_edit(p);
-            }
-        }
-        host.end_group();
-        match (state, &self.state) {
-            (Some(state), Some(bytes)) if !state.load(bytes) => Err(PresetError::StateRejected),
-            _ => Ok(()),
+        apply_values(&format!("Preset: {}", self.name), &values, params, host);
+        load_plugin_state(self.state.as_deref(), state)
+    }
+}
+
+/// Sets every parameter to its value in `values` (normalized, in
+/// `params.list()` order) as one undoable step called `label`. Bypass is left
+/// alone: it isn't part of the sound.
+pub(crate) fn apply_values(label: &str, values: &[f32], params: &dyn Params, host: &dyn GuiHost) {
+    host.begin_group(label);
+    for (p, &value) in params.list().into_iter().zip(values) {
+        if p.id() != crate::BYPASS_ID && (p.normalized() - value).abs() > 1e-6 {
+            host.begin_edit(p);
+            host.set_param(p, value);
+            host.end_edit(p);
         }
     }
+    host.end_group();
+}
+
+fn load_plugin_state(
+    bytes: Option<&[u8]>,
+    state: Option<&dyn PluginState>,
+) -> Result<(), PresetError> {
+    match (state, bytes) {
+        (Some(state), Some(bytes)) if !state.load(bytes) => Err(PresetError::StateRejected),
+        _ => Ok(()),
+    }
+}
+
+/// Reads tags as people type them: separated by commas, each once.
+pub fn parse_tags(text: &str) -> Vec<String> {
+    let mut tags: Vec<String> = Vec::new();
+    for tag in text.split(',').map(str::trim).filter(|t| !t.is_empty()) {
+        if !tags.iter().any(|t| same_word(t, tag)) {
+            tags.push(tag.to_owned());
+        }
+    }
+    tags
+}
+
+fn same_word(a: &str, b: &str) -> bool {
+    a.to_lowercase() == b.to_lowercase()
+}
+
+/// What to look for among a [`PresetLibrary`]'s presets. The default finds
+/// every one.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PresetFilter {
+    /// Words that must all appear somewhere in the preset's name, category,
+    /// author, comment or tags.
+    pub text: String,
+    /// Only this category.
+    pub category: Option<String>,
+    /// Only presets with all of these tags.
+    pub tags: Vec<String>,
+    /// Only favourites.
+    pub favourites: bool,
+}
+
+impl PresetFilter {
+    /// Whether it lets every preset through.
+    pub fn is_empty(&self) -> bool {
+        self.text.trim().is_empty()
+            && self.category.is_none()
+            && self.tags.is_empty()
+            && !self.favourites
+    }
+
+    /// Adds `tag`, or takes it out if it's there.
+    pub fn toggle_tag(&mut self, tag: &str) {
+        match self.tags.iter().position(|t| same_word(t, tag)) {
+            Some(i) => _ = self.tags.remove(i),
+            None => self.tags.push(tag.to_owned()),
+        }
+    }
+
+    pub fn matches(&self, preset: &Preset, favourite: bool) -> bool {
+        let category = |c: &String| same_word(c, &preset.category);
+        let tagged = |tag: &String| preset.tags.iter().any(|t| same_word(t, tag));
+        if (self.favourites && !favourite)
+            || !self.category.iter().all(category)
+            || !self.tags.iter().all(tagged)
+        {
+            return false;
+        }
+        let all = [
+            preset.name.as_str(),
+            &preset.category,
+            &preset.author,
+            &preset.comment,
+            &preset.tags.join(" "),
+        ]
+        .join("\n")
+        .to_lowercase();
+        let words = self.text.to_lowercase();
+        words.split_whitespace().all(|word| all.contains(word))
+    }
+}
+
+/// One of the two sounds to compare; see [`PresetLibrary::compare_switch`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum CompareSlot {
+    #[default]
+    A,
+    B,
+}
+
+impl CompareSlot {
+    pub fn other(self) -> Self {
+        match self {
+            Self::A => Self::B,
+            Self::B => Self::A,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::A => "A",
+            Self::B => "B",
+        }
+    }
+}
+
+/// The sound in the slot that isn't playing.
+#[derive(Debug, Clone)]
+struct Kept {
+    values: Vec<f32>,
+    state: Option<Vec<u8>>,
+    /// The preset it came from, and that preset's unedited values.
+    preset: Option<PresetKey>,
+    loaded: Vec<f32>,
 }
 
 /// Keeps values on one line: `\n` and `\\` are escaped.
@@ -463,7 +587,14 @@ pub struct PresetLibrary {
     /// Normalized values right after the current preset loaded or saved, to tell
     /// whether the sound has been edited since.
     loaded: Vec<f32>,
+    favourites: Vec<(PresetSource, String)>,
+    slot: CompareSlot,
+    /// The other slot, once it's been used.
+    kept: Option<Kept>,
 }
+
+/// The file in the user preset folder that lists favourites.
+const FAVOURITES: &str = "favourites.txt";
 
 impl PresetLibrary {
     /// A library for `info`'s plugin, with user presets in [`user_preset_dir`].
@@ -479,6 +610,9 @@ impl PresetLibrary {
             entries: Vec::new(),
             current: None,
             loaded: Vec::new(),
+            favourites: Vec::new(),
+            slot: CompareSlot::A,
+            kept: None,
         };
         lib.rescan();
         lib
@@ -538,6 +672,128 @@ impl PresetLibrary {
                 .iter()
                 .position(|e| e.source == source && e.preset.name == name && e.path == path)
         });
+        self.read_favourites();
+    }
+
+    /// The presets `filter` lets through, as indexes into
+    /// [`entries`](Self::entries).
+    pub fn search(&self, filter: &PresetFilter) -> Vec<usize> {
+        (0..self.entries.len())
+            .filter(|&i| filter.matches(&self.entries[i].preset, self.is_favourite(i)))
+            .collect()
+    }
+
+    /// Every category in use, sorted.
+    pub fn categories(&self) -> Vec<String> {
+        distinct(self.entries.iter().map(|e| &e.preset.category))
+    }
+
+    /// Every tag in use, sorted.
+    pub fn tags(&self) -> Vec<String> {
+        distinct(self.entries.iter().flat_map(|e| &e.preset.tags))
+    }
+
+    /// Whether the user marked preset `index` as a favourite.
+    pub fn is_favourite(&self, index: usize) -> bool {
+        self.entries.get(index).is_some_and(|e| {
+            let same = |(source, name): &(_, String)| *source == e.source && *name == e.preset.name;
+            self.favourites.iter().any(same)
+        })
+    }
+
+    /// Marks preset `index` as a favourite, or not. Kept in the user preset
+    /// folder, for every instance of the plugin; without a folder, only as
+    /// long as this library lives.
+    pub fn set_favourite(&mut self, index: usize, favourite: bool) -> Result<(), PresetError> {
+        let entry = self.entries.get(index).ok_or(PresetError::NotFound)?;
+        let this = (entry.source, entry.preset.name.clone());
+        // another instance may have changed them since
+        self.read_favourites();
+        self.favourites.retain(|f| *f != this);
+        if favourite {
+            self.favourites.push(this);
+        }
+        let Some(dir) = &self.dir else {
+            return Ok(());
+        };
+        let mut text = String::new();
+        for (source, name) in &self.favourites {
+            let source = match source {
+                PresetSource::Factory => "factory",
+                PresetSource::User => "user",
+            };
+            text.push_str(&format!("{source} = {}\n", escape(name)));
+        }
+        std::fs::create_dir_all(dir)?;
+        write_whole(&dir.join(FAVOURITES), &text)?;
+        Ok(())
+    }
+
+    fn read_favourites(&mut self) {
+        let Some(dir) = &self.dir else {
+            return;
+        };
+        let text = match std::fs::read_to_string(dir.join(FAVOURITES)) {
+            Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(_) => return, // keep what we know
+        };
+        let read = |line: &str| {
+            let (source, name) = line.split_once('=')?;
+            let source = match source.trim() {
+                "factory" => PresetSource::Factory,
+                "user" => PresetSource::User,
+                _ => return None,
+            };
+            Some((source, unescape(name.trim())))
+        };
+        self.favourites = text.lines().filter_map(read).collect();
+    }
+
+    /// Which of the two sounds to compare is playing.
+    pub fn compare_slot(&self) -> CompareSlot {
+        self.slot
+    }
+
+    /// Switches to the other of two sounds, keeping this one with its edits.
+    /// The first time, both are the same: change one and switch back and
+    /// forth. It's one undoable step, like loading a preset.
+    pub fn compare_switch(
+        &mut self,
+        params: &dyn Params,
+        host: &dyn GuiHost,
+        state: Option<&dyn PluginState>,
+    ) -> Result<(), PresetError> {
+        let playing = self.capture(params, state);
+        let slot = self.slot.other();
+        if let Some(other) = self.kept.replace(playing) {
+            apply_values(
+                &format!("Compare: {}", slot.name()),
+                &other.values,
+                params,
+                host,
+            );
+            self.current = other.preset.and_then(|k| k.find(&self.entries));
+            self.loaded = other.loaded;
+            self.slot = slot;
+            return load_plugin_state(other.state.as_deref(), state);
+        }
+        self.slot = slot;
+        Ok(())
+    }
+
+    /// Makes the other sound the same as the one playing.
+    pub fn compare_copy(&mut self, params: &dyn Params, state: Option<&dyn PluginState>) {
+        self.kept = Some(self.capture(params, state));
+    }
+
+    fn capture(&self, params: &dyn Params, state: Option<&dyn PluginState>) -> Kept {
+        Kept {
+            values: params.list().iter().map(|p| p.normalized()).collect(),
+            state: state.map(|s| s.save()),
+            preset: self.current.map(|i| self.entries[i].key()),
+            loaded: self.loaded.clone(),
+        }
     }
 
     /// Every preset: factory ones first, each group sorted by category then name.
@@ -606,22 +862,50 @@ impl PresetLibrary {
         host: &dyn GuiHost,
         state: Option<&dyn PluginState>,
     ) -> Result<(), PresetError> {
-        let n = self.entries.len() as isize;
-        if n == 0 {
+        let all: Vec<usize> = (0..self.entries.len()).collect();
+        self.step_in(&all, step, params, host, state)
+    }
+
+    /// The same, among the presets in `list` (what a [`search`](Self::search)
+    /// found). Starts at its first or last if the loaded preset isn't there.
+    pub fn step_in(
+        &mut self,
+        list: &[usize],
+        step: isize,
+        params: &dyn Params,
+        host: &dyn GuiHost,
+        state: Option<&dyn PluginState>,
+    ) -> Result<(), PresetError> {
+        if list.is_empty() {
             return Err(PresetError::NotFound);
         }
-        let from = self
-            .current
-            .map_or(if step > 0 { -1 } else { 0 }, |c| c as isize);
-        self.load((from + step).rem_euclid(n) as usize, params, host, state)
+        let from = list
+            .iter()
+            .position(|&i| Some(i) == self.current)
+            .map_or(if step > 0 { -1 } else { 0 }, |at| at as isize);
+        let at = (from + step).rem_euclid(list.len() as isize) as usize;
+        self.load(list[at], params, host, state)
     }
 
     /// Saves the current sound as a user preset called `name` (replacing a
-    /// user preset of that name), and selects it.
+    /// user preset of that name), and selects it. A preset it replaces keeps
+    /// its tags, author and comment.
     pub fn save(
         &mut self,
         name: &str,
         category: &str,
+        params: &dyn Params,
+        state: Option<&dyn PluginState>,
+    ) -> Result<(), PresetError> {
+        self.save_tagged(name, category, None, params, state)
+    }
+
+    /// The same, with `tags` (`None` keeps those of the preset it replaces).
+    pub fn save_tagged(
+        &mut self,
+        name: &str,
+        category: &str,
+        tags: Option<&[String]>,
         params: &dyn Params,
         state: Option<&dyn PluginState>,
     ) -> Result<(), PresetError> {
@@ -639,10 +923,16 @@ impl PresetLibrary {
         let mut preset = Preset::capture(name, params, state);
         preset.category = category.trim().to_string();
         let path = dir.join(format!("{}.{PRESET_EXTENSION}", file_name(name)));
-        // write then rename, so a crash never leaves half a preset
-        let tmp = path.with_extension("tmp");
-        std::fs::write(&tmp, preset.to_text())?;
-        std::fs::rename(&tmp, &path)?;
+        let replaced = std::fs::read_to_string(&path);
+        if let Some(old) = replaced.ok().and_then(|text| Preset::parse(&text).ok()) {
+            preset.author = old.author;
+            preset.comment = old.comment;
+            preset.tags = old.tags;
+        }
+        if let Some(tags) = tags {
+            preset.tags = parse_tags(&tags.join(","));
+        }
+        write_whole(&path, &preset.to_text())?;
         self.current = None;
         self.rescan();
         self.current = self
@@ -660,6 +950,9 @@ impl PresetLibrary {
             (PresetSource::User, Some(path)) => path.clone(),
             _ => return Err(PresetError::Factory),
         };
+        if self.is_favourite(index) {
+            self.set_favourite(index, false)?;
+        }
         std::fs::remove_file(path)?;
         if self.current == Some(index) {
             self.current = None;
@@ -671,6 +964,21 @@ impl PresetLibrary {
     fn remember(&mut self, params: &dyn Params) {
         self.loaded = params.list().iter().map(|p| p.normalized()).collect();
     }
+}
+
+/// Writes then renames, so a crash never leaves half a file.
+fn write_whole(path: &Path, text: &str) -> std::io::Result<()> {
+    let tmp = path.with_extension("tmp");
+    std::fs::write(&tmp, text)?;
+    std::fs::rename(&tmp, path)
+}
+
+/// Each word once, sorted, whatever its capitals; not the empty one.
+fn distinct<'a>(words: impl Iterator<Item = &'a String>) -> Vec<String> {
+    let mut words: Vec<String> = words.filter(|w| !w.is_empty()).cloned().collect();
+    words.sort_by_key(|w| w.to_lowercase());
+    words.dedup_by(|a, b| same_word(a, b));
+    words
 }
 
 #[cfg(test)]
@@ -741,6 +1049,8 @@ mod tests {
         let mut preset = Preset::capture("Warm = Pad", &p, Some(&extra));
         preset.category = "Pads".into();
         preset.comment = "two\nlines \\ slash".into();
+        preset.tags = parse_tags("dark, Slow pad,, DARK ,");
+        assert_eq!(preset.tags, ["dark", "Slow pad"]);
         let back = Preset::parse(&preset.to_text()).unwrap();
         assert_eq!(back, preset);
         assert!(matches!(
@@ -826,6 +1136,118 @@ mod tests {
             Err(PresetError::EmptyName)
         ));
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    fn factory(presets: &[(&str, &str, &str, u32)]) -> Vec<Preset> {
+        let preset = |&(name, category, tags, cutoff): &(_, _, _, u32)| {
+            Preset::parse(&format!(
+                "ichos-preset 1\nname = {name}\ncategory = {category}\ntags = {tags}\n\
+                 ichos-state 1\ncutoff = {cutoff}\n"
+            ))
+        };
+        presets.iter().map(|p| preset(p).unwrap()).collect()
+    }
+
+    #[test]
+    fn searching_by_words_category_tags_and_favourites() {
+        let dir = temp_dir("search");
+        let presets = factory(&[
+            ("Night Bass", "Bass", "dark, mono", 100),
+            ("Rubber", "Bass", "bright", 200),
+            ("Night Sky", "Pads", "Dark, slow", 300),
+        ]);
+        let mut lib = PresetLibrary::with_dir(Some(dir.clone()), presets.clone());
+        let found = |lib: &PresetLibrary, filter: &PresetFilter| -> Vec<String> {
+            let name = |i: usize| lib.entries()[i].preset.name.clone();
+            lib.search(filter).into_iter().map(name).collect()
+        };
+        let mut filter = PresetFilter::default();
+        assert!(filter.is_empty());
+        assert_eq!(found(&lib, &filter).len(), 3);
+        filter.text = " night  DARK ".into();
+        assert_eq!(found(&lib, &filter), ["Night Bass", "Night Sky"]);
+        filter.category = Some("pads".into());
+        assert_eq!(found(&lib, &filter), ["Night Sky"]);
+        let mut filter = PresetFilter::default();
+        filter.toggle_tag("dark");
+        filter.toggle_tag("mono");
+        assert_eq!(found(&lib, &filter), ["Night Bass"]);
+        filter.toggle_tag("Mono");
+        assert_eq!(found(&lib, &filter).len(), 2);
+        assert_eq!(lib.categories(), ["Bass", "Pads"]);
+        assert_eq!(lib.tags(), ["bright", "dark", "mono", "slow"]);
+
+        // the arrows stay among what was found
+        let p = params();
+        let list = lib.search(&filter);
+        for want in ["Night Bass", "Night Sky", "Night Bass"] {
+            lib.step_in(&list, 1, &p, &DirectHost, None).unwrap();
+            assert_eq!(lib.current_name(), Some(want));
+        }
+        assert!(lib.step_in(&[], 1, &p, &DirectHost, None).is_err());
+
+        // favourites are kept on disk, and both instances' count
+        let mut other = PresetLibrary::with_dir(Some(dir.clone()), presets.clone());
+        lib.set_favourite(1, true).unwrap();
+        other.set_favourite(2, true).unwrap();
+        lib.rescan();
+        let favourites = PresetFilter {
+            favourites: true,
+            ..PresetFilter::default()
+        };
+        assert_eq!(found(&lib, &favourites), ["Rubber", "Night Sky"]);
+        lib.set_favourite(1, false).unwrap();
+        other.rescan();
+        assert_eq!(found(&other, &favourites), ["Night Sky"]);
+
+        // a user preset keeps its tags when it's saved again, unless told
+        let tags = ["warm".to_string()];
+        lib.save_tagged("Mine", "", Some(&tags), &p, None).unwrap();
+        lib.save("Mine", "Bass", &p, None).unwrap();
+        let mine = lib.current().unwrap();
+        assert_eq!(lib.entries()[mine].preset.tags, tags);
+        lib.set_favourite(mine, true).unwrap();
+        lib.delete(mine).unwrap();
+        lib.save_tagged("Mine", "", Some(&[]), &p, None).unwrap();
+        let mine = lib.current().unwrap();
+        assert!(lib.entries()[mine].preset.tags.is_empty());
+        assert!(!lib.is_favourite(mine), "a new preset of that name isn't");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn comparing_two_sounds() {
+        let p = params();
+        let extra = Extra(Mutex::new(vec![1]));
+        let presets = factory(&[("Low", "", "", 100), ("High", "", "", 9000)]);
+        let mut lib = PresetLibrary::with_dir(None, presets);
+        let high = 0;
+        lib.load(high, &p, &DirectHost, None).unwrap();
+        lib.compare_switch(&p, &DirectHost, Some(&extra)).unwrap();
+        assert_eq!(lib.compare_slot(), CompareSlot::B);
+        assert_eq!(p.cutoff.value(), 9000.0, "B starts as a copy of A");
+        assert_eq!(lib.current_name(), Some("High"));
+
+        lib.load(1, &p, &DirectHost, None).unwrap();
+        p.voices.set_plain(2.0);
+        *extra.0.lock().unwrap() = vec![2];
+        lib.compare_switch(&p, &DirectHost, Some(&extra)).unwrap();
+        assert_eq!(lib.compare_slot(), CompareSlot::A);
+        assert_eq!((p.cutoff.value(), p.voices.value()), (9000.0, 8));
+        assert_eq!(lib.current_name(), Some("High"));
+        assert!(!lib.is_modified(&p));
+        assert_eq!(*extra.0.lock().unwrap(), [1]);
+
+        lib.compare_switch(&p, &DirectHost, Some(&extra)).unwrap();
+        assert_eq!((p.cutoff.value(), p.voices.value()), (100.0, 2));
+        assert_eq!(lib.current_name(), Some("Low"));
+        assert!(lib.is_modified(&p), "with the edit made to it");
+        assert_eq!(*extra.0.lock().unwrap(), [2]);
+
+        // copy B over A: both the same
+        lib.compare_copy(&p, Some(&extra));
+        lib.compare_switch(&p, &DirectHost, Some(&extra)).unwrap();
+        assert_eq!((p.cutoff.value(), p.voices.value()), (100.0, 2));
     }
 
     #[test]

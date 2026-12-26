@@ -316,6 +316,9 @@ unsafe fn describe(
         text(r.add_creator, &preset.author);
         text(r.set_description, &preset.comment);
         text(r.add_feature, &preset.category);
+        for tag in &preset.tags {
+            text(r.add_feature, tag);
+        }
     }
     true
 }

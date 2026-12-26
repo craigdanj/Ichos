@@ -1,32 +1,57 @@
-//! A preset bar for editors: browse, step through, save and delete presets.
+//! A preset bar for editors: browse, search, compare, save and delete presets.
 
 use crate::gui_host;
-use egui::Ui;
-use ichos_core::preset::PresetSource;
-use ichos_core::{PluginState, PresetLibrary};
+use egui::{Color32, Popup, PopupCloseBehavior, Pos2, Response, Sense, Shape, Ui, Vec2};
+use ichos_core::preset::{PresetSource, parse_tags};
+use ichos_core::{GuiHost, PluginState, PresetError, PresetFilter, PresetLibrary};
 use ichos_params::Params;
 
-/// The editor's preset controls: `‹ ›`, a menu of every preset by category
-/// (with `*` after the name once the sound has been edited), Save and Delete.
-/// Keep it in the editor's state so it survives between frames.
+type Done = Option<Result<(), PresetError>>;
+
+/// What the preset controls act on.
+struct Target<'a> {
+    params: &'a dyn Params,
+    host: &'a dyn GuiHost,
+    state: Option<&'a dyn PluginState>,
+}
+
+/// The save form's fields, while it's open.
+#[derive(Debug, Default)]
+struct SaveForm {
+    name: String,
+    category: String,
+    tags: String,
+}
+
+/// The editor's preset controls: `‹ ›`, the preset's name (with `*` once the
+/// sound has been edited), which opens a browser, an A/B switch, Save and
+/// Delete. Keep it in the editor's state so it survives between frames.
+///
+/// The browser finds presets by words, category, tags and favourites, and
+/// stays open while you try them; `‹ ›` and the up and down keys step through
+/// what it found. A/B switches between two sounds, each with its own edits.
 #[derive(Debug)]
 pub struct PresetBar {
     library: PresetLibrary,
-    /// Name and category being typed into the save form, while it's open.
-    saving: Option<(String, String)>,
+    filter: PresetFilter,
+    saving: Option<SaveForm>,
     /// The last error, shown until the next action.
     message: Option<String>,
     /// The [`PresetSync`](ichos_core::PresetSync) change last seen.
     seen: u64,
+    /// The browser was open last frame.
+    browsing: bool,
 }
 
 impl PresetBar {
     pub fn new(library: PresetLibrary) -> Self {
         Self {
             library,
+            filter: PresetFilter::default(),
             saving: None,
             message: None,
             seen: 0,
+            browsing: false,
         }
     }
 
@@ -51,69 +76,53 @@ impl PresetBar {
                 self.library.select(key.as_ref(), params);
             }
         }
-        let mut result = None;
+        let on = Target {
+            params,
+            host: &*host,
+            state,
+        };
+        let mut done: Done = None;
         let mut list_changed = false;
         ui.horizontal(|ui| {
-            if ui
-                .small_button("‹")
-                .on_hover_text("Previous preset")
-                .clicked()
-            {
-                result = Some(self.library.step(-1, params, &*host, state));
-            }
-            if ui.small_button("›").on_hover_text("Next preset").clicked() {
-                result = Some(self.library.step(1, params, &*host, state));
+            for (arrow, step, hint) in [("‹", -1, "Previous preset"), ("›", 1, "Next preset")] {
+                if ui.small_button(arrow).on_hover_text(hint).clicked() {
+                    done = Some(self.step(step, &on));
+                }
             }
             let title = match self.library.current_name() {
                 Some(name) if self.library.is_modified(params) => format!("{name} *"),
                 Some(name) => name.to_string(),
                 None => "No preset".to_string(),
             };
-            let mut chosen = None;
-            egui::ComboBox::from_id_salt("ichos-presets")
-                .selected_text(title)
-                .width(180.0)
-                .show_ui(ui, |ui| {
-                    let mut category = None;
-                    for (i, entry) in self.library.entries().iter().enumerate() {
-                        let group = (entry.source, entry.preset.category.as_str());
-                        if category != Some(group) {
-                            let heading = match (entry.source, group.1) {
-                                (PresetSource::Factory, "") => "Factory".to_string(),
-                                (PresetSource::User, "") => "User".to_string(),
-                                (PresetSource::Factory, c) => format!("Factory · {c}"),
-                                (PresetSource::User, c) => format!("User · {c}"),
-                            };
-                            ui.label(egui::RichText::new(heading).weak().small());
-                            category = Some(group);
-                        }
-                        let selected = self.library.current() == Some(i);
-                        let item = ui.selectable_label(selected, &entry.preset.name);
-                        let item = if entry.preset.comment.is_empty() {
-                            item
-                        } else {
-                            item.on_hover_text(&entry.preset.comment)
-                        };
-                        if item.clicked() {
-                            chosen = Some(i);
-                        }
-                    }
-                    if self.library.entries().is_empty() {
-                        ui.label("No presets yet");
-                    }
-                });
-            if let Some(i) = chosen {
-                result = Some(self.library.load(i, params, &*host, state));
+            let name = ui.scope(|ui| {
+                ui.set_max_width(180.0);
+                let size = Vec2::new(180.0, ui.spacing().interact_size.y);
+                ui.add(egui::Button::new(title).truncate().min_size(size))
+            });
+            let popup = Popup::menu(&name.inner)
+                .width(300.0)
+                .close_behavior(PopupCloseBehavior::CloseOnClickOutside);
+            let opened = popup.is_open();
+            popup.show(|ui| self.browser(ui, &on, &mut done));
+            self.browsing = opened;
+
+            let slot = self.library.compare_slot();
+            let compare = ui.small_button(slot.name()).on_hover_text(format!(
+                "Playing sound {}. Click to compare with {}",
+                slot.name(),
+                slot.other().name()
+            ));
+            if compare.clicked() {
+                done = Some(self.library.compare_switch(params, on.host, state));
             }
+
+            let current = self.library.current().map(|i| &self.library.entries()[i]);
             if ui.button("Save…").clicked() {
-                let current = self
-                    .library
-                    .current()
-                    .map(|i| &self.library.entries()[i].preset);
-                self.saving = Some((
-                    current.map_or_else(String::new, |p| p.name.clone()),
-                    current.map_or_else(String::new, |p| p.category.clone()),
-                ));
+                self.saving = Some(current.map_or_else(SaveForm::default, |e| SaveForm {
+                    name: e.preset.name.clone(),
+                    category: e.preset.category.clone(),
+                    tags: e.preset.tags.join(", "),
+                }));
             }
             let user = self
                 .library
@@ -125,36 +134,48 @@ impl PresetBar {
                     .on_hover_text("Delete this user preset")
                     .clicked()
                 {
-                    result = Some(self.library.delete(i));
+                    done = Some(self.library.delete(i));
                     list_changed = true;
                 }
             }
         });
-        if let Some((name, category)) = &mut self.saving {
+        if let Some(form) = &mut self.saving {
             let mut save = false;
             let mut cancel = false;
             ui.horizontal(|ui| {
                 ui.label("Name");
-                let field = ui.text_edit_singleline(name);
+                let field = ui.add(egui::TextEdit::singleline(&mut form.name).desired_width(130.0));
                 ui.label("Category");
-                ui.add(egui::TextEdit::singleline(category).desired_width(90.0));
+                ui.add(egui::TextEdit::singleline(&mut form.category).desired_width(80.0));
+                ui.label("Tags");
+                ui.add(
+                    egui::TextEdit::singleline(&mut form.tags)
+                        .desired_width(120.0)
+                        .hint_text("dark, slow"),
+                );
                 save = ui.button("Save").clicked()
                     || (field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
                 cancel = ui.button("Cancel").clicked();
             });
             if save {
-                let (name, category) = (name.clone(), category.clone());
-                let saved = self.library.save(&name, &category, params, state);
+                let tags = parse_tags(&form.tags);
+                let saved = self.library.save_tagged(
+                    &form.name,
+                    &form.category,
+                    Some(&tags),
+                    params,
+                    state,
+                );
                 if saved.is_ok() {
                     self.saving = None;
                     list_changed = true;
                 }
-                result = Some(saved);
+                done = Some(saved);
             } else if cancel {
                 self.saving = None;
             }
         }
-        if let Some(result) = result {
+        if let Some(result) = done {
             if let (Ok(()), Some(sync)) = (&result, host.presets()) {
                 let key = self
                     .library
@@ -172,6 +193,191 @@ impl PresetBar {
             ui.colored_label(ui.visuals().warn_fg_color, message);
         }
     }
+
+    /// The next or previous preset among those the browser shows.
+    fn step(&mut self, step: isize, on: &Target<'_>) -> Result<(), PresetError> {
+        let found = self.library.search(&self.filter);
+        self.library
+            .step_in(&found, step, on.params, on.host, on.state)
+    }
+
+    /// What the preset's name opens.
+    fn browser(&mut self, ui: &mut Ui, on: &Target<'_>, done: &mut Done) {
+        let key = |ui: &mut Ui, key| ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key));
+        for (pressed, step) in [
+            (key(ui, egui::Key::ArrowUp), -1),
+            (key(ui, egui::Key::ArrowDown), 1),
+        ] {
+            if pressed {
+                *done = Some(self.step(step, on));
+            }
+        }
+        ui.horizontal(|ui| {
+            let stars = star(ui, self.filter.favourites).on_hover_text("Only favourites");
+            if stars.clicked() {
+                self.filter.favourites = !self.filter.favourites;
+            }
+            let search = ui.add(
+                egui::TextEdit::singleline(&mut self.filter.text)
+                    .hint_text("Search")
+                    .align(egui::Align2::LEFT_CENTER)
+                    .desired_width(f32::INFINITY),
+            );
+            if !self.browsing {
+                search.request_focus();
+            }
+        });
+        let categories = self.library.categories();
+        if categories.len() > 1 {
+            ui.horizontal_wrapped(|ui| {
+                let all = self.filter.category.is_none();
+                if ui.selectable_label(all, "All").clicked() {
+                    self.filter.category = None;
+                }
+                for category in categories {
+                    let on = self.filter.category.as_ref() == Some(&category);
+                    if ui.selectable_label(on, &category).clicked() {
+                        self.filter.category = (!on).then_some(category);
+                    }
+                }
+            });
+        }
+        let tags = self.library.tags();
+        if !tags.is_empty() {
+            egui::ScrollArea::vertical()
+                .id_salt("ichos-preset-tags")
+                .max_height(64.0)
+                .show(ui, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        for tag in tags {
+                            let on = self.filter.tags.contains(&tag);
+                            let text = egui::RichText::new(&tag).small();
+                            if ui.selectable_label(on, text).clicked() {
+                                self.filter.toggle_tag(&tag);
+                            }
+                        }
+                    });
+                });
+        }
+        ui.separator();
+        self.list(ui, on, done);
+        ui.separator();
+        let slot = self.library.compare_slot();
+        let copy = format!("Copy {} to {}", slot.name(), slot.other().name());
+        if ui
+            .small_button(copy)
+            .on_hover_text("Make the other sound the same as this one")
+            .clicked()
+        {
+            self.library.compare_copy(on.params, on.state);
+        }
+    }
+
+    /// The presets found, by category.
+    fn list(&mut self, ui: &mut Ui, on: &Target<'_>, done: &mut Done) {
+        let found = self.library.search(&self.filter);
+        if found.is_empty() {
+            ui.weak(if self.library.entries().is_empty() {
+                "No presets yet"
+            } else {
+                "No presets match"
+            });
+            return;
+        }
+        let (mut chosen, mut starred) = (None, None);
+        egui::ScrollArea::vertical()
+            .id_salt("ichos-preset-list")
+            .max_height(260.0)
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                let mut group = None;
+                for &i in &found {
+                    let entry = &self.library.entries()[i];
+                    let this = (entry.source, entry.preset.category.as_str());
+                    if group != Some(this) {
+                        let heading = match this {
+                            (PresetSource::Factory, "") => "Factory".to_string(),
+                            (PresetSource::User, "") => "User".to_string(),
+                            (PresetSource::Factory, c) => format!("Factory · {c}"),
+                            (PresetSource::User, c) => format!("User · {c}"),
+                        };
+                        ui.label(egui::RichText::new(heading).weak().small());
+                        group = Some(this);
+                    }
+                    ui.horizontal(|ui| {
+                        let favourite = self.library.is_favourite(i);
+                        let hint = if favourite {
+                            "Not a favourite"
+                        } else {
+                            "Favourite"
+                        };
+                        if star(ui, favourite).on_hover_text(hint).clicked() {
+                            starred = Some((i, !favourite));
+                        }
+                        let selected = self.library.current() == Some(i);
+                        let mut item = ui.selectable_label(selected, &entry.preset.name);
+                        let about = about(&entry.preset);
+                        if !about.is_empty() {
+                            item = item.on_hover_text(about);
+                        }
+                        if item.clicked() {
+                            chosen = Some(i);
+                        }
+                    });
+                }
+            });
+        if let Some((i, favourite)) = starred {
+            if let Err(e) = self.library.set_favourite(i, favourite) {
+                self.message = Some(format!("couldn't keep your favourites: {e}"));
+            }
+        }
+        if let Some(i) = chosen {
+            *done = Some(self.library.load(i, on.params, on.host, on.state));
+        }
+    }
+}
+
+/// A preset's comment, tags and author, on a line each.
+fn about(preset: &ichos_core::Preset) -> String {
+    let author = match preset.author.as_str() {
+        "" => String::new(),
+        author => format!("by {author}"),
+    };
+    let lines = [preset.comment.clone(), preset.tags.join(", "), author];
+    let lines: Vec<String> = lines.into_iter().filter(|l| !l.is_empty()).collect();
+    lines.join("\n")
+}
+
+/// A star to click, filled when `on`. Drawn, since a skin's font may not have
+/// one.
+fn star(ui: &mut Ui, on: bool) -> Response {
+    let size = Vec2::splat(ui.spacing().interact_size.y.min(18.0));
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    let visuals = ui.style().interact(&response);
+    let color = if on {
+        Color32::from_rgb(240, 190, 70)
+    } else {
+        visuals.fg_stroke.color.gamma_multiply(0.6)
+    };
+    let radius = rect.width() * 0.42;
+    let point = |i: usize| {
+        let r = if i % 2 == 0 { radius } else { radius * 0.45 };
+        let angle = std::f32::consts::PI * (i as f32 / 5.0 - 0.5);
+        rect.center() + r * Vec2::angled(angle)
+    };
+    let points: Vec<Pos2> = (0..10).map(point).collect();
+    if on {
+        let mut mesh = egui::Mesh::default();
+        mesh.colored_vertex(rect.center(), color);
+        for (i, &p) in points.iter().enumerate() {
+            mesh.colored_vertex(p, color);
+            mesh.add_triangle(0, i as u32 + 1, (i as u32 + 1) % 10 + 1);
+        }
+        ui.painter().add(Shape::mesh(mesh));
+    }
+    let edge = egui::Stroke::new(1.0, color);
+    ui.painter().add(Shape::closed_line(points, edge));
+    response
 }
 
 #[cfg(test)]
@@ -203,6 +409,94 @@ mod tests {
             }
         }
         output.shapes.iter().find_map(|s| walk(&s.shape, text))
+    }
+
+    #[test]
+    fn the_browser_finds_loads_and_stays_open() {
+        let range = FloatRange::Linear {
+            min: 0.0,
+            max: 10.0,
+        };
+        let p = P {
+            level: FloatParam::new("level", "Level", 5.0, range),
+        };
+        let preset = |name: &str, tags: &str, v: u32| {
+            Preset::parse(&format!(
+                "ichos-preset 1\nname = {name}\ntags = {tags}\nichos-state 1\nlevel = {v}\n"
+            ))
+            .unwrap()
+        };
+        let mut bar = PresetBar::new(PresetLibrary::with_dir(
+            None,
+            vec![
+                preset("Soft", "dark", 1),
+                preset("Loud", "bright", 9),
+                preset("Low", "dark, bass", 3),
+            ],
+        ));
+        let ctx = egui::Context::default();
+        let frame = |bar: &mut PresetBar, events: Vec<egui::Event>| {
+            let screen = egui::Rect::from_min_size(Pos2::ZERO, egui::vec2(500.0, 500.0));
+            let input = egui::RawInput {
+                events,
+                screen_rect: Some(screen),
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| bar.show(ui, &p, None));
+            out.textures_delta.clear(); // headless: nothing uploads them
+            out
+        };
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        let click = |bar: &mut PresetBar, pos: Pos2| {
+            frame(bar, vec![egui::Event::PointerMoved(pos)]);
+            frame(bar, vec![button(pos, true)]);
+            frame(bar, vec![button(pos, false)]);
+            frame(bar, Vec::new());
+            frame(bar, Vec::new())
+        };
+        let out = frame(&mut bar, Vec::new());
+        let title = find(&out, "No preset").unwrap().center();
+        assert!(find(&out, "Soft").is_none());
+        let out = click(&mut bar, title);
+        assert!(
+            ["Soft", "Loud", "Low"]
+                .iter()
+                .all(|n| find(&out, n).is_some())
+        );
+
+        // typing goes to the search field straight away
+        frame(&mut bar, vec![egui::Event::Text("DARK".into())]);
+        let out = frame(&mut bar, Vec::new());
+        assert!(find(&out, "Soft").is_some() && find(&out, "Loud").is_none());
+
+        // a click loads, and the browser stays; the down key goes on from there
+        let soft = find(&out, "Soft").unwrap().center();
+        let out = click(&mut bar, soft);
+        assert_eq!(p.level.plain(), 1.0);
+        assert!(find(&out, "Low").is_some(), "still open");
+        let down = egui::Event::Key {
+            key: egui::Key::ArrowDown,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Default::default(),
+        };
+        frame(&mut bar, vec![down.clone()]);
+        assert_eq!(p.level.plain(), 3.0, "wraps among the two found");
+
+        // A/B: B starts the same, takes its own edit, and A comes back
+        let out = frame(&mut bar, Vec::new());
+        let ab = find(&out, "A").unwrap().center();
+        click(&mut bar, ab);
+        p.level.set_plain(7.0);
+        let out = click(&mut bar, ab);
+        assert_eq!(p.level.plain(), 3.0);
+        assert!(find(&out, "Low").is_some() && find(&out, "A").is_some());
     }
 
     #[test]

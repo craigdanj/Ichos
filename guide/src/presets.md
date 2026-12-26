@@ -24,6 +24,7 @@ name = Bright Lead
 category = Leads
 author = Ichos
 comment = Saw with a resonant, open filter.
+tags = bright, mono
 ichos-state 1
 wave = 2
 cutoff = 6500
@@ -48,8 +49,8 @@ fn factory_presets() -> Vec<Preset> {
 
 ## A preset bar
 
-`ichos::gui::PresetBar` gives an editor ‹ › buttons, a menu grouped by
-category, **Save** and **Delete**:
+`ichos::gui::PresetBar` gives an editor ‹ › buttons, a preset browser, an A/B
+switch, **Save** and **Delete**:
 
 ```rust,ignore
 // in the editor's state:
@@ -60,6 +61,19 @@ presets.show(ui, &*params, None);
 
 Loading a preset sends each change through the host as an edit, so DAWs
 record it, and it's one step to undo.
+
+Clicking the preset's name opens the browser. It finds presets by the words
+you type, category, tags and favourites (the stars), and stays open while you
+try them. The ‹ › buttons and the up and down keys step through what it
+found. Favourites are kept in the user preset folder.
+
+**A** switches to a second sound, **B**, and back. Both start the same; each
+keeps its own edits and preset, so you can compare before and after, or two
+presets. "Copy A to B" in the browser makes them the same again.
+
+For your own controls, `PresetLibrary` does the work: `search` with a
+`PresetFilter`, `set_favourite`, `step_in`, `compare_switch` and
+`compare_copy`.
 
 ## Presets in the DAW's browser
 

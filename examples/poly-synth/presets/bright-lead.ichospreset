@@ -3,6 +3,7 @@ name = Bright Lead
 category = Leads
 author = Ichos
 comment = Saw with a resonant, open filter.
+tags = bright, mono
 ichos-state 1
 wave = 2
 cutoff = 6500
