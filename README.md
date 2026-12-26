@@ -65,6 +65,15 @@ on macOS). `--state <file>` keeps them elsewhere, `--fresh` starts from the
 defaults, and `--no-state` neither restores nor saves. Apps built on
 `Session` call `session.saved_state(path)` for the same thing.
 
+## Not tried with the real thing yet
+
+These work in tests, on data the tests make or that's published, but wait for a
+first try with what they're for:
+
+- MPE, with a Seaboard, LinnStrument or other controller;
+- SoundFonts and neural amp models, with files from elsewhere;
+- Ableton Link, with other makers' apps.
+
 ## Making a plugin
 
 ```sh
@@ -228,8 +237,9 @@ A `Preset` is a named snapshot of the parameters (plus any `PluginState`),
 stored as a small `.ichospreset` text file. A `PresetLibrary` holds the
 factory presets you ship (embedded with `include_str!`) and the user's own,
 saved in the platform's preset folder (`~/Library/Audio/Presets/<vendor>/<name>`
-on macOS). `ichos::gui::PresetBar` gives an editor `◀ ▶`, a menu by category,
-Save and Delete:
+on macOS). `ichos::gui::PresetBar` gives an editor `◀ ▶`, Save and Delete, a
+browser with search, tags and favourites, A/B compare, and a way to roll new
+sounds or glide between two presets:
 
 ```rust
 let presets = PresetBar::new(PresetLibrary::new(&Self::INFO, factory_presets()));
@@ -465,6 +475,7 @@ note, such as pianos, drums and orchestral libraries:
 - `sfz::read` reads an SFZ instrument's regions in its default state:
   `#define`/`#include`, header inheritance, controller defaults and curves,
   keyswitches, round robins and release triggers.
+- `SoundFont` and `SoundFontPlayer` load `.sf2` files and play their presets.
 - `prep::build` turns source recordings (WAV, AIFF, FLAC or MP3) into a library
   once. It trims silence and inaudible tails, thins velocity layers, applies
   fixed filters, matches levels, and writes 24-bit FLAC plus an
@@ -500,6 +511,9 @@ self.clock.advance(buffer.frames());
 `StepSequencer::process` reports each step's start and gate end at the
 exact sample, with swing and gate length. When the host jumps, it closes the
 open gate. The delay example's Sync switch sets its time as a note length.
+
+For apps, `ichos::link` shares tempo and beat with Ableton Link apps on the
+network, and every standalone app has a `--link` option.
 
 ## Oversampling
 
@@ -538,7 +552,7 @@ Sidechain input stays `f32`.
 | `ichos` | The one to depend on. Re-exports everything below. |
 | `ichos-core` | `Plugin` trait, planar `Buffer`, events, transport, offline `render` |
 | `ichos-params` | Lock-free parameters, ranges, text formatting, preset state |
-| `ichos-dsp` | Oscillators (PolyBLEP and band-limited wavetable), state-variable filter, ADSR, smoothing, oversampling, convolution, granular engine, look-ahead limiter and compressor, effects, FFT |
+| `ichos-dsp` | Oscillators (PolyBLEP and band-limited wavetable), state-variable filter, ADSR, smoothing, oversampling, convolution, granular engine, look-ahead limiter (true peaks too) and compressor, loudness meter (LUFS), linear-phase EQ, vocoder, effects, FFT |
 | `ichos-derive` | `#[derive(Params)]` |
 | `ichos-standalone` | Desktop runner: audio devices (cpal), MIDI (midir), editor window, recording |
 | `ichos-egui` | egui editors (standalone and embedded), parameter widgets with automation gestures, generic editor, on-screen keyboard |
