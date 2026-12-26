@@ -2013,6 +2013,7 @@ dependencies = [
  "ichos-host",
  "ichos-io",
  "ichos-lv2",
+ "ichos-neural",
  "ichos-params",
  "ichos-sampler",
  "ichos-standalone",
@@ -2117,6 +2118,15 @@ dependencies = [
  "ichos-core",
  "ichos-derive",
  "ichos-params",
+]
+
+[[package]]
+name = "ichos-neural"
+version = "0.2.0"
+dependencies = [
+ "ichos-core",
+ "ichos-dsp",
+ "serde_json",
 ]
 
 [[package]]

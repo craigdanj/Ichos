@@ -82,6 +82,32 @@ Every type follows the same scheme, so you can guess a method's name:
   `audio_tap` and show what it finds with the `Tuner` control.
 - `db_to_gain`, `gain_to_db`, `note_to_hz`.
 
+## Neural amp models
+
+`ichos::neural` (feature `neural`) plays `.nam` files: captures of real amps
+and pedals, thousands of which are free to download.
+
+```rust,ignore
+use ichos::neural::{AmpModel, NeuralAmp};
+
+// on a loader thread
+let model = AmpModel::read(&path)?;
+let amp = NeuralAmp::new(model, sample_rate);
+
+// in process, with the input's gain as the amp's drive
+amp.process(&mut mono);
+```
+
+`NeuralAmp` runs at any sample rate (captures are nearly all at 48 kHz; at
+another rate, report `latency()`) and brings captures to about the same
+loudness. `AmpModel::clone` shares the network, for a second channel. The usual
+size takes a few percent of a core; `AmpModel::read_sized` picks the lighter one
+in a file that has two. Most captures leave the speaker out, so put a
+`CabinetStage` after them.
+
+Resampling a running signal for something else that wants its own rate is
+`dsp::RateConverter`.
+
 ## Files
 
 `ichos::io` reads WAV, AIFF, FLAC and MP3 and writes WAV and FLAC (`read_file`, `write_file`),

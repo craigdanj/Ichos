@@ -20,6 +20,7 @@
 //! | `host` | Load and run CLAP/VST3 plugins (feature `host`) |
 //! | `io` | Audio files (WAV, AIFF, FLAC, MP3), resampling, recording, playback (feature `io`) |
 //! | `sampler` | Multi-sample instruments: SFZ, sample libraries, interpolated playback, sample prep (feature `sampler`) |
+//! | `neural` | Neural amp models: play through `.nam` captures (feature `neural`) |
 
 pub use ichos_core::*;
 
@@ -57,6 +58,9 @@ pub use ichos_host as host;
 
 #[cfg(feature = "sampler")]
 pub use ichos_sampler as sampler;
+
+#[cfg(feature = "neural")]
+pub use ichos_neural as neural;
 
 /// Everything a typical plugin needs: `use ichos::prelude::*;`
 pub mod prelude {

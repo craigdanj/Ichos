@@ -21,6 +21,7 @@ ichos-vello = { path = "crates/ichos-vello", version = "0.2.0" }
 ichos-clap = { path = "crates/ichos-clap", version = "0.2.0" }
 ichos-io = { path = "crates/ichos-io", version = "0.2.0" }
 ichos-sampler = { path = "crates/ichos-sampler", version = "0.2.0" }
+ichos-neural = { path = "crates/ichos-neural", version = "0.2.0" }
 ichos-vst3 = { path = "crates/ichos-vst3", version = "0.2.0" }
 ichos-lv2 = { path = "crates/ichos-lv2", version = "0.2.0" }
 ichos-host = { path = "crates/ichos-host", version = "0.2.0" }

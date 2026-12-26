@@ -36,6 +36,8 @@ host = ["dep:ichos-host"]
 ## Multi-sample instruments: SFZ reading, sample libraries, interpolated
 ## playback and sample preparation.
 sampler = ["io", "dep:ichos-sampler"]
+## Neural amp models: play through `.nam` captures of real amps.
+neural = ["dep:ichos-neural"]
 
 [dependencies]
 ichos-core.workspace = true
@@ -50,6 +52,7 @@ ichos-vst3 = { workspace = true, optional = true }
 ichos-lv2 = { workspace = true, optional = true }
 ichos-host = { workspace = true, optional = true }
 ichos-sampler = { workspace = true, optional = true }
+ichos-neural = { workspace = true, optional = true }
 
 [lints]
 workspace = true
