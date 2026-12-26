@@ -35,7 +35,7 @@ pub use fft::{Complex32, Fft, FftError};
 pub use filter::{DcBlocker, FilterMode, Slope, SteepFilter, Svf};
 pub use fx::{
     CabinetIr, CabinetStage, Chorus, ConvolutionReverb, DelayLine, DelaySettings, Impulse, Phaser,
-    Reverb, StereoDelay,
+    Reverb, StereoDelay, Vocoder,
 };
 pub use gate::Gate;
 pub use granular::{GrainSettings, GrainSource, GrainWindow, Granular};

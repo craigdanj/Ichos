@@ -1,6 +1,6 @@
 //! Modulation and space effects: [`Chorus`], [`Phaser`], [`StereoDelay`],
-//! [`Reverb`] and [`ConvolutionReverb`], and a speaker cabinet
-//! ([`CabinetStage`]).
+//! [`Reverb`] and [`ConvolutionReverb`], a [`Vocoder`], and a
+//! speaker cabinet ([`CabinetStage`]).
 //!
 //! Every effect:
 //! * allocates in `prepare` and never on the audio thread;
@@ -20,6 +20,7 @@ mod delay;
 mod phaser;
 mod reverb;
 mod stereo_delay;
+mod vocoder;
 
 pub use cabinet::{CabinetIr, CabinetStage, IrLevel, IrOptions, ir_response};
 pub use chorus::Chorus;
@@ -28,6 +29,7 @@ pub use delay::DelayLine;
 pub use phaser::Phaser;
 pub use reverb::Reverb;
 pub use stereo_delay::{DelaySettings, StereoDelay};
+pub use vocoder::Vocoder;
 
 use std::fmt;
 

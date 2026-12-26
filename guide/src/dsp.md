@@ -72,6 +72,8 @@ Every type follows the same scheme, so you can guess a method's name:
   latency.
 - `StereoWidth` and mid/side helpers.
 - `PitchShifter` and `TimeStretch`.
+- `Vocoder`: a synth that talks, with formant shift, hold and noise for
+  consonants.
 - `Spectral`: overlap-add STFT processing; you change the bins.
 
 **Analysis and utilities**
