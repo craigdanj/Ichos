@@ -3,6 +3,8 @@
 //! - [`sfz`]: read an SFZ instrument's regions, with `#define`/`#include`,
 //!   header inheritance, controller defaults, keyswitches, round robins,
 //!   release triggers and modulation curves.
+//! - [`sf2`]: load and play SoundFonts, with their loops, envelopes and
+//!   filters.
 //! - [`library`]: a prepared instrument on disk (an `instrument.json` naming
 //!   FLAC files) and in memory: 16-bit samples, a key × velocity map, loaded
 //!   on several threads and shared by every plugin instance in the process.
@@ -43,6 +45,7 @@ pub mod map;
 pub mod player;
 pub mod prep;
 pub mod sample;
+pub mod sf2;
 pub mod sfz;
 
 pub use library::{Library, Manifest, Progress, Zone, ZoneSpec};

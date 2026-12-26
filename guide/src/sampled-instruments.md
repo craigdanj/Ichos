@@ -7,6 +7,7 @@ several strengths, a drum kit, an orchestral section. `ichos::sampler`
 | Module | Does |
 |---|---|
 | `sfz` | Reads SFZ instruments, the common format for free sample libraries |
+| `sf2` | Loads and plays SoundFonts |
 | `prep` | Turns source recordings into a compact library, once |
 | `library` | Loads a library into memory and shares it between plugin instances |
 | `sample` | Plays a sample at any pitch |
@@ -137,3 +138,37 @@ up to the instrument:
 - `rt_decay` says how fast a release sample fades the longer the key was held.
 - `Library::releases` and `release_map` hold the key-up samples, if the
   library has any.
+
+## SoundFonts
+
+A SoundFont (`.sf2`) is one file with both the recordings and the instruments
+made from them, often a whole General MIDI set. Unlike an SFZ, it says how
+everything plays, so `ichos::sampler::sf2` comes with a complete player:
+
+```rust,ignore
+use ichos::sampler::sf2::{SoundFont, SoundFontPlayer};
+
+// on a loader thread
+let font = Arc::new(SoundFont::read("strings.sf2".as_ref())?);
+for preset in font.presets() {
+    println!("{}:{} {}", preset.bank, preset.program, preset.name);
+}
+
+// in the plugin
+if let Some(font) = self.receiver.try_recv() {
+    if let Some(old) = self.player.set_font(Some(font)) {
+        self.receiver.retire(old);
+    }
+}
+self.player.process(ctx.events, left, right);
+```
+
+`process` adds to the buffers, so clear them first. `set_preset` chooses the
+instrument; MIDI program changes do too, a channel at a time, with channel 10
+for drums. The pedals, pitch bend, MPE and tunings of [`Voices`](instruments.md)
+all work, and so do the font's loops, envelopes, LFOs, filters and layers.
+
+Three things aren't read: a font's own modulators (the usual ones are built
+in), 24-bit extensions (they play at 16 bits), and compressed `.sf3` fonts.
+Most fonts are made by someone: check the licence before you ship one inside a
+plugin.
