@@ -13,24 +13,30 @@ Ichos handles audio and MIDI devices, thread-safe parameters with sample-accurat
 automation, presets, recording, audio files, plugin windows and bundling. You write
 the DSP and the interface, using egui or any egui widget library (crug included).
 
-> **Status: 0.2.** Every format is implemented, but verification so far is
-> Linux-only. Expect breaking changes before 1.0.
+> **Status: 0.2.** Every format works in automated tests on Linux, macOS and
+> Windows, but no plugin has been tried in a DAW yet. Expect breaking changes
+> before 1.0.
 
 **[Read the guide](https://craigdanj.github.io/Ichos/)** ·
 [API reference](https://craigdanj.github.io/Ichos/api/ichos/)
 
 ## How well each part is tested
 
-| Part | Verified on Linux | Not yet verified |
-|---|---|---|
-| CLAP export | clap-validator: 0 failures (instrument and effects) | macOS/Windows; real DAWs |
-| VST3 export | host-style integration test; loads and renders in the Ichos host; editor embeds; Steinberg's validator 47/47 (macOS) | real DAWs |
-| LV2 export | lilv (`lv2ls`, `lv2info`, `lv2apply`) processes audio correctly | lv2lint; the LV2 UI in a Linux DAW |
-| AU (Logic) | — | built with clap-wrapper via `cargo ichos bundle --format au`; needs macOS to test |
-| Editors in plugins | CLAP and VST3 editors embed in X11 windows | macOS (NSView), Windows (HWND) |
-| Hosting | CLAP and VST3 load, render, save state, show editors; separate-controller VST3s tested against Steinberg's SDK examples (AGain, ADelay, Note Expression Synth, 34 mda plugins) and their VSTGUI editors on macOS | Windows; commercial plugins |
-| Standalone apps | runs, renders the editor, records, routes input | real audio hardware (tested on a null device) |
-| Rack app | chains, bypass, order, crashes and setups tested offline; on macOS played a CLAP synth through an Audio Unit to the speakers, with its editor, parameters and on-screen keys | audio input, MIDI hardware, Linux and Windows |
+Every change is linted and tested on Linux, macOS and Windows, where the
+synth example is also bundled as a plugin, validated and loaded into the Ichos
+host. "By hand" is what else has been checked at least once.
+
+| Part | On every change | By hand | Not yet |
+|---|---|---|---|
+| CLAP export | clap-validator, on all three systems | | DAWs |
+| VST3 export | host-style tests, then loaded and rendered in the Ichos host, on all three | Steinberg's validator 47/47 on macOS | DAWs |
+| LV2 export | host-style tests on all three; found by lilv (`lv2ls`) on Linux | lilv's `lv2apply` renders the right audio | lv2lint; the UI in a Linux DAW |
+| AU export | | builds with `cargo ichos bundle` and passes `auval` on macOS | Logic Pro |
+| Editors in plugin windows | | CLAP and VST3 editors open in X11 windows on Linux and in the Ichos host on macOS; Vello editors on macOS | Windows; DAWs; screen readers read aloud |
+| Hosting | CLAP, VST3 and LV2 plugins load, render, crash and restart in tests on all three; AUs on macOS | Steinberg's SDK examples (AGain, ADelay, Note Expression Synth, 34 mda plugins) and their editors on macOS | commercial plugins |
+| Standalone apps | offline tests of the audio engine and saved settings | played through a Mac's speakers | MIDI hardware; Linux and Windows sound cards |
+| Rack app | chains, bypass, order, crashes and setups | on macOS, a CLAP synth into an Audio Unit, to the speakers | audio input, MIDI hardware, Linux and Windows |
+| Installers | made, run and the result loaded, on macOS and Windows | | signed and notarized ones |
 
 ## Try it
 
@@ -459,7 +465,7 @@ note, such as pianos, drums and orchestral libraries:
 - `sfz::read` reads an SFZ instrument's regions in its default state:
   `#define`/`#include`, header inheritance, controller defaults and curves,
   keyswitches, round robins and release triggers.
-- `prep::build` turns source recordings (WAV, AIFF or FLAC) into a library
+- `prep::build` turns source recordings (WAV, AIFF, FLAC or MP3) into a library
   once. It trims silence and inaudible tails, thins velocity layers, applies
   fixed filters, matches levels, and writes 24-bit FLAC plus an
   `instrument.json`.
@@ -538,14 +544,15 @@ Sidechain input stays `f32`.
 | `ichos-egui` | egui editors (standalone and embedded), parameter widgets with automation gestures, generic editor, on-screen keyboard |
 | `ichos-egui-baseview` | egui 0.38 backend for plugin windows (fork of egui-baseview) |
 | `ichos-clap`, `ichos-vst3`, `ichos-lv2` | Plugin format wrappers |
-| `ichos-io` | WAV/AIFF/FLAC reading, WAV/FLAC writing, resampling, impulse-response loading, disk recording, file playback |
+| `ichos-io` | WAV/AIFF/FLAC/MP3 reading, WAV/FLAC writing, resampling, impulse-response loading, disk recording, file playback |
+| `ichos-neural` | Neural amp models: plays `.nam` captures of real amps at any sample rate (feature `neural`) |
 | `ichos-sampler` | Multi-sample instruments: SFZ reader, sample-library format and shared loader, interpolated playback, sample preparation (feature `sampler`) |
 | `ichos-host` | Scan (crash-safe, in helper processes), load and run CLAP and VST3 plugins |
 | `ichos-rack` | An app for chaining plugins and playing them live: devices, MIDI, editors, sandboxing, setups |
-| `cargo-ichos` | `new`, `bundle`, `install`, `validate`, `sign` |
+| `cargo-ichos` | `new`, `dev`, `bundle`, `install`, `validate`, `sign`, `installer` |
 
 Examples: `poly-synth` (16-voice synth with presets and an on-screen keyboard), `sampler`
-(plays a WAV or FLAC file across the keyboard and shows its waveform), `delay`
+(plays a sound file across the keyboard and shows its waveform), `delay`
 (stereo ping-pong delay), `convolver` (convolution reverb loading IR files), `chords` (a MIDI effect), `gain` (the plugin below). `cargo run -p ichos-host
 --example inspect -- <plugin>` loads any CLAP or VST3 and puts it through its paces.
 `cargo run --release -p ichos-rack` chains installed plugins and plays them live.

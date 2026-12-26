@@ -12,7 +12,7 @@ That needs VST3 (Ableton, Reaper, Cubase), AU (Logic), and CLAP (Bitwig, Reaper)
 | 4 | Multichannel input, recording, WAV/FLAC, resampling, file playback | Done |
 | 5 | VST3, LV2, AU | Done; Steinberg's VST3 validator 47/47, AU via clap-wrapper v0.18.0, `auval` clean on macOS |
 | 6 | `ichos-host`: scan and load CLAP, VST3, LV2 and AU; plugin graphs; sandboxing | Done: crash-safe scanning, separate-controller VST3s, LV2 (own Turtle reader), AU on macOS, graphs with latency compensation, plugins in helper processes |
-| 7 | `cargo ichos`: new (four templates), bundle, install, validate, sign, universal macOS bundles | Done |
+| 7 | `cargo ichos`: new (four templates), dev (rebuild at each save), bundle, install, validate, sign, universal macOS bundles, installers for macOS and Windows | Done; installers not yet tried signed |
 | 8 | Vector editors: Vello on wgpu, egui fallback, crug's widgets, skins and themes, screen readers | Done; not yet tried in a DAW |
 | 9 | Surround and immersive layouts (to 7.1.4 and third-order ambisonics) in every format | Done; Steinberg's validator 47/47 on a 7.1.4 plugin |
 | 10 | `ichos-rack`: an app that chains plugins and plays them live, with editors, sandboxing and setups | Done; tried on macOS with speakers, not yet with audio input or MIDI hardware |
@@ -20,7 +20,7 @@ That needs VST3 (Ableton, Reaper, Cubase), AU (Logic), and CLAP (Bitwig, Reaper)
 ## What's left before 1.0
 
 Verification (highest priority):
-- Test on Windows: editors in HWND, VST3 module entry points. macOS is done (tests,
+- Test on Windows: editors in HWND. (CI loads and renders the VST3 there.) macOS is done (tests,
   NSView editors via the `ichos-host` `editor` example, ad-hoc signed bundles, AU passing
   `auval`) except notarization with a Developer ID.
 - Run a `--universal` bundle's x86_64 slice in a DAW under Rosetta (bundles build,
