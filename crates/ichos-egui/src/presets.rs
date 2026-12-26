@@ -6,7 +6,7 @@ use ichos_core::preset::{PresetSource, parse_tags};
 use ichos_core::{
     GuiHost, PluginState, PresetError, PresetFilter, PresetLibrary, Randomize, randomize,
 };
-use ichos_params::{Params, stable_hash};
+use ichos_params::Params;
 
 type Done = Option<Result<(), PresetError>>;
 
@@ -45,7 +45,9 @@ pub struct PresetBar {
     /// The browser was open last frame.
     browsing: bool,
     randomize: Randomize,
-    /// The loudness is locked once, when the parameters are first seen.
+    /// IDs the editor asked to lock.
+    lock: Vec<String>,
+    /// The locks are set once, when the parameters are first seen.
     loudness_locked: bool,
     show_locks: bool,
 }
@@ -60,6 +62,7 @@ impl PresetBar {
             seen: 0,
             browsing: false,
             randomize: Randomize::default(),
+            lock: Vec::new(),
             loudness_locked: false,
             show_locks: false,
         }
@@ -69,8 +72,7 @@ impl PresetBar {
     /// with "output", "volume" or "master" in its name is locked anyway. The
     /// user can unlock them.
     pub fn with_locked(mut self, ids: &[&str]) -> Self {
-        let hashes = ids.iter().map(|id| stable_hash(id));
-        self.randomize.locked.extend(hashes);
+        self.lock.extend(ids.iter().map(|id| id.to_string()));
         self
     }
 
@@ -97,6 +99,8 @@ impl PresetBar {
         }
         if !self.loudness_locked {
             self.randomize.lock_loudness(params);
+            let named = self.lock.iter().filter_map(|id| params.find(id));
+            self.randomize.locked.extend(named.map(|p| p.hash()));
             self.loudness_locked = true;
         }
         let on = Target {

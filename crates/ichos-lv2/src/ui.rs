@@ -70,7 +70,7 @@ impl Link {
                         // lv2:enabled is bypass the other way round
                         if normalized >= 0.5 { 0.0f32 } else { 1.0 }
                     } else {
-                        param.plain_of(normalized)
+                        param.host_plain_of(normalized)
                     };
                     unsafe {
                         (self.write)(self.controller, port, 4, 0, (&value as *const f32).cast())

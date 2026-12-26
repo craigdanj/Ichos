@@ -55,6 +55,16 @@ impl FloatRange {
     }
 }
 
+/// A change of units or range since an earlier version.
+#[derive(Debug, Clone, Copy)]
+struct Rescale {
+    /// The first version with the units it has now.
+    version: u32,
+    range: FloatRange,
+    to_new: fn(f32) -> f32,
+    to_old: fn(f32) -> f32,
+}
+
 /// A continuous parameter such as gain, cutoff or time.
 pub struct FloatParam {
     id: &'static str,
@@ -65,6 +75,9 @@ pub struct FloatParam {
     default: f32,
     decimals: usize,
     modulatable: bool,
+    old_ids: &'static [&'static str],
+    /// Oldest first.
+    rescales: Vec<Rescale>,
     value: AtomicF32,
 }
 
@@ -89,6 +102,8 @@ impl FloatParam {
             default,
             decimals: 2,
             modulatable: false,
+            old_ids: &[],
+            rescales: Vec::new(),
             value: AtomicF32::new(default),
         }
     }
@@ -103,6 +118,79 @@ impl FloatParam {
     /// as a filter cutoff each note can move on its own.
     pub fn with_poly_modulation(mut self) -> Self {
         self.modulatable = true;
+        self
+    }
+
+    /// The IDs it had in earlier versions of the plugin, oldest first. Saved
+    /// projects, presets, automation and MIDI links made with them still find
+    /// it.
+    pub fn renamed_from(mut self, old_ids: &'static [&'static str]) -> Self {
+        if let Some(first) = old_ids.first() {
+            self.hash = stable_hash(first);
+        }
+        self.old_ids = old_ids;
+        self
+    }
+
+    /// Says that up to version `version` of the parameters
+    /// ([`Params::version`](crate::Params::version)) it had other units or
+    /// another range. `old` is the range it had, `to_new` turns an old plain
+    /// value into one in the units it has now, and `to_old` the other way
+    /// round.
+    ///
+    /// Projects and presets from before are converted. Hosts keep the scale
+    /// it was first released with, so automation drawn before still does the
+    /// same; they show the value in the new units.
+    ///
+    /// ```
+    /// use ichos_params::{FloatParam, FloatRange, Param};
+    ///
+    /// // Version 1 had 0 to 1; version 2 has percent.
+    /// let old = FloatRange::Linear { min: 0.0, max: 1.0 };
+    /// let new = FloatRange::Linear { min: 0.0, max: 100.0 };
+    /// let mix = FloatParam::new("mix", "Mix", 50.0, new)
+    ///     .with_unit(" %")
+    ///     .rescaled_in(2, old, |v| v * 100.0, |v| v / 100.0);
+    /// assert_eq!(mix.upgrade(1, 0.25), 25.0);
+    /// ```
+    ///
+    /// Say so again for each later change, oldest first, always converting to
+    /// and from the units it has now.
+    ///
+    /// # Panics
+    /// If versions aren't in order, or the first `old` range doesn't cover
+    /// all of the new one: hosts couldn't reach the rest. Add a new parameter
+    /// for that, and leave the old one.
+    pub fn rescaled_in(
+        mut self,
+        version: u32,
+        old: FloatRange,
+        to_new: fn(f32) -> f32,
+        to_old: fn(f32) -> f32,
+    ) -> Self {
+        let id = self.id;
+        match self.rescales.last() {
+            Some(last) => assert!(
+                version > last.version,
+                "FloatParam {id:?}: rescales go oldest first"
+            ),
+            None => {
+                assert!(version > 1, "FloatParam {id:?}: the first version is 1");
+                let room = (old.max() - old.min()).abs() * 1e-3;
+                let covered = |v: f32| v >= old.min() - room && v <= old.max() + room;
+                assert!(
+                    covered(to_old(self.range.min())) && covered(to_old(self.range.max())),
+                    "FloatParam {id:?}: the new range reaches outside the old one, where \
+                     hosts can't follow. Add a new parameter for it instead"
+                );
+            }
+        }
+        self.rescales.push(Rescale {
+            version,
+            range: old,
+            to_new,
+            to_old,
+        });
         self
     }
 
@@ -136,6 +224,38 @@ impl Param for FloatParam {
     }
     fn hash(&self) -> u32 {
         self.hash
+    }
+    fn old_ids(&self) -> &[&'static str] {
+        self.old_ids
+    }
+    fn upgrade(&self, version: u32, plain: f32) -> f32 {
+        let since = self.rescales.iter().find(|r| version < r.version);
+        since.map_or(plain, |r| (r.to_new)(plain))
+    }
+    fn units_since(&self) -> u32 {
+        self.rescales.last().map_or(1, |r| r.version)
+    }
+    fn host_of(&self, normalized: f32) -> f32 {
+        match self.rescales.first() {
+            Some(r) => r.range.normalize(self.host_plain_of(normalized)),
+            None => normalized,
+        }
+    }
+    fn normalized_of_host(&self, host: f32) -> f32 {
+        match self.rescales.first() {
+            Some(r) => self.normalized_of_host_plain(r.range.unnormalize(host)),
+            None => host,
+        }
+    }
+    fn host_plain_of(&self, normalized: f32) -> f32 {
+        let plain = self.range.unnormalize(normalized);
+        self.rescales.first().map_or(plain, |r| {
+            (r.to_old)(plain).clamp(r.range.min(), r.range.max())
+        })
+    }
+    fn normalized_of_host_plain(&self, plain: f32) -> f32 {
+        let now = self.rescales.first().map_or(plain, |r| (r.to_new)(plain));
+        self.range.normalize(now)
     }
     fn name(&self) -> &str {
         self.name
@@ -205,6 +325,58 @@ mod tests {
         assert_eq!(p.value(), 12.0);
         p.reset();
         assert_eq!(p.value(), -6.0);
+    }
+
+    #[test]
+    fn a_rescaled_parameter_keeps_its_old_scale_for_hosts() {
+        let gain = FloatRange::Linear { min: 0.0, max: 2.0 };
+        let percent = FloatRange::Linear {
+            min: 0.0,
+            max: 200.0,
+        };
+        let db = FloatRange::Linear {
+            min: -60.0,
+            max: 6.0,
+        };
+        // version 1 was a gain, 2 percent, 3 decibels
+        let p = FloatParam::new("g", "Gain", 0.0, db)
+            .rescaled_in(
+                2,
+                gain,
+                |g| 20.0 * g.max(1e-6).log10(),
+                |db| 10f32.powf(db / 20.0),
+            )
+            .rescaled_in(
+                3,
+                percent,
+                |p| 20.0 * (p / 100.0).max(1e-6).log10(),
+                |db| 100.0 * 10f32.powf(db / 20.0),
+            );
+        assert_eq!(p.units_since(), 3);
+        assert!((p.upgrade(1, 0.5) - -6.02).abs() < 0.01);
+        assert!((p.upgrade(2, 50.0) - -6.02).abs() < 0.01);
+        assert_eq!(p.upgrade(3, -6.0), -6.0);
+        // automation at the middle was unity gain, and still is
+        assert!(p.plain_of(p.normalized_of_host(0.5)).abs() < 1e-3);
+        assert!((p.host_of(p.normalized_of(0.0)) - 0.5).abs() < 1e-4);
+        assert!((p.host_plain_of(p.normalized_of(0.0)) - 1.0).abs() < 1e-4);
+        for i in 0..=100 {
+            let n = i as f32 / 100.0;
+            assert!((p.normalized_of_host(p.host_of(n)) - n).abs() < 1e-3, "{n}");
+        }
+        assert_eq!(p.normalized_of_host(0.0), 0.0);
+    }
+
+    #[test]
+    #[should_panic(expected = "Add a new parameter")]
+    fn a_wider_range_needs_a_new_parameter() {
+        let range = |max| FloatRange::Linear { min: 0.0, max };
+        let _ = FloatParam::new("t", "Time", 1.0, range(20.0)).rescaled_in(
+            2,
+            range(10.0),
+            |v| v,
+            |v| v,
+        );
     }
 
     #[test]

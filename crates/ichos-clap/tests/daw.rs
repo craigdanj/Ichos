@@ -9,6 +9,7 @@ use clap_sys::ext::gui::*;
 use clap_sys::ext::latency::*;
 use clap_sys::ext::note_name::*;
 use clap_sys::ext::param_indication::*;
+use clap_sys::ext::params::*;
 use clap_sys::ext::remote_controls::*;
 use clap_sys::ext::render::*;
 use clap_sys::ext::voice_info::*;
@@ -23,7 +24,7 @@ use ichos_core::{
     Automation, Buffer, ControlPage, Editor, EditorError, EditorWindow, GuiHost, NoteName,
     NoteNames, ParentWindow, Plugin, PluginInfo, ProcessConfig, ProcessContext, ProcessStatus,
 };
-use ichos_params::{IntParam, stable_hash};
+use ichos_params::{FloatParam, FloatRange, IntParam, stable_hash};
 use std::cell::RefCell;
 use std::ffi::{CStr, c_char, c_void};
 use std::sync::Arc;
@@ -31,11 +32,13 @@ use std::sync::Arc;
 // ---------- the plugin under test ----------
 
 #[derive(ichos_derive::Params)]
-#[params(crate = "ichos_params")]
+#[params(crate = "ichos_params", version = 2)]
 struct ProbeParams {
     /// How many samples late the plugin says it is.
     quality: IntParam,
     polyphony: IntParam,
+    /// "wet" and 0 to 1 in version 1, percent since.
+    mix: FloatParam,
 }
 
 /// Plays 1 while prepared for, or processing, an offline render: the left
@@ -85,8 +88,13 @@ impl EditorWindow for NoEditor {
 
 impl Default for Probe {
     fn default() -> Self {
+        let linear = |max| FloatRange::Linear { min: 0.0, max };
         Self {
             params: Arc::new(ProbeParams {
+                mix: FloatParam::new("mix", "Mix", 100.0, linear(100.0))
+                    .with_unit(" %")
+                    .renamed_from(&["wet"])
+                    .rescaled_in(2, linear(2.0), |v| v * 100.0, |v| v / 100.0),
                 quality: IntParam::new("quality", "Quality", 0, 0..=64),
                 polyphony: IntParam::new("polyphony", "Polyphony", 8, 0..=16),
             }),
@@ -542,4 +550,28 @@ fn the_editor_sees_which_knobs_are_mapped_and_automated() {
     }
     assert_eq!(mark(), None);
     unsafe { gui.destroy.unwrap()(daw.plugin) };
+}
+
+#[test]
+fn a_renamed_and_rescaled_knob_keeps_its_automation() {
+    let daw = Daw::new();
+    let ext: &clap_plugin_params = daw.extension(CLAP_EXT_PARAMS);
+    let wet = stable_hash("wet");
+    let value = || {
+        let mut value = -1.0;
+        assert!(unsafe { ext.get_value.unwrap()(daw.plugin, wet, &mut value) });
+        value
+    };
+    // 100 % was 1 of 2
+    assert_eq!(value(), 0.5);
+    daw.activate();
+    daw.block(&[("wet", 0.125)]);
+    assert_eq!(value(), 0.125);
+    let mut shown = [0 as c_char; 32];
+    let write = ext.value_to_text.unwrap();
+    assert!(unsafe { write(daw.plugin, wet, value(), shown.as_mut_ptr(), 32) });
+    assert_eq!(text(&shown), "25.00 %");
+    // beyond what it reaches now, it stays at its end
+    daw.block(&[("wet", 0.9)]);
+    assert_eq!(value(), 0.5);
 }

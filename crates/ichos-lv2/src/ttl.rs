@@ -232,7 +232,7 @@ pub fn ttl<P: Plugin>(binary: &str) -> (String, String) {
     let mut symbols = Vec::new();
     for (n, port) in layout.params.clone().enumerate() {
         let Some(p) = table.get(n) else { continue };
-        let sym = symbol(p.id(), &mut used);
+        let sym = symbol(p.first_id(), &mut used);
         ports.push(control_port(p, port, table.is_bypass(p.hash()), &sym));
         symbols.push(sym);
     }
@@ -284,7 +284,7 @@ pub fn ttl<P: Plugin>(binary: &str) -> (String, String) {
                 let plain = if table.is_bypass(p.hash()) {
                     1.0
                 } else {
-                    p.plain_of(v)
+                    p.host_plain_of(v)
                 };
                 Some(format!(
                     "[ lv2:symbol \"{}\" ; pset:value {plain:?} ]",
@@ -342,9 +342,9 @@ fn control_port(p: &dyn Param, index: u32, bypass: bool, sym: &str) -> String {
         );
     }
     let (min, max, default) = (
-        p.plain_of(0.0),
-        p.plain_of(1.0),
-        p.plain_of(p.default_normalized()),
+        p.host_plain_of(0.0),
+        p.host_plain_of(1.0),
+        p.host_plain_of(p.default_normalized()),
     );
     let mut props = Vec::new();
     let mut scale_points = String::new();
@@ -421,7 +421,7 @@ mod tests {
 
     /// Its parameters are called what the wrapper's own ports are.
     struct Clash(Arc<ClashParams>);
-    struct ClashParams([FloatParam; 2]);
+    struct ClashParams([FloatParam; 3]);
     impl Params for ClashParams {
         fn list(&self) -> Vec<&dyn Param> {
             self.0.iter().map(|p| p as &dyn Param).collect()
@@ -431,7 +431,16 @@ mod tests {
         fn default() -> Self {
             let range = FloatRange::Linear { min: 0.0, max: 1.0 };
             let param = |id| FloatParam::new(id, id, 0.0, range);
-            Self(Arc::new(ClashParams(["latency", "free_wheel"].map(param))))
+            let [a, b] = ["latency", "free_wheel"].map(param);
+            // percent now, and "wet" up to 1 in version 1
+            let percent = FloatRange::Linear {
+                min: 0.0,
+                max: 100.0,
+            };
+            let mix = FloatParam::new("mix", "Mix", 50.0, percent)
+                .renamed_from(&["wet"])
+                .rescaled_in(2, range, |v| v * 100.0, |v| v / 100.0);
+            Self(Arc::new(ClashParams([a, b, mix])))
         }
     }
     impl Plugin for Clash {
@@ -459,6 +468,21 @@ mod tests {
         symbols.sort_unstable();
         symbols.dedup();
         assert_eq!(symbols.len(), count, "{symbols:?}");
+    }
+
+    #[test]
+    fn a_renamed_and_rescaled_parameter_keeps_its_port() {
+        let (_, plugin) = ttl::<Clash>("clash.so");
+        let at = plugin.find("lv2:symbol \"wet\"").expect("the first name");
+        let port = &plugin[at..at + plugin[at..].find(']').unwrap()];
+        for line in [
+            "name \"Mix\"",
+            "default 0.5 ",
+            "minimum 0.0 ",
+            "maximum 1.0",
+        ] {
+            assert!(port.contains(&format!("lv2:{line}")), "{line}: {port}");
+        }
     }
 
     #[test]

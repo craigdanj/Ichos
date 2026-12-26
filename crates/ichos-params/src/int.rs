@@ -11,6 +11,7 @@ pub struct IntParam {
     min: i32,
     max: i32,
     default: i32,
+    old_ids: &'static [&'static str],
     value: AtomicI32,
 }
 
@@ -48,8 +49,20 @@ impl IntParam {
             min,
             max,
             default,
+            old_ids: &[],
             value: AtomicI32::new(default),
         }
+    }
+
+    /// The IDs it had in earlier versions of the plugin, oldest first. Saved
+    /// projects, presets, automation and MIDI links made with them still find
+    /// it.
+    pub fn renamed_from(mut self, old_ids: &'static [&'static str]) -> Self {
+        if let Some(first) = old_ids.first() {
+            self.hash = stable_hash(first);
+        }
+        self.old_ids = old_ids;
+        self
     }
 
     pub fn with_unit(mut self, unit: &'static str) -> Self {
@@ -75,6 +88,9 @@ impl IntParam {
 impl Param for IntParam {
     fn id(&self) -> &str {
         self.id
+    }
+    fn old_ids(&self) -> &[&'static str] {
+        self.old_ids
     }
     fn hash(&self) -> u32 {
         self.hash
@@ -149,6 +165,14 @@ impl BoolParam {
         }
     }
 
+    /// The IDs it had in earlier versions of the plugin, oldest first. Saved
+    /// projects, presets, automation and MIDI links made with them still find
+    /// it.
+    pub fn renamed_from(mut self, old_ids: &'static [&'static str]) -> Self {
+        self.inner = self.inner.renamed_from(old_ids);
+        self
+    }
+
     #[inline]
     pub fn value(&self) -> bool {
         self.inner.value() != 0
@@ -162,6 +186,9 @@ impl BoolParam {
 impl Param for BoolParam {
     fn id(&self) -> &str {
         self.inner.id()
+    }
+    fn old_ids(&self) -> &[&'static str] {
+        self.inner.old_ids
     }
     fn hash(&self) -> u32 {
         self.inner.hash()
@@ -254,6 +281,14 @@ impl<E: ParamEnum> EnumParam<E> {
         }
     }
 
+    /// The IDs it had in earlier versions of the plugin, oldest first. Saved
+    /// projects, presets, automation and MIDI links made with them still find
+    /// it.
+    pub fn renamed_from(mut self, old_ids: &'static [&'static str]) -> Self {
+        self.inner = self.inner.renamed_from(old_ids);
+        self
+    }
+
     #[inline]
     pub fn value(&self) -> E {
         E::from_index(self.inner.value() as usize)
@@ -267,6 +302,9 @@ impl<E: ParamEnum> EnumParam<E> {
 impl<E: ParamEnum> Param for EnumParam<E> {
     fn id(&self) -> &str {
         self.inner.id()
+    }
+    fn old_ids(&self) -> &[&'static str] {
+        self.inner.old_ids
     }
     fn hash(&self) -> u32 {
         self.inner.hash()

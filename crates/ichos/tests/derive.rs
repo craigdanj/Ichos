@@ -46,3 +46,20 @@ fn derive_lists_fields_in_order_and_flattens_nested() {
     validate(&synth).unwrap();
     assert_eq!(synth.find("res").unwrap().name(), "Resonance");
 }
+
+#[derive(Params)]
+#[params(version = 3)]
+struct Versioned {
+    #[param(nested)]
+    filter: Filter,
+}
+
+#[test]
+fn derive_gives_the_version() {
+    let filter = Filter {
+        cutoff: FloatParam::new("cutoff", "", 0.5, FloatRange::Linear { min: 0.0, max: 1.0 }),
+        resonance: FloatParam::new("res", "", 0.5, FloatRange::Linear { min: 0.0, max: 1.0 }),
+    };
+    assert_eq!(filter.version(), 1);
+    assert_eq!(Versioned { filter }.version(), 3);
+}

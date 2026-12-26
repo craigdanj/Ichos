@@ -393,7 +393,7 @@ impl<P: Plugin> Instance<P> {
                 // lv2:enabled: 1 means running, so bypass is the opposite.
                 if value >= 0.5 { 0.0 } else { 1.0 }
             } else {
-                param.normalized_of(value)
+                param.normalized_of_host_plain(value)
             };
             self.shell.push_param(0, param.hash(), normalized);
         }

@@ -73,13 +73,57 @@ fn main() {
 ## IDs
 
 Each parameter's ID is how projects, presets, automation and MIDI links find
-it. Once you've shipped, **never change or reuse an ID**. Rename the display
-name instead. IDs use `A-Z a-z 0-9 . _ -`, and `validate` checks that they're
-well formed and unique; call it in a test.
+it. Once you've shipped, never reuse one for something else. IDs use
+`A-Z a-z 0-9 . _ -`, and `validate` checks that they're well formed and
+unique; call it in a test.
 
 Hosts identify parameters by number, so each ID is hashed to a stable
 `ParamHash`. You'll see hashes in modulation routes, MIDI links and parameter
 events; `param.hash()` gives one, and `params.find_hash(hash)` goes back.
+
+## Changing parameters in an update
+
+People have projects, presets and automation made with the version you
+shipped. This is what a new version can change without breaking them:
+
+| Change | What to do |
+|---|---|
+| The display name, unit text or decimals | Just change it. |
+| Add a parameter | Just add it. Old projects leave it at its default. |
+| Remove a parameter | Remove it. Its saved value is ignored. Don't give its ID to another one. |
+| The ID | Say what it was: `.renamed_from(&["old_id"])`. |
+| The units, a smaller range, or how the knob's travel is spread | Say how it was: `.rescaled_in(…)`. |
+| A larger range | Add a new parameter for it, and keep the old one. |
+| Add a choice to an `EnumParam` | Add it at the end. Saved projects keep their choice, but VST3 automation of it moves, as VST3 spreads choices over 0 to 1. |
+
+A plugin whose mix knob went from 0 to 1 in its first version, and now shows
+percent:
+
+```rust,ignore
+#[derive(Params)]
+#[params(version = 2)]
+struct MyParams {
+    mix: FloatParam,
+}
+
+let old = FloatRange::Linear { min: 0.0, max: 1.0 };
+let new = FloatRange::Linear { min: 0.0, max: 100.0 };
+let mix = FloatParam::new("mix", "Mix", 50.0, new)
+    .with_unit(" %")
+    .renamed_from(&["wet"])
+    .rescaled_in(2, old, |old| old * 100.0, |new| new / 100.0);
+```
+
+`rescaled_in` takes the first version with the new units, the old range, and
+the way from old values to new ones and back. The number is the version of
+the parameters, not of the plugin: it starts at 1, goes up when units change,
+and is saved with projects and presets (`#[params(version = 2)]`, on the
+outermost struct). `validate` tells you if you forgot it.
+
+Hosts go on seeing the parameter as it was first released: the same number,
+and the same scale, so automation drawn before still does the same. They show
+its value in the new units. If it changes again, add the newer ID to the end of the
+`renamed_from` list, or another `rescaled_in` after the first.
 
 ## Grouping
 

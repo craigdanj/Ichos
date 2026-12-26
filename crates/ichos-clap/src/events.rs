@@ -97,7 +97,15 @@ pub(crate) unsafe fn read_input_events<P: Plugin>(
                     // CLAP amounts are in the parameter's CLAP units: 0..1, or steps
                     let amount = match param.step_count() {
                         Some(steps) if steps > 0 => pm.amount / steps as f64,
-                        _ => pm.amount,
+                        // on the scale hosts have, from where the knob is
+                        _ => {
+                            let now = param.normalized();
+                            let moved = param.host_of(now) as f64 + pm.amount;
+                            match param.units_since() {
+                                1 => pm.amount,
+                                _ => (param.normalized_of_host(moved as f32) - now) as f64,
+                            }
+                        }
                     } as f32;
                     if amount.is_finite() {
                         shell.push_event(Event::new(

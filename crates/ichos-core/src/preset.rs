@@ -27,7 +27,7 @@
 
 use crate::vary::{Morph, Morphing};
 use crate::{GuiHost, PluginInfo, PluginState};
-use ichos_params::{Params, StateError, parse_state, save_state};
+use ichos_params::{Param, Params, StateError, parse_state, save_state, saved_values};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -186,18 +186,11 @@ impl Preset {
     /// The preset's value for each parameter, as `(index in params.list(),
     /// normalized value)`; parameters it doesn't mention get their default.
     pub fn values(&self, params: &dyn Params) -> Result<Vec<f32>, PresetError> {
-        let saved = parse_state(&self.params).map_err(PresetError::Params)?;
-        Ok(params
-            .list()
-            .iter()
-            .map(|p| {
-                saved
-                    .iter()
-                    .rev()
-                    .find(|(id, _)| *id == p.id())
-                    .map_or(p.default_normalized(), |(_, plain)| p.normalized_of(*plain))
-            })
-            .collect())
+        let saved = saved_values(params, &self.params).map_err(PresetError::Params)?;
+        let value = |(p, plain): (&&dyn Param, Option<f32>)| {
+            plain.map_or(p.default_normalized(), |plain| p.normalized_of(plain))
+        };
+        Ok(params.list().iter().zip(saved).map(value).collect())
     }
 
     /// Applies the preset. Each parameter that changes goes through `host` as a

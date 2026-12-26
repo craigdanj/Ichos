@@ -98,8 +98,8 @@ impl<P: Plugin> Shared<P> {
                         }
                     }
                     ParamEdit::Set(h, v) => {
-                        if let Some(id) = id_of(h) {
-                            handler.performEdit(id, v as f64);
+                        if let (Some(id), Some(p)) = (id_of(h), self.table.by_hash(h)) {
+                            handler.performEdit(id, p.host_of(v) as f64);
                         }
                     }
                     ParamEdit::End(h) => {
@@ -272,7 +272,10 @@ impl<P: Plugin> Component<P> {
 
     fn param_value(&self, id: ParamID) -> Option<f64> {
         let index = self.shared.ids.index_of(id)?;
-        self.shared.table.get(index).map(|p| p.normalized() as f64)
+        self.shared
+            .table
+            .get(index)
+            .map(|p| p.host_of(p.normalized()) as f64)
     }
 }
 
@@ -596,7 +599,11 @@ impl<P: Plugin> Component<P> {
                     } else if let Some(param) =
                         ids.index_of(id).and_then(|i| self.shared.table.get(i))
                     {
-                        shell.push_param(time, param.hash(), value as f32);
+                        shell.push_param(
+                            time,
+                            param.hash(),
+                            param.normalized_of_host(value as f32),
+                        );
                     }
                 }
             }
@@ -751,14 +758,17 @@ impl<P: Plugin> Component<P> {
         // Parameters moved by mapped MIDI controllers, so the host records them.
         if let Some(changes) = unsafe { ComRef::from_raw(data.outputParameterChanges) } {
             for &(time, hash, normalized) in shell.midi_param_changes() {
-                let Some(id) = self.shared.table.index_of(hash).and_then(|i| ids.id_of(i)) else {
+                let table = &self.shared.table;
+                let id = table.index_of(hash).and_then(|i| ids.id_of(i));
+                let (Some(id), Some(param)) = (id, table.by_hash(hash)) else {
                     continue;
                 };
+                let value = param.host_of(normalized) as f64;
                 let mut index = 0;
                 let queue = unsafe { changes.addParameterData(&id, &mut index) };
                 if let Some(queue) = unsafe { ComRef::from_raw(queue) } {
                     let mut point = 0;
-                    unsafe { queue.addPoint(time as int32, normalized as f64, &mut point) };
+                    unsafe { queue.addPoint(time as int32, value, &mut point) };
                 }
             }
         }
@@ -998,7 +1008,7 @@ impl<P: Plugin> IEditControllerTrait for Component<P> {
             copy_wstr(param.name(), &mut info.shortTitle);
             copy_wstr(param.unit().trim(), &mut info.units);
             info.stepCount = param.step_count().unwrap_or(0) as i32;
-            info.defaultNormalizedValue = param.default_normalized() as f64;
+            info.defaultNormalizedValue = param.host_of(param.default_normalized()) as f64;
             info.unitId = 0;
             info.flags = kCanAutomate as i32;
             if self.shared.table.is_bypass(param.hash()) {
@@ -1053,7 +1063,11 @@ impl<P: Plugin> IEditControllerTrait for Component<P> {
             .index_of(id)
             .and_then(|i| self.shared.table.get(i))
         {
-            Some(p) => format!("{}{}", p.format_normalized(value as f32), p.unit()),
+            Some(p) => format!(
+                "{}{}",
+                p.format_normalized(p.normalized_of_host(value as f32)),
+                p.unit()
+            ),
             None if self.shared.ids.program_id() == Some(id) => {
                 let index = self.program_of(value);
                 match self.shared.presets().get(index) {
@@ -1083,7 +1097,7 @@ impl<P: Plugin> IEditControllerTrait for Component<P> {
             .index_of(id)
             .and_then(|i| self.shared.table.get(i))
         {
-            Some(p) => p.parse(&text).map(f64::from),
+            Some(p) => p.parse(&text).map(|n| p.host_of(n) as f64),
             None if self.shared.ids.program_id() == Some(id) => {
                 let index = self
                     .shared
@@ -1164,7 +1178,7 @@ impl<P: Plugin> IEditControllerTrait for Component<P> {
             .and_then(|i| self.shared.table.get(i))
         {
             Some(p) => {
-                p.set_normalized(value as f32);
+                p.set_normalized(p.normalized_of_host(value as f32));
                 if !MainThread::WAKES {
                     guard((), || self.shared.tell_latency());
                 }

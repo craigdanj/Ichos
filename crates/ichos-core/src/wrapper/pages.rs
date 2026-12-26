@@ -34,8 +34,7 @@ pub fn host_pages(pages: Vec<ControlPage>, table: &ParamTable) -> Vec<HostPage> 
             };
             let mut params = [None; ControlPage::KNOBS];
             for (slot, id) in params.iter_mut().zip(ids).filter(|(_, id)| !id.is_empty()) {
-                let hash = stable_hash(id);
-                *slot = table.by_hash(hash).map(|p| p.hash());
+                *slot = table.params().find(id).map(|p| p.hash());
                 if slot.is_none() && cfg!(debug_assertions) {
                     eprintln!("ichos: control page {name:?} has no parameter {id:?} to show");
                 }

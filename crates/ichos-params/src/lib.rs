@@ -39,15 +39,17 @@ pub use ichos_derive::Params;
 pub use atomic::AtomicF32;
 pub use float::{FloatParam, FloatRange};
 pub use int::{BoolParam, EnumParam, IntParam, ParamEnum};
-pub use state::{StateError, load_state, parse_state, save_state};
+pub use state::{StateError, load_state, parse_state, save_state, saved_values};
 
 /// The object-safe view of a parameter, used by hosts, GUIs and state saving.
 ///
 /// All methods take `&self` and are safe to call from any thread.
 pub trait Param: Send + Sync {
-    /// Stable string ID. Never change it after release: saved projects use it.
+    /// Stable string ID, which saved projects use. Changing it after release
+    /// needs a `renamed_from` with the old one.
     fn id(&self) -> &str;
-    /// Stable 32-bit hash of [`Param::id`], used where hosts need numeric IDs.
+    /// Stable 32-bit hash of the ID the parameter was first released with
+    /// ([`first_id`](Self::first_id)), used where hosts need numeric IDs.
     fn hash(&self) -> ParamHash;
     /// Display name.
     fn name(&self) -> &str;
@@ -78,6 +80,48 @@ pub trait Param: Send + Sync {
     /// Converts a plain value to `0.0..=1.0` without changing the parameter.
     fn normalized_of(&self, plain: f32) -> f32;
 
+    /// The IDs it had in earlier versions of the plugin, oldest first.
+    fn old_ids(&self) -> &[&'static str] {
+        &[]
+    }
+
+    /// The ID it was first released with, which hosts go on using.
+    fn first_id(&self) -> &str {
+        self.old_ids().first().copied().unwrap_or(self.id())
+    }
+
+    /// Turns a plain value saved by version `version` of the parameters into
+    /// today's units.
+    fn upgrade(&self, _version: u32, plain: f32) -> f32 {
+        plain
+    }
+
+    /// The first version of the parameters whose plain values are in today's
+    /// units.
+    fn units_since(&self) -> u32 {
+        1
+    }
+
+    /// A normalized value as hosts see it. It's the same one, except for a
+    /// parameter that has been [rescaled](FloatParam::rescaled_in): hosts keep
+    /// the scale it was released with, so automation still fits.
+    fn host_of(&self, normalized: f32) -> f32 {
+        normalized
+    }
+    /// The other way round.
+    fn normalized_of_host(&self, host: f32) -> f32 {
+        host
+    }
+    /// A normalized value in the plain units the parameter was released with,
+    /// for formats whose hosts save those (LV2).
+    fn host_plain_of(&self, normalized: f32) -> f32 {
+        self.plain_of(normalized)
+    }
+    /// The other way round.
+    fn normalized_of_host_plain(&self, plain: f32) -> f32 {
+        self.normalized_of(plain)
+    }
+
     /// Whether hosts may modulate it per voice (CLAP polyphonic modulation).
     /// Modulation arrives as `ParamMod` events offsetting the value without
     /// changing it; see `ichos_core::voices::NoteState::modulate`.
@@ -96,9 +140,20 @@ pub trait Params: Send + Sync + 'static {
     /// Every parameter, in display order. Called off the audio thread only.
     fn list(&self) -> Vec<&dyn Param>;
 
-    /// Finds a parameter by its string ID.
+    /// Which version of the parameters this is, saved with projects and
+    /// presets so that [`Param::upgrade`] can tell what their values mean.
+    /// Raise it when a parameter's units change:
+    /// `#[params(version = 2)]` on the struct.
+    fn version(&self) -> u32 {
+        1
+    }
+
+    /// Finds a parameter by its string ID, or by one it used to have.
     fn find(&self, id: &str) -> Option<&dyn Param> {
-        self.list().into_iter().find(|p| p.id() == id)
+        let list = self.list();
+        let old = |p: &&&dyn Param| p.old_ids().contains(&id);
+        let named = list.iter().find(|p| p.id() == id);
+        named.or_else(|| list.iter().find(old)).copied()
     }
 
     /// Finds a parameter by its numeric hash.
@@ -142,8 +197,12 @@ pub const fn stable_hash(id: &str) -> ParamHash {
 pub enum ParamsError {
     /// An ID that's empty or uses characters other than `A-Z a-z 0-9 . _ -`.
     BadId(String),
-    /// Two parameters with the same ID, or IDs with the same hash.
+    /// Two parameters with the same ID (one it has now or had before), or IDs
+    /// with the same hash.
     Collision(String, String),
+    /// A parameter was rescaled in a version later than
+    /// [`Params::version`], so projects saved now would be read wrongly.
+    Version { id: String, needs: u32 },
 }
 
 impl std::fmt::Display for ParamsError {
@@ -154,6 +213,11 @@ impl std::fmt::Display for ParamsError {
                 "parameter ID {id:?} must be non-empty and use only A-Z a-z 0-9 . _ -"
             ),
             Self::Collision(a, b) => write!(f, "parameter IDs {a:?} and {b:?} collide"),
+            Self::Version { id, needs } => write!(
+                f,
+                "parameter {id:?} changed its units in version {needs}: put \
+                 #[params(version = {needs})] on the parameters"
+            ),
         }
     }
 }
@@ -161,7 +225,8 @@ impl std::fmt::Display for ParamsError {
 impl std::error::Error for ParamsError {}
 
 /// Checks that every ID is non-empty, uses only `[A-Za-z0-9._-]`, and is unique
-/// (by string and by hash). Call it in a test for each plugin.
+/// (by string and by hash, counting the IDs parameters used to have), and that
+/// [`Params::version`] is up to date. Call it in a test for each plugin.
 pub fn validate(params: &dyn Params) -> Result<(), ParamsError> {
     let list = params.list();
     for (i, p) in list.iter().enumerate() {
@@ -173,14 +238,20 @@ pub fn validate(params: &dyn Params) -> Result<(), ParamsError> {
         {
             return Err(ParamsError::BadId(id.to_string()));
         }
-        if let Some(other) = list[..i]
-            .iter()
-            .find(|o| o.id() == id || o.hash() == p.hash())
-        {
+        if let Some(other) = list[..i].iter().find(|o| {
+            let theirs = |id: &str| o.id() == id || o.old_ids().contains(&id);
+            theirs(id) || p.old_ids().iter().any(|&id| theirs(id)) || o.hash() == p.hash()
+        }) {
             return Err(ParamsError::Collision(
                 other.id().to_string(),
                 id.to_string(),
             ));
+        }
+        if p.units_since() > params.version() {
+            return Err(ParamsError::Version {
+                id: id.to_string(),
+                needs: p.units_since(),
+            });
         }
     }
     Ok(())
@@ -206,6 +277,43 @@ mod tests {
         assert_eq!(stable_hash(""), 0x811c_9dc5);
         assert_eq!(stable_hash("gain"), stable_hash("gain"));
         assert_ne!(stable_hash("gain"), stable_hash("gaim"));
+    }
+
+    #[test]
+    fn renamed_and_rescaled_parameters_are_checked() {
+        let unit = FloatRange::Linear { min: 0.0, max: 1.0 };
+        let make = |id, old: &'static [&'static str]| TestParams {
+            a: FloatParam::new(id, "A", 0.5, unit).renamed_from(old),
+            b: BoolParam::new("b", "B", false),
+        };
+        let p = make("level", &["gain", "volume"]);
+        assert!(validate(&p).is_ok());
+        assert_eq!(p.a.hash(), stable_hash("gain"), "hosts keep the first");
+        for id in ["level", "gain", "volume"] {
+            assert_eq!(p.find(id).unwrap().id(), "level");
+        }
+        assert!(matches!(
+            validate(&make("level", &["b"])),
+            Err(ParamsError::Collision(..))
+        ));
+        let percent = FloatRange::Linear {
+            min: 0.0,
+            max: 100.0,
+        };
+        let rescaled = TestParams {
+            a: FloatParam::new("mix", "A", 50.0, percent).rescaled_in(
+                2,
+                unit,
+                |old| old * 100.0,
+                |new| new / 100.0,
+            ),
+            b: BoolParam::new("b", "B", false),
+        };
+        // `TestParams` says it's still version 1
+        assert!(matches!(
+            validate(&rescaled),
+            Err(ParamsError::Version { needs: 2, .. })
+        ));
     }
 
     #[test]

@@ -17,12 +17,15 @@ use std::ffi::{CStr, c_char};
 pub(crate) fn to_clap_value(param: &dyn Param, normalized: f32) -> f64 {
     match param.step_count() {
         Some(steps) => stepped_value(normalized, steps),
-        None => normalized.clamp(0.0, 1.0) as f64,
+        None => param.host_of(normalized).clamp(0.0, 1.0) as f64,
     }
 }
 
 pub(crate) fn from_clap_value(param: &dyn Param, value: f64) -> f32 {
-    from_stepped(value, param.step_count().unwrap_or(0))
+    match param.step_count() {
+        Some(steps) => from_stepped(value, steps),
+        None => param.normalized_of_host(from_stepped(value, 0)),
+    }
 }
 
 pub(crate) fn vtable<P: Plugin>() -> clap_plugin_params {

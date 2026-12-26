@@ -26,6 +26,10 @@ impl<P: Params> Params for WrapperParams<P> {
         list.push(&self.bypass);
         list
     }
+
+    fn version(&self) -> u32 {
+        self.user.version()
+    }
 }
 
 /// Every parameter of a plugin, indexable and findable by hash without
