@@ -189,7 +189,7 @@ impl Histogram {
     fn mean(&self, from: usize) -> Option<(f64, u64)> {
         let count: u64 = self.counts[from..].iter().map(|&c| u64::from(c)).sum();
         let power: f64 = self.powers[from..].iter().sum();
-        (count > 0).then(|| (power / count as f64, count))
+        (count > 0).then_some((power / count as f64, count))
     }
 
     /// The bin `below` LU under the mean, from which it's counted again.
