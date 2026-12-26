@@ -568,7 +568,8 @@ impl Plugin for Sampler {
         let view = View {
             params: self.params.clone(),
             shared: self.shared.clone(),
-            dialog: FileDialog::new("Load sample").filter("Audio", &["wav", "flac"]),
+            dialog: FileDialog::new("Load sample")
+                .filter("Audio", &["wav", "aif", "aiff", "flac", "mp3"]),
             keyboard_tx: self.keyboard_tx.clone(),
             keyboard: Keyboard::default(),
         };

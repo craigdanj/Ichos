@@ -18,7 +18,7 @@
 //! | `vst3` | VST3 plugin export (feature `vst3`) |
 //! | `lv2` | LV2 plugin export (feature `lv2`) |
 //! | `host` | Load and run CLAP/VST3 plugins (feature `host`) |
-//! | `io` | Audio files (WAV, AIFF, FLAC), resampling, recording, playback (feature `io`) |
+//! | `io` | Audio files (WAV, AIFF, FLAC, MP3), resampling, recording, playback (feature `io`) |
 //! | `sampler` | Multi-sample instruments: SFZ, sample libraries, interpolated playback, sample prep (feature `sampler`) |
 
 pub use ichos_core::*;

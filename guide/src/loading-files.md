@@ -57,5 +57,5 @@ if let Some(path) = file_slot(ui, &mut dialog, &loader.status(), "No sample") {
 
 ## Reading audio files
 
-`ichos::io` reads and writes WAV and FLAC, resamples, and loads impulse
+`ichos::io` reads WAV, AIFF, FLAC and MP3, writes WAV and FLAC, resamples, and loads impulse
 responses, so the job you give a loader is usually a call or two.

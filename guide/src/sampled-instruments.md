@@ -19,7 +19,7 @@ hand.
 ## Preparing a library
 
 Downloaded libraries are big and irregular: long silent tails, more
-velocity layers than a plugin needs, WAV, AIFF or FLAC at any level.
+velocity layers than a plugin needs, WAV, AIFF, FLAC or MP3 at any level.
 `prep::build` turns their zones into one tidy library, a folder holding an
 `instrument.json` and 24-bit FLAC files:
 

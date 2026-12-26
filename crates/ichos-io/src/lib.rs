@@ -1,7 +1,8 @@
 //! Audio files, sample-rate conversion, disk recording and file playback.
 //!
 //! - [`read_file`] / [`AudioData`]: load WAV (8/16/24/32-bit PCM, 32/64-bit
-//!   float, extensible), AIFF / AIFF-C (PCM or float) or FLAC into planar `f32`.
+//!   float, extensible), AIFF / AIFF-C (PCM or float), FLAC or MP3 into planar
+//!   `f32`.
 //! - [`WavWriter`] and [`write_file`]: write 16/24-bit PCM (with TPDF dither
 //!   for 16-bit) or 32-bit float WAV, or FLAC.
 //! - [`resample`]: offline windowed-sinc sample-rate conversion.
@@ -15,6 +16,7 @@ mod data;
 #[cfg(feature = "flac")]
 mod flac;
 pub mod midi_file;
+mod mp3;
 mod player;
 mod recorder;
 mod resample;

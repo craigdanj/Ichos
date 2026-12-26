@@ -84,7 +84,7 @@ Every type follows the same scheme, so you can guess a method's name:
 
 ## Files
 
-`ichos::io` reads and writes WAV and FLAC (`read_file`, `write_file`),
+`ichos::io` reads WAV, AIFF, FLAC and MP3 and writes WAV and FLAC (`read_file`, `write_file`),
 resamples (`resample`), loads impulse responses (`read_impulse_response`),
 records to disk without blocking the audio thread (`start_recording`), and
 plays files back (`FilePlayer`).

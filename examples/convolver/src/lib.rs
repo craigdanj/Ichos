@@ -284,7 +284,8 @@ impl Plugin for Convolver {
         let view = View {
             params: self.params.clone(),
             shared: self.shared.clone(),
-            dialog: FileDialog::new("Load impulse response").filter("Audio", &["wav", "flac"]),
+            dialog: FileDialog::new("Load impulse response")
+                .filter("Audio", &["wav", "aif", "aiff", "flac", "mp3"]),
             meter: self.meter.clone(),
             ballistics: MeterBallistics::new(2),
             tap: self.tap_reader.take(),
