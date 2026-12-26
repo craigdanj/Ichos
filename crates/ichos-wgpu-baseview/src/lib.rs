@@ -166,8 +166,20 @@ fn gpu_error(what: &str, err: impl std::fmt::Display) -> HandlerError {
     HandlerError::from_boxed(Box::new(std::io::Error::other(message)))
 }
 
-/// Whether wgpu finds a GPU adapter on this machine, checked once and
-/// remembered. `false` means a [`WgpuWindow`] would fail to open, so an
+/// Whether an editor may draw with `adapter`: anything but Windows' software
+/// renderer ("Microsoft Basic Render Driver"). wgpu offers that one where
+/// there's no graphics driver, but it crashes running Vello, and an editor
+/// would take the DAW with it. [`WgpuWindow`] refuses to open on it.
+pub fn is_usable(adapter: &wgpu::Adapter) -> bool {
+    usable(adapter.get_info().device_type, cfg!(windows))
+}
+
+fn usable(kind: wgpu::DeviceType, windows: bool) -> bool {
+    !(windows && kind == wgpu::DeviceType::Cpu)
+}
+
+/// Whether wgpu finds a [usable](is_usable) GPU adapter on this machine,
+/// checked once and remembered. `false` means a [`WgpuWindow`] would fail to open, so an
 /// editor should use something else. (An adapter can still fail to draw to
 /// a particular window: opening the window reports that.)
 pub fn gpu_available() -> bool {
@@ -176,6 +188,13 @@ pub fn gpu_available() -> bool {
         let instance = wgpu::Instance::default();
         match pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
         {
+            Ok(adapter) if !is_usable(&adapter) => {
+                log::warn!(
+                    "no graphics driver: only {:?}, which can't draw editors",
+                    adapter.get_info().name
+                );
+                false
+            }
             Ok(adapter) => {
                 log::debug!("GPU for editors: {:?}", adapter.get_info().name);
                 true
@@ -256,6 +275,10 @@ impl<A: App> Handler<A> {
             ..Default::default()
         }))
         .map_err(|e| gpu_error("no GPU adapter can draw to this window", e))?;
+        if !is_usable(&adapter) {
+            let name = adapter.get_info().name;
+            return Err(gpu_error("no graphics driver to draw with, only", name));
+        }
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("ichos editor"),
             ..Default::default()
@@ -465,6 +488,21 @@ impl<A: App> WindowHandler for Handler<A> {
         if *timer == self.poll_timer {
             // Busy: the next tick will do.
             self.with_app(|app| app.poll(&self.window));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn windows_software_renderer_is_turned_down() {
+        use wgpu::DeviceType::*;
+        assert!(!usable(Cpu, true));
+        assert!(usable(Cpu, false), "only Windows' is known to crash");
+        for gpu in [IntegratedGpu, DiscreteGpu, VirtualGpu, Other] {
+            assert!(usable(gpu, true));
         }
     }
 }

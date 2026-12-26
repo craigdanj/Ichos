@@ -365,14 +365,17 @@ fn editor(params: Arc<GainParams>) -> Box<dyn Editor> {
 
 The fallback opens when:
 
-- wgpu finds no GPU adapter (checked once, the first time an editor opens);
+- wgpu finds no GPU adapter (checked once, the first time an editor opens),
+  or only Windows' software renderer, which crashes running Vello;
 - the Vello window fails to open: the fallback is used from then on;
 - the `ICHOS_GUI` environment variable is `egui`. Set it to try your
   fallback, or to get round a GPU problem on one machine.
 
 The editor reports the fallback's size to the host when the fallback will
 be used. Without a fallback, the editor fails to open in those cases, and
-the DAW shows its own generic controls.
+the DAW shows its own generic controls. That can also happen with one: an
+egui editor needs OpenGL 2, which Windows doesn't have without a graphics
+driver.
 
 The templates made with `--gui vello` come with a fallback.
 

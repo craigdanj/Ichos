@@ -45,7 +45,8 @@ impl Snapshot {
 /// Draws one frame of `size` logical pixels at `scale` (2 for a Retina
 /// picture) with `draw`, as an editor would, and reads it back. No input
 /// reaches the widgets, and egui drawn with [`Ui::egui_in`] is left out.
-/// Returns `None` without a GPU.
+/// Returns `None` without a GPU, and with only Windows' software renderer,
+/// which crashes.
 pub fn render(
     size: (u32, u32),
     scale: f32,
@@ -54,6 +55,9 @@ pub fn render(
 ) -> Option<Snapshot> {
     let instance = wgpu::Instance::default();
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
+    if !ichos_wgpu_baseview::is_usable(&adapter) {
+        return None;
+    }
     let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).ok()?;
 
     let mut memory = Memory {
@@ -171,4 +175,19 @@ pub fn render(
         height,
         rgba,
     })
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    /// On a machine without a graphics driver, such as GitHub's, this
+    /// crashed the whole process.
+    #[test]
+    fn a_picture_is_drawn_or_refused_but_never_crashes() {
+        let theme = crate::Theme::default();
+        let shot = super::render((64, 64), 1.0, theme, |ui| {
+            let rect = ui.rect();
+            ui.painter().rect_filled(rect, 4.0, ecolor::Color32::WHITE);
+        });
+        assert_eq!(shot.is_some(), ichos_wgpu_baseview::gpu_available());
+    }
 }
