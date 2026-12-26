@@ -21,7 +21,7 @@ standalone = ["dep:ichos-standalone"]
 ## egui editors and parameter widgets.
 egui = ["dep:ichos-egui"]
 ## Vello editors: GPU vector graphics through wgpu, with egui drawn over
-## them (preset bar, parameter menus, MIDI learn). Needs Rust 1.89.
+## them (preset bar, parameter menus, MIDI learn).
 vello = ["dep:ichos-vello"]
 ## Audio files, resampling, disk recording, file playback.
 io = ["dep:ichos-io"]

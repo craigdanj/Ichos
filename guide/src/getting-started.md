@@ -2,7 +2,7 @@
 
 ## What you need
 
-- Rust 1.85 or newer (`rustup update`).
+- Rust 1.96 or newer (`rustup update`).
 - On Linux, the ALSA and X11 headers:
 
   ```sh
@@ -50,7 +50,7 @@ cargo test
 
 Add `--gui vello` to any of them for an editor drawn with vector graphics on
 the GPU, with knobs and switches instead of sliders (see
-[Vector editors with Vello](vello-editors.md)). It needs Rust 1.89.
+[Vector editors with Vello](vello-editors.md)).
 
 Each is a small working plugin with factory presets in `presets/`, tests in
 `tests/plugin.rs`, and a GitHub Actions workflow in `.github/workflows` that

@@ -10,7 +10,7 @@ read the parameters as you draw, as with egui. What changes is how it's
 drawn: shapes, gradients, text and SVG go into a Vello scene, so there is no
 pixel art to scale and you choose every colour.
 
-Vello editors need the `vello` feature of `ichos`, and Rust 1.89 or newer.
+Vello editors need the `vello` feature of `ichos`.
 
 ## Starting a project
 

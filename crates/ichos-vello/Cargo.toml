@@ -4,8 +4,7 @@ description = "Vello (GPU vector) editors and skinned widgets for the Ichos audi
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-# Vello 0.12 needs Rust 1.89, above the workspace's 1.85.
-rust-version = "1.89"
+rust-version.workspace = true
 authors.workspace = true
 
 [dependencies]

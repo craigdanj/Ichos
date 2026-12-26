@@ -6,7 +6,8 @@ members = ["crates/*", "examples/*"]
 version = "0.2.0"
 edition = "2024"
 license = "MIT"
-rust-version = "1.85"
+# What the editors need (egui 0.38 and its font library); CI builds with it.
+rust-version = "1.96"
 authors = ["CJ"]
 
 [workspace.dependencies]
@@ -40,6 +41,10 @@ missing_debug_implementations = "warn"
 [workspace.lints.clippy]
 dbg_macro = "warn"
 todo = "warn"
+# newer spellings of what the code already does
+chunks_exact_to_as_chunks = "allow"
+collapsible_if = "allow"
+manual_is_multiple_of = "allow"
 
 [profile.release]
 lto = "thin"
