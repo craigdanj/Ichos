@@ -11,7 +11,8 @@
 //!
 //! Ports: audio in, sidechain (`lv2:isSideChain`), audio out, an atom MIDI port
 //! in and/or out, one control port per parameter (plain units; the bypass
-//! parameter is the standard `lv2:enabled` port), and a latency port.
+//! parameter is the standard `lv2:enabled` port), a latency port, and
+//! `lv2:freeWheeling`, by which the host says it's rendering offline.
 //!
 //! Also:
 //! - **State** (`state:interface`): parameters, MIDI learn links and the

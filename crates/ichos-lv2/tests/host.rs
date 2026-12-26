@@ -14,7 +14,8 @@ struct P {
     level: FloatParam,
 }
 
-/// Outputs `level`, adds 1.0 where a note starts, echoes CCs to MIDI out.
+/// Outputs `level` (100 more in an export), adds 1.0 where a note starts,
+/// echoes CCs to MIDI out.
 struct Probe(Arc<P>);
 
 impl Default for Probe {
@@ -50,7 +51,8 @@ impl Plugin for Probe {
         buffer: &mut Buffer<'_, '_>,
         ctx: &mut ProcessContext<'_>,
     ) -> ProcessStatus {
-        let level = self.0.level.value();
+        let offline = if ctx.realtime { 0.0 } else { 100.0 };
+        let level = self.0.level.value() + offline;
         for c in buffer.channels_mut() {
             c.fill(level);
         }
@@ -160,6 +162,9 @@ fn ttl_and_midi_round_trip() {
     assert!(plugin_ttl.contains("lv2:designation lv2:enabled"));
     assert!(plugin_ttl.contains("lv2:reportsLatency"));
     assert!(plugin_ttl.contains("lv2:requiredFeature urid:map"));
+    let index = "lv2:index 7 ;\n        lv2:symbol \"free_wheel\"";
+    assert!(plugin_ttl.contains(index), "{plugin_ttl}");
+    assert!(plugin_ttl.contains("lv2:designation lv2:freeWheeling"));
 
     unsafe {
         let d = &*(lv2_descriptor(0) as *const Descriptor);
@@ -220,6 +225,17 @@ fn ttl_and_midi_round_trip() {
         let frames = i64::from_le_bytes(out[16..24].try_into().unwrap());
         assert_eq!(frames, 9);
         assert_eq!(&out[32..35], &[0xB0, 74, 127]);
+
+        // An export, then live again: the host changes the port value. Before
+        // it was connected, the plugin took it to be live.
+        let mut free_wheel = 1.0f32;
+        let free_wheel: *mut f32 = &mut free_wheel;
+        (d.connect_port)(h, 7, free_wheel.cast());
+        (d.run)(h, 16);
+        assert_eq!(right, [102.0; 16]);
+        free_wheel.write(0.0);
+        (d.run)(h, 16);
+        assert_eq!(right, [2.0; 16]);
 
         // Disabling (lv2:enabled = 0) bypasses: an instrument goes silent.
         ports[5].cast::<f32>().write(0.0); // the host changes the port value

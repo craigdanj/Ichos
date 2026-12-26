@@ -18,6 +18,8 @@ pub(crate) struct Layout {
     pub midi_out: Option<u32>,
     pub params: std::ops::Range<u32>,
     pub latency: u32,
+    /// Above zero while the host renders offline.
+    pub free_wheel: u32,
 }
 
 impl Layout {
@@ -36,6 +38,8 @@ impl Layout {
         let midi_out = i.produces_midi.then(|| take(1).start);
         let params = take(param_count as u32);
         let latency = take(1).start;
+        // last, so that older sessions' port numbers still fit
+        let free_wheel = take(1).start;
         Self {
             audio_in,
             sidechain,
@@ -44,11 +48,12 @@ impl Layout {
             midi_out,
             params,
             latency,
+            free_wheel,
         }
     }
 
     pub fn port_count(&self) -> u32 {
-        self.latency + 1
+        self.free_wheel + 1
     }
 }
 
@@ -234,6 +239,11 @@ pub fn ttl<P: Plugin>(binary: &str) -> (String, String) {
     ports.push(format!(
         "    [\n        a lv2:ControlPort , lv2:OutputPort ;\n        lv2:index {} ;\n        lv2:symbol \"latency\" ;\n        lv2:name \"Latency\" ;\n        lv2:designation lv2:latency ;\n        lv2:portProperty lv2:reportsLatency , lv2:integer ;\n        lv2:minimum 0 ;\n        lv2:maximum 192000 ;\n        units:unit units:frame\n    ]",
         layout.latency
+    ));
+    ports.push(format!(
+        "    [\n        a lv2:ControlPort , lv2:InputPort ;\n        lv2:index {} ;\n        lv2:symbol \"{}\" ;\n        lv2:name \"Free wheeling\" ;\n        lv2:designation lv2:freeWheeling ;\n        lv2:portProperty lv2:toggled , lv2:integer , pprops:notOnGUI ;\n        lv2:default 0 ;\n        lv2:minimum 0 ;\n        lv2:maximum 1\n    ]",
+        layout.free_wheel,
+        symbol("free_wheel", &mut used)
     ));
     let _ = writeln!(t, "    lv2:port\n{} .", ports.join(" ,\n"));
 

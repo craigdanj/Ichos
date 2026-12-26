@@ -295,6 +295,7 @@ unsafe extern "C" fn run<P: Plugin>(handle: LV2_Handle, sample_count: u32) {
     }
     let this = unsafe { instance::<P>(handle) };
     let _ = catch_unwind(AssertUnwindSafe(|| {
+        this.read_free_wheel();
         let mut done = 0usize;
         let total = sample_count as usize;
         // Read MIDI and control changes once; deliver them in the first chunk
@@ -364,6 +365,13 @@ impl<P: Plugin> Instance<P> {
         }
         unsafe { self.write_midi(offset) };
         self.position += frames as i64;
+    }
+
+    /// Whether this block is part of an export (`lv2:freeWheeling`).
+    fn read_free_wheel(&mut self) {
+        let ptr = self.port::<f32>(self.layout.free_wheel);
+        let offline = !ptr.is_null() && unsafe { *ptr } > 0.0;
+        self.shell.set_realtime(!offline);
     }
 
     /// Control ports carry plain values; pass changes to the shell.
