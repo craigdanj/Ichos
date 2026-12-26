@@ -27,6 +27,9 @@
 //! restored at launch and saved on quit, and every 10 seconds while running,
 //! in [`default_state_path`] unless `--state` names another file.
 //!
+//! With `ICHOS_DEV` set (by `cargo ichos dev`), closing the app's standard
+//! input makes it save and quit.
+//!
 //! Apps with their own window and device menus use a [`Session`] instead: it
 //! owns the plugin, switches output devices and MIDI inputs while running,
 //! and falls back to a preview mode when there's no audio device.
@@ -45,8 +48,8 @@ pub use session::{PREVIEW_SAMPLE_RATE, Session, SessionState};
 use cpal::traits::{DeviceTrait, StreamTrait};
 use ichos_core::wrapper::ParamTable;
 use ichos_core::{Plugin, ProcessConfig};
-use std::sync::Arc;
 use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// How often the standalone app saves the plugin's settings while running.
@@ -215,6 +218,14 @@ pub fn run_with<P: Plugin>(mut plugin: P, options: Options) -> Result<(), Standa
         None
     };
     let autosave = saved.as_ref().map(|s| s.autosave(AUTOSAVE_EVERY));
+    let closing = Arc::new(Mutex::new(Some(Closing {
+        autosave,
+        saved,
+        recordings,
+    })));
+    if editor.is_some() && std::env::var_os("ICHOS_DEV").is_some() {
+        quit_with_input(closing.clone());
+    }
     let failed = engine.failed_flag();
     let load = engine.process_load();
     let host = Arc::new(AppHost {
@@ -257,7 +268,25 @@ pub fn run_with<P: Plugin>(mut plugin: P, options: Options) -> Result<(), Standa
             "warning: process() allocated, freed or blocked {violations} time(s) on the audio thread (see the reports above)"
         );
     }
-    if let (Some(autosave), Some(saved)) = (autosave, &saved) {
+    finish(&closing);
+    result
+}
+
+/// What's left to write when the app quits.
+struct Closing {
+    autosave: Option<Autosave>,
+    saved: Option<Arc<SavedState>>,
+    recordings: Vec<ichos_io::Recording>,
+}
+
+/// Saves the settings and ends the recordings, once: if another thread is at
+/// it, waits for that.
+fn finish(closing: &Mutex<Option<Closing>>) {
+    let mut closing = closing.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(closing) = closing.take() else {
+        return;
+    };
+    if let (Some(autosave), Some(saved)) = (closing.autosave, &closing.saved) {
         if let Err(e) = autosave.finish() {
             eprintln!(
                 "warning: couldn't save settings to {}: {e}",
@@ -265,7 +294,7 @@ pub fn run_with<P: Plugin>(mut plugin: P, options: Options) -> Result<(), Standa
             );
         }
     }
-    for recording in recordings {
+    for recording in closing.recordings {
         match recording.stop() {
             Ok(s) if s.dropped_frames > 0 => eprintln!(
                 "recorded {} frames to {} ({} frames lost: the disk couldn't keep up)",
@@ -277,7 +306,16 @@ pub fn run_with<P: Plugin>(mut plugin: P, options: Options) -> Result<(), Standa
             Err(e) => eprintln!("error finishing a recording: {e}"),
         }
     }
-    result
+}
+
+/// Quits the app when its standard input closes: how `cargo ichos dev` makes
+/// way for a new version, and what happens when that program ends.
+fn quit_with_input(closing: Arc<Mutex<Option<Closing>>>) {
+    std::thread::spawn(move || {
+        let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
+        finish(&closing);
+        std::process::exit(0);
+    });
 }
 
 fn report_failure(failed: &Arc<std::sync::atomic::AtomicBool>) {

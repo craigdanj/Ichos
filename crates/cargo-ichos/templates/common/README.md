@@ -7,6 +7,7 @@ standalone app and CLAP, VST3 and LV2 plugins (and an Audio Unit on macOS).
 
 ```sh
 cargo run                              # the standalone app
+cargo ichos dev                        # the same, reopened each time you save
 cargo run -- --help                    # its options: devices, MIDI, sample rate
 cargo test                             # the tests in tests/
 cargo ichos bundle __NAME__ --release   # plugins, in target/bundled

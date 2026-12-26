@@ -233,6 +233,7 @@ pub(crate) fn create(
     println!("created {name} from the {template:?} template, with a {gui:?} editor:");
     println!("  cd {name}");
     println!("  cargo run                      # the standalone app");
+    println!("  cargo ichos dev                # the same, reopened each time you save");
     println!("  cargo test                     # its tests");
     println!("  cargo ichos bundle {name}  # CLAP, VST3 and LV2 plugins");
     Ok(())

@@ -44,6 +44,31 @@ macOS).
 When the app quits, it prints the CPU load and any
 [real-time violations](realtime-safety.md).
 
+## Rebuild as you work
+
+```sh
+cargo ichos dev                              # in the plugin's folder
+cargo ichos dev my-synth --release           # one package of a workspace
+cargo ichos dev -- --output "Headphones"     # the app's own options go after --
+```
+
+`dev` runs the app, then rebuilds and reopens it each time you save a file
+it's made from: the code, presets and images built into it, `Cargo.toml`, and
+the same for any package it uses by path. The new version opens with the
+knobs where you left them.
+
+- If your change doesn't compile, you get the errors and the last version
+  stays open.
+- If you close the app, or it crashes, the next save opens it again.
+- Ctrl-C stops both.
+- `--features` and `--bin` choose what to build, as in cargo. `--release` is
+  slower to build, but runs heavy DSP without dropouts.
+
+An app is asked to save and quit by closing its standard input, with the
+`ICHOS_DEV` environment variable set. Apps that use `run` or `run_with` do
+that for you. An app with its own window isn't closed for you, as it could
+hold unsaved work: the new version opens when you close it.
+
 ## Building your own app
 
 `run_with(plugin, options)` runs a plugin you've already made, with options

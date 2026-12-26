@@ -66,6 +66,7 @@ cargo install --path crates/cargo-ichos     # once
 cargo ichos new my-synth                    # --template synth, effect, distortion or midi-effect
 cd my-synth
 cargo run                                   # standalone app
+cargo ichos dev                             # the same, rebuilt and reopened each time you save
 cargo ichos bundle my-synth --release       # .clap, .vst3 (+ .lv2 on Linux, .component on macOS)
 cargo ichos validate my-synth               # runs whatever validators you have installed
 cargo ichos install my-synth                # copies bundles to your plugin folders

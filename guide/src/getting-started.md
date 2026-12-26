@@ -44,7 +44,7 @@ cargo ichos new my-filter --template effect       # a stereo effect
 cargo ichos new my-drive --template distortion    # an oversampled saturator
 cargo ichos new my-arp --template midi-effect     # an arpeggiator
 cd my-synth
-cargo run
+cargo ichos dev                                   # run it, and again at each save
 cargo test
 ```
 
@@ -56,7 +56,9 @@ Each is a small working plugin with factory presets in `presets/`, tests in
 `tests/plugin.rs`, and a GitHub Actions workflow in `.github/workflows` that
 tests and bundles it on Linux, macOS and Windows. Change it into your own.
 
-`cargo run` starts the standalone app. The project is an ordinary crate with
+`cargo ichos dev` starts the standalone app and [reopens
+it](standalone.md#rebuild-as-you-work) each time you save a file; `cargo run`
+starts it once. The project is an ordinary crate with
 two targets: a library holding the plugin (built as a `cdylib` for the plugin
 formats) and a small `main.rs` that runs it as an app.
 

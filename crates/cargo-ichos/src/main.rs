@@ -1,7 +1,8 @@
-//! `cargo ichos`: build, bundle, install, validate and sign Ichos plugins.
+//! `cargo ichos`: run, build, bundle, install, validate and sign Ichos plugins.
 //!
 //! ```text
 //! cargo ichos new <name> [--template synth|effect|distortion|midi-effect] [--gui egui|vello] [--ichos-path <path>]
+//! cargo ichos dev [package] [--release] [--features <list>] [--bin <app>] [-- <app options>]
 //! cargo ichos bundle <package> [--format clap,vst3,lv2,au | all] [--release] [--universal] [--features <list>]
 //! cargo ichos install <package> [--format ...] [--release] [--universal] [--features <list>]
 //! cargo ichos validate <package> [--format ...] [--release] [--universal] [--features <list>]
@@ -15,6 +16,7 @@
 
 mod au;
 mod bundle;
+mod dev;
 mod new;
 mod tools;
 
@@ -76,6 +78,7 @@ pub(crate) type Result<T> = std::result::Result<T, String>;
 
 const USAGE: &str = "\
 cargo ichos new <name> [--template synth|effect|distortion|midi-effect] [--gui egui|vello] [--ichos-path <path>]
+cargo ichos dev [package] [--release] [--features <list>] [--bin <app>] [-- <app options>]
 cargo ichos bundle <package> [--format clap,vst3,lv2,au | all] [--release] [--universal] [--features <list>]
 cargo ichos install <package> [--format ...] [--release] [--universal] [--features <list>]
 cargo ichos validate <package> [--format ...] [--release] [--universal] [--features <list>]
@@ -180,6 +183,16 @@ fn run(mut args: Vec<String>) -> Result<()> {
             let name = args.first().ok_or("missing project name")?;
             new::create(name, template, gui, ichos_path.as_deref())
         }
+        "dev"
+            if args
+                .iter()
+                .take_while(|a| *a != "--")
+                .any(|a| a == "--help" || a == "-h") =>
+        {
+            println!("{USAGE}");
+            Ok(())
+        }
+        "dev" => dev::run(args),
         "bundle" => {
             let (opts, _) = options(args)?;
             let bundles = bundle::bundle(&opts)?;
