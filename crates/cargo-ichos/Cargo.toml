@@ -1,6 +1,6 @@
 [package]
 name = "cargo-ichos"
-description = "Run, build, bundle, install, validate and sign Ichos plugins"
+description = "Run, build, bundle, install, validate, sign and package Ichos plugins"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

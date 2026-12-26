@@ -36,7 +36,7 @@
 # Shipping
 
 - [Standalone apps](standalone.md)
-- [Bundling, validating and signing](shipping.md)
+- [Bundling, signing and installers](shipping.md)
 
 # Hosting plugins
 

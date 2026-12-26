@@ -72,6 +72,7 @@ cargo ichos validate my-synth               # runs whatever validators you have 
 cargo ichos install my-synth                # copies bundles to your plugin folders
 cargo ichos sign my-synth --identity "Developer ID Application: …" --notarize my-profile   # macOS
 cargo ichos bundle my-synth --release --universal   # macOS: arm64 + x86_64 in one binary
+cargo ichos installer my-synth --universal  # a .pkg on macOS, a setup program on Windows
 ```
 
 Each template is a working plugin to change, not an empty shell:

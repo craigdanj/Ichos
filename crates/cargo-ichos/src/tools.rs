@@ -25,7 +25,7 @@ fn user_folder(format: Format) -> Result<PathBuf> {
     path.ok_or_else(|| format!("no install folder for {format:?} on this OS"))
 }
 
-fn copy_recursive(from: &Path, to: &Path) -> Result<()> {
+pub(crate) fn copy_recursive(from: &Path, to: &Path) -> Result<()> {
     if from.is_dir() {
         std::fs::create_dir_all(to).map_err(|e| e.to_string())?;
         for entry in std::fs::read_dir(from).map_err(|e| e.to_string())? {
@@ -184,22 +184,31 @@ pub(crate) fn sign(bundle: &Bundle, identity: &str, notary_profile: Option<&str>
         )? {
             return Err("couldn't zip the bundle for notarization".into());
         }
-        let submitted = run(
-            "xcrun",
-            &[
-                "notarytool".as_ref(),
-                "submit".as_ref(),
-                zip.as_os_str(),
-                "--keychain-profile".as_ref(),
-                profile.as_ref(),
-                "--wait".as_ref(),
-            ],
-        )?;
+        let notarized = notarize(&zip, &bundle.path, profile);
         let _ = std::fs::remove_file(&zip);
-        if !submitted || !run("xcrun", &["stapler".as_ref(), "staple".as_ref(), path])? {
-            return Err(format!("notarization failed for {}", bundle.path.display()));
-        }
+        notarized?;
     }
     println!("signed {}", bundle.path.display());
+    Ok(())
+}
+
+/// Sends `file` to Apple and staples the result to `path`: the same file, or
+/// the bundle zipped up in it.
+pub(crate) fn notarize(file: &Path, path: &Path, profile: &str) -> Result<()> {
+    let submitted = run(
+        "xcrun",
+        &[
+            "notarytool".as_ref(),
+            "submit".as_ref(),
+            file.as_os_str(),
+            "--keychain-profile".as_ref(),
+            profile.as_ref(),
+            "--wait".as_ref(),
+        ],
+    )?;
+    let staple = ["stapler".as_ref(), "staple".as_ref(), path.as_os_str()];
+    if !submitted || !run("xcrun", &staple)? {
+        return Err(format!("notarization failed for {}", path.display()));
+    }
     Ok(())
 }

@@ -1,4 +1,5 @@
-//! `cargo ichos`: run, build, bundle, install, validate and sign Ichos plugins.
+//! `cargo ichos`: run, build, bundle, install, validate and sign Ichos
+//! plugins, and make installers for them.
 //!
 //! ```text
 //! cargo ichos new <name> [--template synth|effect|distortion|midi-effect] [--gui egui|vello] [--ichos-path <path>]
@@ -7,6 +8,8 @@
 //! cargo ichos install <package> [--format ...] [--release] [--universal] [--features <list>]
 //! cargo ichos validate <package> [--format ...] [--release] [--universal] [--features <list>]
 //! cargo ichos sign <package> --identity <id> [--notarize <keychain-profile>]   (macOS)
+//! cargo ichos installer <package> [--format ...] [--universal] [--features <list>]   (macOS, Windows)
+//!     [--identity <id>] [--installer-identity <id>] [--notarize <keychain-profile>]
 //! ```
 //!
 //! Bundles go to `target/bundled/`. The bundle name comes from
@@ -17,6 +20,7 @@
 mod au;
 mod bundle;
 mod dev;
+mod installer;
 mod new;
 mod tools;
 
@@ -82,7 +86,9 @@ cargo ichos dev [package] [--release] [--features <list>] [--bin <app>] [-- <app
 cargo ichos bundle <package> [--format clap,vst3,lv2,au | all] [--release] [--universal] [--features <list>]
 cargo ichos install <package> [--format ...] [--release] [--universal] [--features <list>]
 cargo ichos validate <package> [--format ...] [--release] [--universal] [--features <list>]
-cargo ichos sign <package> --identity <codesign identity> [--notarize <keychain profile>] [--universal]";
+cargo ichos sign <package> --identity <codesign identity> [--notarize <keychain profile>] [--universal]
+cargo ichos installer <package> [--format ...] [--universal] [--features <list>]
+    [--identity <codesign identity>] [--installer-identity <identity>] [--notarize <keychain profile>]";
 
 fn main() -> ExitCode {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
@@ -229,6 +235,21 @@ fn run(mut args: Vec<String>) -> Result<()> {
             for b in bundle::bundle(&opts)? {
                 tools::sign(&b, &identity, profile.as_deref())?;
             }
+            Ok(())
+        }
+        "installer" => {
+            let signing = installer::Signing {
+                plugins: take_value(&mut args, "--identity")?,
+                installer: take_value(&mut args, "--installer-identity")?,
+                notarize: take_value(&mut args, "--notarize")?,
+            };
+            let (mut opts, rest) = options(args)?;
+            if let Some(extra) = rest.first() {
+                return Err(format!("unknown option {extra:?} for installer\n{USAGE}"));
+            }
+            opts.release = true; // it's for other people
+            let path = installer::installer(&opts, &signing)?;
+            println!("made {}", path.display());
             Ok(())
         }
         "help" | "--help" | "-h" => {

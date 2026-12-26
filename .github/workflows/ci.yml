@@ -65,3 +65,7 @@ jobs:
       - name: Load the VST3 build in the Ichos host
         shell: bash
         run: cargo run -p ichos-host --example inspect -- "target/bundled/Ichos Poly Synth.vst3"
+      - name: Make the installer, run it and load what it installed
+        if: runner.os != 'Linux'
+        shell: bash
+        run: bash .github/try-installer.sh
