@@ -198,6 +198,32 @@ impl Palette {
         }
     }
 
+    /// A field set: hammered olive paint, black bakelite, cream luminous paint
+    /// and signal orange, with green phosphor screens.
+    pub fn field_radio() -> Self {
+        Self {
+            background: Color32::from_rgb(0xC9, 0xBC, 0x93),
+            chassis: Color32::from_rgb(0x7B, 0x82, 0x5F),
+            chassis_rim: Color32::from_rgb(0xA5, 0xAD, 0x79),
+            module: Color32::from_rgb(0x59, 0x60, 0x3B),
+            highlight: Color32::from_rgb(0x98, 0xA0, 0x6C),
+            well: Color32::from_rgb(0x17, 0x18, 0x0F),
+            knob: Color32::from_rgb(0x2B, 0x2C, 0x25),
+            screen: Color32::from_rgb(0x12, 0x35, 0x21),
+            grid: Color32::from_rgb(0x28, 0x55, 0x37),
+            text: Color32::from_rgb(0xF3, 0xEA, 0xD0),
+            text_dim: Color32::from_rgb(0xC3, 0xC0, 0x9F),
+            shadow: Color32::from_black_alpha(170),
+            accent: Color32::from_rgb(0xFF, 0x6A, 0x1F),
+            accents: [
+                Color32::from_rgb(0x8D, 0xFF, 0x9A),
+                Color32::from_rgb(0xFF, 0x6A, 0x1F),
+                Color32::from_rgb(0xE9, 0xDF, 0xBE),
+                Color32::from_rgb(0xFF, 0xA0, 0x5C),
+            ],
+        }
+    }
+
     /// Light "studio daylight" palette.
     pub fn daylight() -> Self {
         Self {
@@ -375,6 +401,22 @@ impl Theme {
                 heading_weight: 760.0,
                 label_size: 11.5,
                 label_weight: 600.0,
+                ..Typography::default()
+            },
+        }
+    }
+
+    /// The field-radio skin on its palette: hammertone olive, riveted title
+    /// plates, bakelite bar knobs over luminous scales, green phosphor.
+    pub fn field_radio() -> Self {
+        Self {
+            palette: Palette::field_radio(),
+            skin: Arc::new(crate::skin::FieldRadioSkin::default()),
+            typography: Typography {
+                heading_size: 14.0,
+                heading_weight: 850.0,
+                label_size: 11.5,
+                label_weight: 650.0,
                 ..Typography::default()
             },
         }

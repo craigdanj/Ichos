@@ -30,12 +30,14 @@
 
 pub mod basic;
 mod chroma_metallic;
+mod field_radio;
 mod flat;
 mod scifi;
 mod skeuo;
 mod vintage;
 
 pub use chroma_metallic::ChromaMetallicSkin;
+pub use field_radio::FieldRadioSkin;
 pub use flat::FlatSkin;
 pub use scifi::SciFiSkin;
 pub use skeuo::SkeuoSkin;

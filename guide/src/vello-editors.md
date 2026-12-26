@@ -167,12 +167,15 @@ three parts:
 
 - a `Palette`: every colour, from the background and panels to the text
   and the accent. `Palette::slate()` is the default; `amber()`,
-  `graphite()`, `vintage()`, `scifi()` and `daylight()` come built in.
+  `graphite()`, `vintage()`, `scifi()`, `field_radio()` and `daylight()` come
+  built in.
 - a `Skin`: how each kind of control is drawn. `Theme::skeuomorphic()`
   (machined panels, sculpted knobs, glowing lights) is the default;
   `Theme::flat()` is minimal, `Theme::vintage()` is cream panels and
   scalloped Bakelite knobs, `Theme::chroma_metallic()` is chrome knobs on
-  deep, glowing colour, and `Theme::scifi()` is navy glass with cyan light.
+  deep, glowing colour, `Theme::scifi()` is navy glass with cyan light, and
+  `Theme::field_radio()` is hammered olive paint with bakelite bar knobs and
+  green phosphor screens.
 - `Typography`: the font and sizes.
 
 The palette and skin swap independently, and at any time:
