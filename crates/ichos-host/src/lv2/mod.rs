@@ -444,6 +444,25 @@ impl Urids {
     }
 }
 
+/// The atom types `process` writes and reads, looked up beforehand: building
+/// their URIs allocates, and the table is behind a lock.
+struct AtomTypes {
+    sequence: u32,
+    chunk: u32,
+    midi: u32,
+}
+
+impl AtomTypes {
+    fn new() -> Self {
+        let urids = Urids::get();
+        Self {
+            sequence: urids.map(&uri(ATOM, "Sequence")),
+            chunk: urids.map(&uri(ATOM, "Chunk")),
+            midi: urids.map(MIDI_EVENT),
+        }
+    }
+}
+
 unsafe extern "C" fn map_fn(_: *mut c_void, uri: *const c_char) -> u32 {
     if uri.is_null() {
         return 0;
@@ -675,6 +694,7 @@ pub(crate) struct Lv2Plugin {
     audio: Vec<Vec<f32>>,
     /// Atom sequences, as u64s for alignment.
     atoms: Vec<Vec<u64>>,
+    atom_types: AtomTypes,
     main_in: Vec<usize>,
     side_in: Vec<usize>,
     main_out: Vec<usize>,
@@ -748,6 +768,7 @@ pub(crate) fn load(description: &PluginDescription) -> Result<Lv2Plugin, HostErr
                 }
             })
             .collect(),
+        atom_types: AtomTypes::new(),
         info,
         instance: None,
         active: false,
@@ -911,9 +932,7 @@ impl Lv2Plugin {
     }
 
     fn write_atom_input(&mut self, port: usize, events: &[Event]) {
-        let urids = Urids::get();
-        let seq = urids.map(&uri(ATOM, "Sequence"));
-        let midi = urids.map(MIDI_EVENT);
+        let AtomTypes { sequence, midi, .. } = self.atom_types;
         let buf = &mut self.atoms[port];
         // SAFETY: u64s viewed as bytes, the buffer's own length.
         let bytes =
@@ -934,12 +953,12 @@ impl Lv2Plugin {
             at += 16 + ((n + 7) & !7);
         }
         bytes[0..4].copy_from_slice(&((at - 8) as u32).to_le_bytes());
-        bytes[4..8].copy_from_slice(&seq.to_le_bytes());
+        bytes[4..8].copy_from_slice(&sequence.to_le_bytes());
         bytes[8..16].fill(0); // unit 0: frames
     }
 
     fn read_atom_output(&mut self, port: usize) {
-        let midi = Urids::get().map(MIDI_EVENT);
+        let midi = self.atom_types.midi;
         let buf = &self.atoms[port];
         // SAFETY: as in write_atom_input.
         let bytes = unsafe { std::slice::from_raw_parts(buf.as_ptr() as *const u8, buf.len() * 8) };
@@ -967,7 +986,7 @@ impl Lv2Plugin {
 
     /// Readies atom outputs: an empty chunk with room to write into.
     fn clear_atom_outputs(&mut self) {
-        let chunk = Urids::get().map(&uri(ATOM, "Chunk"));
+        let chunk = self.atom_types.chunk;
         for p in &self.info.ports {
             if p.kind == Kind::Atom && p.output {
                 let buf = &mut self.atoms[p.index as usize];

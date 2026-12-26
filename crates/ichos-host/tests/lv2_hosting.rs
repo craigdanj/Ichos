@@ -3,10 +3,15 @@
 //! a worker and state. And against Ichos's own Poly Synth bundle, when it
 //! has been built.
 
+use ichos_core::audio_thread::{self, GuardedAllocator};
 use ichos_core::{Event, EventKind, Transport};
 use ichos_host::{HostedPlugin, PluginFormat, ProcessBuffers, describe, load, plugin_files};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::OnceLock;
+
+#[global_allocator]
+static ALLOC: GuardedAllocator = GuardedAllocator(std::alloc::System);
 
 const PLUGIN: &str = r#"
 #include <stdint.h>
@@ -185,7 +190,14 @@ const TTL: &str = r#"
           lv2:designation lv2:enabled ] .
 "#;
 
+/// The plugin, compiled once: the tests run side by side, and rewriting the
+/// file while another one loads it can hang the system's loader.
 fn build() -> Option<PathBuf> {
+    static BUILT: OnceLock<Option<PathBuf>> = OnceLock::new();
+    BUILT.get_or_init(compile).clone()
+}
+
+fn compile() -> Option<PathBuf> {
     let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("lv2 hosting");
     let bundle = root.join("Example Gain.lv2");
     std::fs::create_dir_all(&bundle).unwrap();
@@ -306,6 +318,38 @@ fn an_lv2_plugin_is_found_described_and_run() {
     assert_eq!(p.save_state().unwrap(), saved);
     let out = block(&mut *p, 0.5, 0.0, &[]);
     assert!((out[0] - 5.0).abs() < 1e-4);
+}
+
+#[test]
+fn running_an_lv2_plugin_does_not_allocate() {
+    let Some(root) = build() else { return };
+    let mut p = load(&describe(root.join("Example Gain.lv2")).unwrap()[0]).unwrap();
+    let gain = p.params()[0].id;
+    p.activate(48_000.0, 64).unwrap();
+    audio_thread::set_mode(audio_thread::GuardMode::Warn);
+    assert!(audio_thread::is_installed());
+
+    let input = [0.5f32; 64];
+    let (mut l, mut r) = ([0.0f32; 64], [0.0f32; 64]);
+    let notes = [note(3, 60), note(10, 67)];
+    let before = audio_thread::violations();
+    for i in 0..50 {
+        let _scope = audio_thread::enter();
+        p.set_param(gain, f64::from(i) / 50.0);
+        p.process(
+            ProcessBuffers {
+                frames: 64,
+                inputs: &[&input, &input],
+                sidechain: &[&input],
+                outputs: &mut [&mut l, &mut r],
+            },
+            &notes,
+            Transport::default(),
+        )
+        .unwrap();
+        assert_eq!(p.output_events().len(), 2);
+    }
+    assert_eq!(audio_thread::violations(), before);
 }
 
 #[test]
