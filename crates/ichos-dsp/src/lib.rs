@@ -11,6 +11,7 @@ pub mod fx;
 mod gate;
 pub mod granular;
 pub mod ladder;
+mod linear_eq;
 pub mod loudness;
 pub mod minblep;
 pub mod monitor;
@@ -39,6 +40,7 @@ pub use fx::{
 pub use gate::Gate;
 pub use granular::{GrainSettings, GrainSource, GrainWindow, Granular};
 pub use ladder::{Ladder, LadderMode};
+pub use linear_eq::LinearPhaseEq;
 pub use loudness::{LoudnessDisplay, LoudnessMeter, LoudnessReadings, TruePeak};
 pub use minblep::MinBlep;
 pub use monitor::{LevelMeter, MeterBallistics, Scope, Spectrum, audio_tap};

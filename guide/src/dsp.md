@@ -48,6 +48,8 @@ Every type follows the same scheme, so you can guess a method's name:
   saturation.
 - `SteepFilter`: slopes from 12 to 48 dB/octave.
 - `EqBand`: parametric EQ bands (bell, shelves, low- and high-pass).
+- `LinearPhaseEq`: the same bands without shifting phases, for mastering, at
+  the price of latency.
 - `DcBlocker`.
 
 **Dynamics and saturation**
