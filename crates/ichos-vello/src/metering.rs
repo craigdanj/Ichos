@@ -172,11 +172,14 @@ impl<'a> LevelFader<'a> {
         };
 
         let mut p = ui.painter();
-        let stops = self.stops.unwrap_or([
-            (0.0, shade(pal.accent, -0.2)),
-            (0.8, pal.accent),
-            (1.0, shade(pal.accent, 0.3)),
-        ]);
+        let stops = self
+            .stops
+            .or_else(|| theme.skin.meter_stops(pal))
+            .unwrap_or([
+                (0.0, shade(pal.accent, -0.2)),
+                (0.8, pal.accent),
+                (1.0, shade(pal.accent, 0.3)),
+            ]);
         for (i, db) in self.levels_db.iter().enumerate() {
             let r = Rect::from_min_size(
                 Pos2::new(col.left() + i as f32 * (bar_w + gap), col.top()),

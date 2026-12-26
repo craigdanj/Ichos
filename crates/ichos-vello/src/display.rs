@@ -166,7 +166,7 @@ impl<'a> ValueDisplay<'a> {
     fn show_untipped(mut self, ui: &mut Ui<'_>, rect: Rect) -> Response {
         let theme = ui.theme().clone();
         let (pal, ty) = (&theme.palette, &theme.typography);
-        let tint = self.tint.unwrap_or(pal.accent);
+        let tint = self.tint.unwrap_or_else(|| theme.skin.screen_accent(pal));
         let tab_h = if self.tabs.is_some() { 20.0 } else { 0.0 };
         let tab_font = ty.label().size(ty.label_size * 0.95);
 
@@ -437,7 +437,7 @@ impl<'a> Selector<'a> {
     fn show_untipped(mut self, ui: &mut Ui<'_>, rect: Rect) -> Response {
         let theme = ui.theme().clone();
         let (pal, ty) = (&theme.palette, &theme.typography);
-        let tint = self.tint.unwrap_or(pal.accent);
+        let tint = self.tint.unwrap_or_else(|| theme.skin.screen_accent(pal));
         let n = self.choice.len().max(1);
         let hovered = ui.hovers(rect);
         let clicked = ui.pressed_in(rect);
@@ -639,7 +639,7 @@ impl<'a> Scope<'a> {
     pub fn show(self, ui: &mut Ui<'_>, rect: Rect) {
         let theme = ui.theme().clone();
         let pal = &theme.palette;
-        let tint = self.tint.unwrap_or(pal.accent);
+        let tint = self.tint.unwrap_or_else(|| theme.skin.screen_accent(pal));
         let mut p = ui.painter();
         theme.skin.display(
             &mut p,

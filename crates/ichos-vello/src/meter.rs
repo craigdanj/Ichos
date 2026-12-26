@@ -8,6 +8,13 @@ use emath::{Pos2, Rect};
 use ichos_dsp::monitor::MeterReading;
 use ichos_wgpu_baseview::baseview::MouseCursor;
 
+/// A meter's colours when neither it nor the skin has any.
+const STOPS: [(f32, Color32); 3] = [
+    (0.0, Accent::GREEN),
+    (0.75, Color32::from_rgb(240, 210, 80)),
+    (1.0, Accent::RED),
+];
+
 /// One level bar: feed it a level from 0 to 1, or decibels with
 /// [`Meter::db`]. Vertical when its rectangle is taller than wide.
 ///
@@ -23,22 +30,25 @@ use ichos_wgpu_baseview::baseview::MouseCursor;
 pub struct Meter {
     level: f32,
     peak: Option<f32>,
-    stops: [(f32, Color32); 3],
+    /// The skin's colours, or [`STOPS`], when `None`.
+    stops: Option<[(f32, Color32); 3]>,
     segments: Option<u16>,
     inverted: bool,
 }
 
 impl Meter {
+    fn stops_in(&self, theme: &crate::Theme) -> [(f32, Color32); 3] {
+        self.stops
+            .or_else(|| theme.skin.meter_stops(&theme.palette))
+            .unwrap_or(STOPS)
+    }
+
     /// A meter showing `level`, 0 to 1.
     pub fn new(level: f32) -> Self {
         Self {
             level,
             peak: None,
-            stops: [
-                (0.0, Accent::GREEN),
-                (0.75, Color32::from_rgb(240, 210, 80)),
-                (1.0, Accent::RED),
-            ],
+            stops: None,
             segments: None,
             inverted: false,
         }
@@ -57,7 +67,7 @@ impl Meter {
 
     /// The colours along the bar: three (position, colour) stops.
     pub fn colors(mut self, stops: [(f32, Color32); 3]) -> Self {
-        self.stops = stops;
+        self.stops = Some(stops);
         self
     }
 
@@ -100,7 +110,7 @@ impl Meter {
                 },
                 level: self.level,
                 peak: self.peak,
-                stops: self.stops,
+                stops: self.stops_in(&theme),
                 segments: self.segments,
                 inverted: self.inverted,
             },
@@ -191,7 +201,7 @@ impl LevelMeter {
                     orientation: Orientation::Vertical,
                     level: meter.level,
                     peak: meter.peak,
-                    stops: meter.stops,
+                    stops: meter.stops_in(&theme),
                     segments: self.segments,
                     inverted: false,
                 },

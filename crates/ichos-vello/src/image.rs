@@ -53,6 +53,24 @@ impl Image {
         })
     }
 
+    /// An image from RGBA bytes, four to a pixel, row by row from the top (its
+    /// alpha not premultiplied). Returns `None` if there aren't
+    /// `width * height` pixels.
+    pub fn from_rgba(width: u32, height: u32, rgba: Vec<u8>) -> Option<Self> {
+        if width == 0 || rgba.len() != width as usize * height as usize * 4 {
+            return None;
+        }
+        Some(Self {
+            data: ImageData {
+                data: Blob::new(Arc::new(rgba)),
+                format: ImageFormat::Rgba8,
+                alpha_type: ImageAlphaType::Alpha,
+                width,
+                height,
+            },
+        })
+    }
+
     pub fn width(&self) -> u32 {
         self.data.width
     }

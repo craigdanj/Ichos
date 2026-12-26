@@ -160,11 +160,11 @@ impl<'a> ChannelStrip<'a> {
         changed |= LevelFader::new(Binding::value(&mut ch.gain_db, -60.0..=6.0), -60.0..=6.0)
             .levels(l, r)
             .marks(&[6.0, 0.0, -6.0, -12.0, -24.0, -36.0, -60.0])
-            .colors([
+            .colors(theme.skin.meter_stops(&theme.palette).unwrap_or([
                 (0.0, Accent::GREEN),
                 (0.85, Color32::from_rgb(240, 210, 80)),
                 (1.0, Accent::RED),
-            ])
+            ]))
             .show(ui, fader)
             .changed;
         let plate = Rect::from_center_size(

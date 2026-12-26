@@ -530,7 +530,7 @@ impl<'a> PianoRoll<'a> {
     pub fn show(self, ui: &mut Ui<'_>, rect: Rect) -> Response {
         let theme = ui.theme().clone();
         let pal = &theme.palette;
-        let accent = self.accent.unwrap_or(pal.accent);
+        let accent = self.accent.unwrap_or_else(|| theme.skin.screen_accent(pal));
         let grid = Rect::from_min_max(
             Pos2::new(rect.left() + KEYS_W, rect.top() + 2.0),
             rect.max - Vec2::splat(2.0),

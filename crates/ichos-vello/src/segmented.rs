@@ -119,9 +119,10 @@ impl<'a> Segmented<'a> {
             pal,
         );
         for (i, label) in labels.iter().enumerate() {
-            let c = theme
-                .skin
-                .label_color(i == selected, hovered_at == Some(i), accent, pal);
+            let c =
+                theme
+                    .skin
+                    .segment_label_color(i == selected, hovered_at == Some(i), accent, pal);
             p.text(
                 segment(i).center(),
                 Align2::CENTER_CENTER,

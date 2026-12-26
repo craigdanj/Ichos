@@ -217,6 +217,9 @@ pub fn heading(ui: &mut Ui<'_>, rect: Rect, title: &str) -> Rect {
 fn heading_in(p: &mut crate::Painter<'_>, theme: &crate::Theme, rect: Rect, title: &str) -> Rect {
     let y = rect.center().y;
     let style = theme.typography.heading(1.0).color(theme.palette.text);
+    if let Some(covered) = theme.skin.heading(p, rect, title, &style, &theme.palette) {
+        return covered;
+    }
     if !theme.skin.centred_titles() {
         return p.engraved_text(
             Pos2::new(rect.left(), y),

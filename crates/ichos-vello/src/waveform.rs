@@ -100,7 +100,7 @@ impl<'a> WaveformView<'a> {
     pub fn show(self, ui: &mut Ui<'_>, rect: Rect) -> Response {
         let theme = ui.theme().clone();
         let (pal, ty) = (&theme.palette, &theme.typography);
-        let accent = self.accent.unwrap_or(pal.accent);
+        let accent = self.accent.unwrap_or_else(|| theme.skin.screen_accent(pal));
         let plot = Rect::from_min_max(
             rect.min + Vec2::new(8.0, RULER_H + 4.0),
             rect.max - Vec2::new(8.0, 6.0),
@@ -358,7 +358,7 @@ impl<'a> WavetableView<'a> {
     pub fn show(mut self, ui: &mut Ui<'_>, rect: Rect) -> Response {
         let theme = ui.theme().clone();
         let (pal, ty) = (&theme.palette, &theme.typography);
-        let accent = self.accent.unwrap_or(pal.accent);
+        let accent = self.accent.unwrap_or_else(|| theme.skin.screen_accent(pal));
         let id = match self.position.param() {
             Some(p) => Id::param(p),
             None => Id::new(("wavetable", rect.min.x.to_bits(), rect.min.y.to_bits())),

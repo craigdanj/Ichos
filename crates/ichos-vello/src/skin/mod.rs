@@ -376,6 +376,13 @@ pub trait Skin: Send + Sync + 'static {
 
     fn knob(&self, p: &mut Painter<'_>, k: &KnobLook, pal: &Palette);
 
+    /// The middle of a knob of `radius` whose value is printed on its cap,
+    /// drawn over the knob and under the text, for skins whose pointer
+    /// crosses it. Nothing by default.
+    fn knob_window(&self, p: &mut Painter<'_>, center: Pos2, radius: f32, pal: &Palette) {
+        let _ = (p, center, radius, pal);
+    }
+
     fn fader(&self, p: &mut Painter<'_>, f: &FaderLook, pal: &Palette);
 
     /// Paint the button body and return the colour the widget should use
@@ -411,6 +418,40 @@ pub trait Skin: Send + Sync + 'static {
     /// at the left of the header.
     fn centred_titles(&self) -> bool {
         false
+    }
+
+    /// Draws a section title across `rect`, returning the rectangle it covers,
+    /// for skins that put titles on something of their own (an engraved
+    /// plate). `None`, the default, leaves the widget to draw it.
+    fn heading(
+        &self,
+        p: &mut Painter<'_>,
+        rect: Rect,
+        title: &str,
+        style: &TextStyle,
+        pal: &Palette,
+    ) -> Option<Rect> {
+        let _ = (p, rect, title, style, pal);
+        None
+    }
+
+    /// The colour of curves, readouts and handles on a screen that aren't
+    /// given one: the palette's accent by default.
+    fn screen_accent(&self, pal: &Palette) -> Color32 {
+        pal.accent
+    }
+
+    /// The colour of a screen's main curve among other coloured ones (an
+    /// equaliser's overall response): near white by default.
+    fn screen_curve(&self, pal: &Palette) -> Color32 {
+        crate::paint::mix(pal.text, Color32::WHITE, 0.4)
+    }
+
+    /// The colours along a meter that isn't given any. `None`, the default,
+    /// keeps the widget's own.
+    fn meter_stops(&self, pal: &Palette) -> Option<[(f32, Color32); 3]> {
+        let _ = pal;
+        None
     }
 
     /// How much glow/bloom widgets should add to curves and lit elements (0 = none).
@@ -477,6 +518,18 @@ pub trait Skin: Send + Sync + 'static {
         } else {
             pal.text_dim
         }
+    }
+
+    /// Colour for the label on a segment, which is drawn over the segment's
+    /// own surface. The usual label colour by default.
+    fn segment_label_color(
+        &self,
+        on: bool,
+        hovered: bool,
+        accent: Color32,
+        pal: &Palette,
+    ) -> Color32 {
+        self.label_color(on, hovered, accent, pal)
     }
 
     /// Colour for the label of a chip or rail stop, which carries its own

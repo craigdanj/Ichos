@@ -454,6 +454,9 @@ impl<'a> Knob<'a> {
         if let Some(unit) = &self.inside {
             let col = if act.dragged { accent } else { pal.text };
             let dy = if unit.is_empty() { 0.0 } else { -r * 0.1 };
+            if self.svg.is_none() {
+                theme.skin.knob_window(&mut p, center, r, pal);
+            }
             p.text(
                 center + Vec2::new(0.0, dy),
                 Align2::CENTER_CENTER,

@@ -431,7 +431,7 @@ impl<'a> EqEditor<'a> {
                     Pos2::new(*x, y_at(db.clamp(-max_db * 1.3, max_db * 1.3)))
                 })
                 .collect();
-            let accent = self.accent.unwrap_or(mix(pal.text, Color32::WHITE, 0.4));
+            let accent = self.accent.unwrap_or_else(|| theme.skin.screen_curve(pal));
             p.glow_curve(&total, 2.0, accent, glow);
             for (i, (b, h)) in bands.iter().zip(&handles).enumerate() {
                 let color = if b.enabled {
@@ -562,7 +562,7 @@ impl<'a> EnvelopeEditor<'a> {
     pub fn show(self, ui: &mut Ui<'_>, rect: Rect) -> Response {
         let theme = ui.theme().clone();
         let (pal, ty) = (&theme.palette, &theme.typography);
-        let accent = self.accent.unwrap_or(pal.accent);
+        let accent = self.accent.unwrap_or_else(|| theme.skin.screen_accent(pal));
         let plot = rect
             .shrink2(Vec2::new(14.0, 18.0))
             .translate(Vec2::new(0.0, 4.0));
@@ -779,7 +779,7 @@ impl<'a> XyPad<'a> {
     pub fn show(mut self, ui: &mut Ui<'_>, rect: Rect) -> Response {
         let theme = ui.theme().clone();
         let (pal, ty) = (&theme.palette, &theme.typography);
-        let accent = self.accent.unwrap_or(pal.accent);
+        let accent = self.accent.unwrap_or_else(|| theme.skin.screen_accent(pal));
         let plot = rect.shrink(14.0);
         let id = self.id.unwrap_or_else(|| match self.x.param() {
             Some(p) => Id::param(p).with("xy"),
@@ -975,7 +975,7 @@ impl LfoDisplay {
     pub fn show(self, ui: &mut Ui<'_>, rect: Rect) {
         let theme = ui.theme().clone();
         let pal = &theme.palette;
-        let accent = self.accent.unwrap_or(pal.accent);
+        let accent = self.accent.unwrap_or_else(|| theme.skin.screen_accent(pal));
         let glow = theme.skin.glow();
         screen(ui, rect, 12.0);
         let mut p = ui.painter();

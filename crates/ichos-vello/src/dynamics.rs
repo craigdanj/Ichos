@@ -105,7 +105,7 @@ impl<'a> CompressorCurve<'a> {
     pub fn show(mut self, ui: &mut Ui<'_>, rect: Rect) -> Response {
         let theme = ui.theme().clone();
         let (pal, ty) = (&theme.palette, &theme.typography);
-        let accent = self.accent.unwrap_or(pal.accent);
+        let accent = self.accent.unwrap_or_else(|| theme.skin.screen_accent(pal));
         let plot = rect.shrink(12.0);
         let fl = self.floor;
         let x_at = |db: f32| plot.left() + plot.width() * ((db - fl) / -fl);

@@ -365,7 +365,11 @@ impl<'a> TransportBar<'a> {
 
         // The song position, as bar, beat and tick.
         let r = Rect::from_center_size(next(150.0, 8.0), Vec2::new(150.0, 38.0));
-        let tint = if s.recording { Accent::RED } else { pal.accent };
+        let tint = if s.recording {
+            Accent::RED
+        } else {
+            theme.skin.screen_accent(pal)
+        };
         let bpb = s.beats_per_bar.max(1) as f32;
         let bar = (s.position / bpb).floor() as i32 + 1;
         let beat = (s.position % bpb).floor() as i32 + 1;
