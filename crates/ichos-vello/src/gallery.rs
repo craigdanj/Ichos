@@ -4,8 +4,8 @@
 
 use crate::testing::{bipolar, snapshot};
 use crate::{
-    Accent, Align2, Chassis, Choice, Fader, Icon, Knob, KnobStyle, Meter, Module, Palette, Pos2,
-    Rect, Segmented, Switch, Theme, Vec2, caption, layout, paint_icon,
+    Accent, Align2, Chassis, Choice, Fader, Icon, IconButton, Knob, KnobStyle, Meter, Module,
+    Palette, Pos2, Rect, Segmented, Switch, Theme, Vec2, caption, layout, paint_icon,
 };
 use ichos_params::{BoolParam, Param};
 
@@ -98,6 +98,7 @@ fn gallery() {
         ("vintage", Palette::vintage()),
         ("scifi", Palette::scifi()),
         ("field-radio", Palette::field_radio()),
+        ("frost", Palette::frost()),
         ("daylight", Palette::daylight()),
     ];
     let mut themes = Vec::new();
@@ -107,6 +108,7 @@ fn gallery() {
         ("vintage", Theme::vintage()),
         ("scifi", Theme::scifi()),
         ("field-radio", Theme::field_radio()),
+        ("frost", Theme::frost()),
     ] {
         for (palette, colours) in &palettes {
             themes.push((
@@ -141,6 +143,31 @@ fn vintage_console() {
     });
 }
 
+#[test]
+#[ignore = "renders on the GPU; run by hand to look at the frost skin's crystals"]
+fn frost_crystals() {
+    snapshot("frost-crystals", (640, 220), |ui| {
+        ui.set_theme(Theme::frost());
+        let inside = Chassis::new().margin(12.0).show(ui, ui.rect());
+        let body = Module::new("CRYSTALS").show(ui, inside).body;
+        let mut at = body.min + Vec2::new(8.0, 4.0);
+        for (across, mut on, accent) in [
+            (126.0, true, None),
+            (126.0, false, None),
+            (96.0, true, Some(Accent::ORANGE)),
+            (60.0, true, Some(Accent::VIOLET)),
+            (32.0, false, None),
+        ] {
+            let mut b = IconButton::toggle(&mut on, Icon::Power).diameter(across);
+            if let Some(accent) = accent {
+                b = b.accent(accent);
+            }
+            b.show(ui, at);
+            at.x += across + 24.0;
+        }
+    });
+}
+
 #[path = "../examples/controls/panel.rs"]
 #[allow(dead_code)]
 mod controls;
@@ -152,6 +179,7 @@ fn every_control() {
     for (name, theme) in [
         ("controls-skeuo", Theme::skeuomorphic()),
         ("controls-field-radio", Theme::field_radio()),
+        ("controls-frost", Theme::frost()),
     ] {
         snapshot(name, (1120, 760), |ui| {
             ui.set_theme(theme);

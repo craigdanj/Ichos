@@ -18,7 +18,9 @@ use ichos_vello::{
 pub const SIZE: (u32, u32) = (1180, 760);
 
 pub const PAGES: [&str; 4] = ["CONTROLS", "METERING", "EDITORS", "ARRANGE"];
-pub const THEMES: [&str; 6] = ["SKEUO", "FLAT", "VINTAGE", "CHROMA", "SCI-FI", "FIELD"];
+pub const THEMES: [&str; 7] = [
+    "SKEUO", "FLAT", "VINTAGE", "CHROMA", "SCI-FI", "FIELD", "FROST",
+];
 
 /// Everything the tour's widgets change.
 pub struct State {
@@ -363,6 +365,7 @@ fn theme(i: usize) -> Theme {
         3 => Theme::chroma_metallic(),
         4 => Theme::scifi(),
         5 => Theme::field_radio(),
+        6 => Theme::frost(),
         _ => Theme::skeuomorphic(),
     }
 }

@@ -3,7 +3,8 @@
 //!
 //! `cargo run -p ichos-vello --release --example widgets`
 //!
-//! `-- --theme N` opens on theme N of the picker (0–5: 4 is sci-fi, 5 Field Radio).
+//! `-- --theme N` opens on theme N of the picker (0–6: 4 is sci-fi, 5
+//! Field Radio, 6 frost).
 //! `-- --snapshot <folder> [--theme N]` draws each page without a window
 //! (theme N of the picker) to `<folder>/<theme>-<page>.png` instead.
 
