@@ -267,8 +267,8 @@ fn presets_are_discoverable_and_loadable_by_the_host() {
             [("clap".to_string(), "dev.ichos.poly-synth".to_string())]
         );
         assert_eq!(f.flags, CLAP_PRESET_DISCOVERY_IS_FACTORY_CONTENT);
-        assert_eq!(f.features.len(), 1, "the category");
     }
+    assert_eq!(factory_found[0].features, ["Leads", "bright", "mono"]);
 
     presets.lock().unwrap().clear();
     let path = CString::new(user_file.to_string_lossy().as_bytes()).unwrap();
