@@ -20,6 +20,7 @@
 //! | `host` | Load and run CLAP/VST3 plugins (feature `host`) |
 //! | `io` | Audio files (WAV, AIFF, FLAC, MP3), resampling, recording, playback (feature `io`) |
 //! | `sampler` | Multi-sample instruments: SFZ, sample libraries, interpolated playback, sample prep (feature `sampler`) |
+//! | `link` | Tempo and beat in step with Ableton Link apps (feature `link`) |
 //! | `neural` | Neural amp models: play through `.nam` captures (feature `neural`) |
 
 pub use ichos_core::*;
@@ -59,6 +60,8 @@ pub use ichos_host as host;
 #[cfg(feature = "sampler")]
 pub use ichos_sampler as sampler;
 
+#[cfg(feature = "link")]
+pub use ichos_link as link;
 #[cfg(feature = "neural")]
 pub use ichos_neural as neural;
 

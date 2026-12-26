@@ -2012,6 +2012,7 @@ dependencies = [
  "ichos-egui",
  "ichos-host",
  "ichos-io",
+ "ichos-link",
  "ichos-lv2",
  "ichos-neural",
  "ichos-params",
@@ -2112,6 +2113,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ichos-link"
+version = "0.2.0"
+dependencies = [
+ "log",
+ "socket2",
+]
+
+[[package]]
 name = "ichos-lv2"
 version = "0.2.0"
 dependencies = [
@@ -2176,6 +2185,7 @@ dependencies = [
  "cpal",
  "ichos-core",
  "ichos-io",
+ "ichos-link",
  "ichos-params",
  "midir",
  "rtrb",
@@ -4385,6 +4395,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dd538fb6910ac1099850255cf94a94df6551fbdd602454387d0adb2d1ca6dead"
 dependencies = [
  "serde",
+]
+
+[[package]]
+name = "socket2"
+version = "0.6.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "52d1cfed4120b4d927bf7c0f86d2087a4a7d6027c906d9f9d525a80573b9be51"
+dependencies = [
+ "libc",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

@@ -203,6 +203,10 @@ pub fn run_with<P: Plugin>(mut plugin: P, options: Options) -> Result<(), Standa
         taps,
         runner,
     );
+    if options.link {
+        engine.set_link(Arc::new(ichos_link::Link::new(120.0)));
+        println!("in step with Ableton Link apps on this network");
+    }
     let _midi_out = if P::INFO.produces_midi && options.midi {
         match midi::open_output(P::INFO.name, options.midi_output.as_deref()) {
             Ok((out, sender)) => {

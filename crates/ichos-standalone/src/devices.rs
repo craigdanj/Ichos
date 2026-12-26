@@ -66,11 +66,18 @@ pub(crate) fn output_device(host: &Host, name: Option<&str>) -> Result<Device, S
 /// Something that fills interleaved device buffers on the audio thread.
 pub(crate) trait Render: Send + 'static {
     fn render<T: SizedSample + FromSample<f32>>(&mut self, out: &mut [T], channels: usize);
+
+    /// How long until the sound of the next `render` is heard.
+    fn set_latency(&mut self, _latency: std::time::Duration) {}
 }
 
 impl<P: Plugin> Render for Engine<P> {
     fn render<T: SizedSample + FromSample<f32>>(&mut self, out: &mut [T], channels: usize) {
         Engine::render(self, out, channels);
+    }
+
+    fn set_latency(&mut self, latency: std::time::Duration) {
+        Engine::set_latency(self, latency);
     }
 }
 
@@ -119,7 +126,11 @@ where
     device
         .build_output_stream::<T, _, _>(
             *config,
-            move |data: &mut [T], _| engine.render(data, channels),
+            move |data: &mut [T], info: &cpal::OutputCallbackInfo| {
+                let at = info.timestamp();
+                engine.set_latency(at.playback.duration_since(at.callback));
+                engine.render(data, channels);
+            },
             |e| eprintln!("audio output error: {e}"),
             None,
         )

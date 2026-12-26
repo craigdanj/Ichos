@@ -10,6 +10,8 @@ Options:
   --midi-output <name>
                       Send the plugin's MIDI output to this port (default, for
                       plugins that make MIDI: a virtual port named after it)
+  --link              Keep tempo and beat in step with Ableton Link apps on the
+                      local network
   --record <file>     Record the plugin's output to a WAV file
   --record-input <file>
                       Record the audio input (before the plugin) to a WAV file
@@ -43,6 +45,8 @@ pub struct Options {
     /// contains this. `None` opens a virtual port named after the plugin
     /// (macOS and Linux).
     pub midi_output: Option<String>,
+    /// Follow the tempo and beat of Ableton Link apps on the local network.
+    pub link: bool,
     pub list_devices: bool,
     /// Record the plugin's output here.
     pub record: Option<std::path::PathBuf>,
@@ -64,6 +68,7 @@ impl Default for Options {
             buffer_frames: None,
             midi: true,
             midi_output: None,
+            link: false,
             list_devices: false,
             record: None,
             record_input: None,
@@ -98,6 +103,7 @@ impl Options {
                         Some(frames.ok_or_else(|| fail("--buffer must be 16 to 8192"))?);
                 }
                 "--no-midi" => options.midi = false,
+                "--link" => options.link = true,
                 "--midi-output" => options.midi_output = Some(value("--midi-output")?),
                 "--record" => options.record = Some(value("--record")?.into()),
                 "--record-input" => options.record_input = Some(value("--record-input")?.into()),
@@ -137,9 +143,16 @@ mod tests {
 
     #[test]
     fn parses_flags() {
-        let o = parse(&["--output", "Speakers", "--buffer", "256", "--no-midi"])
-            .unwrap()
-            .unwrap();
+        let o = parse(&[
+            "--output",
+            "Speakers",
+            "--buffer",
+            "256",
+            "--no-midi",
+            "--link",
+        ])
+        .unwrap()
+        .unwrap();
         assert_eq!(o.output_device.as_deref(), Some("Speakers"));
         assert_eq!(o.buffer_frames, Some(256));
         assert!(!o.midi);

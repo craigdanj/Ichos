@@ -16,6 +16,38 @@ use std::sync::atomic::{AtomicBool, Ordering};
 /// queues for the next callback rather than being dropped.
 const MAX_EVENTS: usize = 1024;
 
+/// A shared beat to play to.
+struct Follow {
+    link: Arc<ichos_link::Link>,
+    clock: ichos_link::BlockClock,
+    /// In microseconds.
+    latency: i64,
+}
+
+impl Follow {
+    /// The transport for a callback's first sample.
+    fn transport(&mut self, frames: usize) -> Transport {
+        let heard = self.clock.start(self.link.now(), frames) + self.latency;
+        let state = self.link.state();
+        let beat = state.beat_at(heard);
+        Transport {
+            playing: true,
+            tempo: Some(state.tempo),
+            time_signature: Some((4, 4)),
+            position_beats: Some(beat),
+            bar_start_beats: Some((beat / 4.0).floor() * 4.0),
+            ..Transport::default()
+        }
+    }
+}
+
+/// The transport `frames` later, in the bar it's then in.
+fn later(transport: &Transport, frames: usize, sample_rate: f64) -> Transport {
+    let mut t = transport.advanced(frames, sample_rate);
+    t.bar_start_beats = t.position_beats.map(|b| (b / 4.0).floor() * 4.0);
+    t
+}
+
 pub(crate) struct Engine<P: Plugin> {
     plugin: P,
     scratch: OwnedBuffer,
@@ -35,6 +67,7 @@ pub(crate) struct Engine<P: Plugin> {
     taps: Taps,
     sample_rate: f64,
     position: i64,
+    link: Option<Follow>,
     failed: Arc<AtomicBool>,
     /// Finds parameters by hash for MIDI-mapped controllers.
     table: Arc<ParamTable>,
@@ -88,6 +121,7 @@ impl<P: Plugin> Engine<P> {
             taps,
             sample_rate: config.sample_rate,
             position: 0,
+            link: None,
             failed: Arc::new(AtomicBool::new(false)),
             runner,
         }
@@ -116,6 +150,22 @@ impl<P: Plugin> Engine<P> {
     /// Sends the plugin's output events here. Off the audio thread.
     pub fn set_midi_output(&mut self, sender: EventSender) {
         self.midi_out = Some(sender);
+    }
+
+    /// Takes tempo and beat from here. Off the audio thread.
+    pub fn set_link(&mut self, link: Arc<ichos_link::Link>) {
+        self.link = Some(Follow {
+            link,
+            clock: ichos_link::BlockClock::new(self.sample_rate),
+            latency: 0,
+        });
+    }
+
+    /// How long until the next [`render`](Self::render)'s sound is heard.
+    pub fn set_latency(&mut self, latency: std::time::Duration) {
+        if let Some(follow) = &mut self.link {
+            follow.latency = latency.as_micros() as i64;
+        }
     }
 
     /// Replaces the device input. Off the audio thread.
@@ -158,6 +208,10 @@ impl<P: Plugin> Engine<P> {
         self.collect_events();
         self.trim_input_backlog(total_frames);
 
+        let transport = self
+            .link
+            .as_mut()
+            .map_or(Transport::default(), |l| l.transport(total_frames));
         let Self {
             plugin,
             scratch,
@@ -205,11 +259,12 @@ impl<P: Plugin> Engine<P> {
             scratch.with_buffer(frames, |buffer| {
                 if !failed.load(Ordering::Relaxed) {
                     output_events.clear();
+                    let transport = later(&transport, done, *sample_rate);
                     let mut context =
                         ProcessContext::new(block_events, &mut *output_events, *sample_rate)
                             .with_transport(Transport {
                                 position_samples: Some(*position),
-                                ..Transport::default()
+                                ..transport
                             })
                             .with_sidechain(&side[..side_count]);
                     match catch_unwind(AssertUnwindSafe(|| {
@@ -609,5 +664,32 @@ mod tests {
         );
         engine.render(&mut out, 2);
         assert!(out.iter().all(|s| *s == 0.0));
+    }
+
+    #[test]
+    fn the_transport_follows_link_through_a_callback() {
+        // nothing leaves this computer
+        let link = Arc::new(ichos_link::Link::on(125.0, [127, 0, 0, 1].into()));
+        let mut follow = Follow {
+            link: link.clone(),
+            clock: ichos_link::BlockClock::new(48_000.0),
+            latency: 20_000,
+        };
+        let before = link.state().beat_at(link.now());
+        let t = follow.transport(4800);
+        let (beat, tempo) = (t.position_beats.unwrap(), t.tempo.unwrap());
+        assert!(t.playing);
+        // the beat that's heard, 20 ms from now
+        let ahead = (beat - before) * 60.0 / tempo;
+        assert!((0.019..0.5).contains(&ahead), "{ahead} s");
+        // the callback's later blocks go on from there
+        let end = later(&t, 4800, 48_000.0).position_beats.unwrap();
+        assert!((end - beat - 0.1 * tempo / 60.0).abs() < 1e-9);
+        let far = later(&t, 480_000, 48_000.0);
+        let into_bar = far.position_beats.unwrap() - far.bar_start_beats.unwrap();
+        assert!((0.0..4.0).contains(&into_bar), "{into_bar}");
+        // and the next callback from the end of this one, near enough
+        let next = follow.transport(4800).position_beats.unwrap();
+        assert!((next - end).abs() * 60.0 / tempo < 0.11);
     }
 }

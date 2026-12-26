@@ -26,6 +26,9 @@ my-synth --record take1.wav --record-format 24
 - `--record <file>` records the output to WAV, in the format
   `--record-format` gives (16, 24 or 32-bit float).
 - `--record-input <file>` records every input channel, before the plugin.
+- `--link` keeps the plugin's tempo and beat in step with
+  [Ableton Link apps](tempo.md#in-step-with-other-apps-ableton-link) on the
+  network.
 - The device's input channels feed the plugin's main input first and its
   sidechain after that.
 

@@ -14,6 +14,7 @@ midir.workspace = true
 rtrb.workspace = true
 ichos-io.workspace = true
 ichos-params.workspace = true
+ichos-link.workspace = true
 
 [lints]
 workspace = true
