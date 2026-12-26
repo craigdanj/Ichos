@@ -73,11 +73,12 @@ fn a_crash_leaves_a_report() {
         "crash_reports.rs:",
         "the audio thread, in process()",
         "Broken (test.broken), CLAP",
-        // from the backtrace
-        "Broken as ichos_core::plugin::Plugin>::process",
     ] {
         assert!(text.contains(part), "{part} in {text}");
     }
+    // the backtrace, where each system writes names in its own way
+    let ours = |l: &str| l.contains("crash_reports::") && l.contains("::process");
+    assert!(text.lines().any(ours), "{text}");
     let _ = std::fs::remove_dir_all(&dir);
     run("off".as_ref());
     assert!(!dir.exists());
