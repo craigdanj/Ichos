@@ -68,6 +68,8 @@ Every type follows the same scheme, so you can guess a method's name:
 - `Tremolo`: sine, triangle or square, in time with the song if you like.
   Spread the sides apart for an auto-pan, or set it to harmonic to dip lows and
   highs in turn.
+- `RingModulator`: multiplies the sound by a tone, for bells and robots, without
+  folding high frequencies back.
 - `StereoDelay`: an echo whose repeats darken as they fade, with ping-pong and
   a time that glides when it changes.
 - `CabinetStage`: a speaker cabinet. It holds several impulse responses

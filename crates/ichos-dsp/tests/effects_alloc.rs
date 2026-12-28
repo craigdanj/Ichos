@@ -4,7 +4,7 @@
 // a counting allocator needs `unsafe impl GlobalAlloc`
 #![allow(unsafe_code)]
 
-use ichos_dsp::{Flanger, Tremolo, TremoloShape};
+use ichos_dsp::{Flanger, RingModulator, Tremolo, TremoloShape, Waveform};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
@@ -67,6 +67,20 @@ fn tremolo() {
         fx.set_shape(TremoloShape::Square);
         fx.set_harmonic(n > 20);
         fx.set_position(n as f64 * 0.1);
+        fx.process(sound);
+        if n == 30 {
+            fx.reset();
+        }
+    });
+}
+
+#[test]
+fn ring_modulator() {
+    let mut fx = RingModulator::default();
+    fx.prepare(48_000.0, 2);
+    check(|n, sound| {
+        fx.set(100.0 + n as f32 * 20.0, 0.7).unwrap();
+        fx.set_carrier(Waveform::Square);
         fx.process(sound);
         if n == 30 {
             fx.reset();
