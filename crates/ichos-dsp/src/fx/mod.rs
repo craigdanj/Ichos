@@ -1,5 +1,5 @@
-//! Modulation and space effects: [`Chorus`], [`Phaser`], [`StereoDelay`],
-//! [`Reverb`] and [`ConvolutionReverb`], a [`Vocoder`], and a
+//! Modulation and space effects: [`Chorus`], [`Flanger`], [`Phaser`],
+//! [`StereoDelay`], [`Reverb`] and [`ConvolutionReverb`], a [`Vocoder`], and a
 //! speaker cabinet ([`CabinetStage`]).
 //!
 //! Every effect:
@@ -17,6 +17,7 @@ mod cabinet;
 mod chorus;
 mod convolution;
 mod delay;
+mod flanger;
 mod phaser;
 mod reverb;
 mod stereo_delay;
@@ -26,6 +27,7 @@ pub use cabinet::{CabinetIr, CabinetStage, IrLevel, IrOptions, ir_response};
 pub use chorus::Chorus;
 pub use convolution::{ConvolutionReverb, Impulse, ImpulseError};
 pub use delay::DelayLine;
+pub use flanger::Flanger;
 pub use phaser::Phaser;
 pub use reverb::Reverb;
 pub use stereo_delay::{DelaySettings, StereoDelay};
@@ -110,6 +112,27 @@ fn for_each_frame<C: AsMut<[f32]>>(channels: &mut [C], mut frame: impl FnMut(&mu
             ch.as_mut()[i] = f[c];
         }
     }
+}
+
+/// A test tone at 48 kHz.
+#[cfg(test)]
+pub(crate) fn sine(n: usize, hz: f32, amplitude: f32) -> Vec<f32> {
+    let step = std::f64::consts::TAU * f64::from(hz) / 48_000.0;
+    (0..n)
+        .map(|i| amplitude * (step * i as f64).sin() as f32)
+        .collect()
+}
+
+/// How much of `x` (at 48 kHz) is at `hz`. Give it whole cycles.
+#[cfg(test)]
+pub(crate) fn amplitude_at(x: &[f32], hz: f32) -> f32 {
+    let step = std::f64::consts::TAU * f64::from(hz) / 48_000.0;
+    let (mut re, mut im) = (0.0, 0.0);
+    for (i, &v) in x.iter().enumerate() {
+        re += f64::from(v) * (step * i as f64).cos();
+        im += f64::from(v) * (step * i as f64).sin();
+    }
+    (2.0 * re.hypot(im) / x.len() as f64) as f32
 }
 
 #[cfg(test)]

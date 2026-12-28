@@ -63,6 +63,8 @@ Every type follows the same scheme, so you can guess a method's name:
 **Effects**
 
 - `DelayLine`, `Chorus`, `Phaser`, `Reverb`, `ConvolutionReverb`.
+- `Flanger`: a sweeping comb with feedback, and a through-zero mode that
+  sounds like two tape machines passing each other (it adds 5 ms of latency).
 - `StereoDelay`: an echo whose repeats darken as they fade, with ping-pong and
   a time that glides when it changes.
 - `CabinetStage`: a speaker cabinet. It holds several impulse responses

@@ -1,0 +1,59 @@
+//! The modulation effects never allocate (or free) on the audio thread, settings
+//! included.
+
+// a counting allocator needs `unsafe impl GlobalAlloc`
+#![allow(unsafe_code)]
+
+use ichos_dsp::Flanger;
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
+
+struct Counting;
+
+thread_local! {
+    /// This thread's only: the test harness has its own running.
+    static CALLS: Cell<usize> = const { Cell::new(0) };
+}
+
+unsafe impl GlobalAlloc for Counting {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        CALLS.with(|c| c.set(c.get() + 1));
+        unsafe { System.alloc(layout) }
+    }
+
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        CALLS.with(|c| c.set(c.get() + 1));
+        unsafe { System.dealloc(ptr, layout) }
+    }
+}
+
+#[global_allocator]
+static GLOBAL: Counting = Counting;
+
+/// Calls `block` with stereo sound and the block's number, counting.
+fn check(mut block: impl FnMut(usize, &mut [&mut [f32]; 2])) {
+    let (mut left, mut right) = (vec![0.0f32; 500], vec![0.0f32; 500]);
+    let before = CALLS.with(Cell::get);
+    for n in 0..40 {
+        for (i, (l, r)) in left.iter_mut().zip(&mut right).enumerate() {
+            *l = (i as f32 * 0.3).sin();
+            *r = *l * 0.5;
+        }
+        block(n, &mut [&mut left, &mut right]);
+    }
+    assert_eq!(CALLS.with(Cell::get), before);
+}
+
+#[test]
+fn flanger() {
+    let mut fx = Flanger::default();
+    fx.prepare(48_000.0, 2);
+    check(|n, sound| {
+        fx.set(1.0, n as f32 * 0.2, 0.5).unwrap();
+        fx.set_through_zero(n > 20);
+        fx.process(sound);
+        if n == 30 {
+            fx.reset();
+        }
+    });
+}
