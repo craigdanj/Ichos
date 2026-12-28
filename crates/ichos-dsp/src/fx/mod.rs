@@ -70,20 +70,21 @@ pub(crate) fn flush(x: f32) -> f32 {
     }
 }
 
-/// A sine LFO kept as a phase in turns (0..1).
+/// A sine LFO kept as a phase in turns (0..1). In double precision: at 0.01 Hz
+/// a sample moves it so little that `f32` steps ran up to 8% off speed.
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct Lfo {
-    phase: f32,
+    phase: f64,
 }
 
 impl Lfo {
     #[inline]
     fn at(&self, offset_turns: f32) -> f32 {
-        ((self.phase + offset_turns) * std::f32::consts::TAU).sin()
+        ((self.phase as f32 + offset_turns) * std::f32::consts::TAU).sin()
     }
     #[inline]
     fn advance(&mut self, hz: f32, sr: f32) {
-        self.phase += hz / sr;
+        self.phase += f64::from(hz) / f64::from(sr);
         self.phase -= self.phase.floor();
     }
 }
@@ -120,4 +121,21 @@ pub(crate) fn noise(n: usize, seed: u32) -> Vec<f32> {
             (s >> 8) as f32 / (1u32 << 23) as f32 - 1.0
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn slow_lfos_keep_time() {
+        for sr in [48_000.0f32, 192_000.0] {
+            let mut lfo = Lfo::default();
+            // three quarters of a turn at 0.01 Hz takes 75 s
+            for _ in 0..(75.0 * sr) as usize {
+                lfo.advance(0.01, sr);
+            }
+            assert!((lfo.phase - 0.75).abs() < 1e-5, "{sr}: {}", lfo.phase);
+        }
+    }
 }
