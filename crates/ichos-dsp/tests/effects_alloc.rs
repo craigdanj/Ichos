@@ -4,7 +4,7 @@
 // a counting allocator needs `unsafe impl GlobalAlloc`
 #![allow(unsafe_code)]
 
-use ichos_dsp::{Flanger, RingModulator, Tremolo, TremoloShape, Waveform};
+use ichos_dsp::{Bitcrusher, Flanger, RingModulator, Tremolo, TremoloShape, Waveform};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
@@ -81,6 +81,20 @@ fn ring_modulator() {
     check(|n, sound| {
         fx.set(100.0 + n as f32 * 20.0, 0.7).unwrap();
         fx.set_carrier(Waveform::Square);
+        fx.process(sound);
+        if n == 30 {
+            fx.reset();
+        }
+    });
+}
+
+#[test]
+fn bitcrusher() {
+    let mut fx = Bitcrusher::default();
+    fx.prepare(48_000.0, 2);
+    check(|n, sound| {
+        fx.set(1.0 + n as f32 * 0.5, 1_000.0 * (n + 1) as f32, 0.7)
+            .unwrap();
         fx.process(sound);
         if n == 30 {
             fx.reset();

@@ -34,8 +34,8 @@ pub use eq::{EqBand, EqShape};
 pub use fft::{Complex32, Fft, FftError};
 pub use filter::{DcBlocker, FilterMode, Slope, SteepFilter, Svf};
 pub use fx::{
-    CabinetIr, CabinetStage, Chorus, ConvolutionReverb, DelayLine, DelaySettings, Flanger, Impulse,
-    Phaser, Reverb, RingModulator, StereoDelay, Tremolo, TremoloShape, Vocoder,
+    Bitcrusher, CabinetIr, CabinetStage, Chorus, ConvolutionReverb, DelayLine, DelaySettings,
+    Flanger, Impulse, Phaser, Reverb, RingModulator, StereoDelay, Tremolo, TremoloShape, Vocoder,
 };
 pub use gate::Gate;
 pub use granular::{GrainSettings, GrainSource, GrainWindow, Granular};

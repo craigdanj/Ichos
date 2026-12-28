@@ -1,6 +1,7 @@
 //! Modulation and space effects: [`Chorus`], [`Flanger`], [`Phaser`],
-//! [`Tremolo`], [`RingModulator`], [`StereoDelay`], [`Reverb`] and [`ConvolutionReverb`], a [`Vocoder`], and a
-//! speaker cabinet ([`CabinetStage`]).
+//! [`Tremolo`], [`RingModulator`], [`Bitcrusher`], [`StereoDelay`],
+//! [`Reverb`] and [`ConvolutionReverb`], a [`Vocoder`], and a speaker cabinet
+//! ([`CabinetStage`]).
 //!
 //! Every effect:
 //! * allocates in `prepare` and never on the audio thread;
@@ -10,9 +11,10 @@
 //!   channel slices ([`Chorus::process`]) with identical results
 //!   ([`ConvolutionReverb`] and [`CabinetStage`] work in blocks, so they have
 //!   only `process`);
-//! * is stereo-aware: mono in gives a decorrelated stereo out when the
-//!   frame has two channels.
+//! * is stereo-aware: the ones that sweep or echo turn mono in into a wider
+//!   stereo out when the frame has two channels.
 
+mod bitcrusher;
 mod cabinet;
 mod chorus;
 mod convolution;
@@ -25,6 +27,7 @@ mod stereo_delay;
 mod tremolo;
 mod vocoder;
 
+pub use bitcrusher::Bitcrusher;
 pub use cabinet::{CabinetIr, CabinetStage, IrLevel, IrOptions, ir_response};
 pub use chorus::Chorus;
 pub use convolution::{ConvolutionReverb, Impulse, ImpulseError};

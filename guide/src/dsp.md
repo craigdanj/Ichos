@@ -70,6 +70,8 @@ Every type follows the same scheme, so you can guess a method's name:
   highs in turn.
 - `RingModulator`: multiplies the sound by a tone, for bells and robots, without
   folding high frequencies back.
+- `Bitcrusher`: fewer bits and a lower sample rate. The rate can be any
+  frequency, so it glides smoothly and sounds the same in every project.
 - `StereoDelay`: an echo whose repeats darken as they fade, with ping-pong and
   a time that glides when it changes.
 - `CabinetStage`: a speaker cabinet. It holds several impulse responses
