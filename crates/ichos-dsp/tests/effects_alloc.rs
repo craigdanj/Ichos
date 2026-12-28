@@ -1,10 +1,12 @@
-//! The modulation effects never allocate (or free) on the audio thread, settings
+//! The effects never allocate (or free) on the audio thread, settings
 //! included.
 
 // a counting allocator needs `unsafe impl GlobalAlloc`
 #![allow(unsafe_code)]
 
-use ichos_dsp::{Bitcrusher, Flanger, RingModulator, Tremolo, TremoloShape, Waveform};
+use ichos_dsp::{
+    Bitcrusher, Flanger, MultibandCompressor, RingModulator, Tremolo, TremoloShape, Waveform,
+};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
@@ -96,6 +98,20 @@ fn bitcrusher() {
         fx.set(1.0 + n as f32 * 0.5, 1_000.0 * (n + 1) as f32, 0.7)
             .unwrap();
         fx.process(sound);
+        if n == 30 {
+            fx.reset();
+        }
+    });
+}
+
+#[test]
+fn multiband_compressor() {
+    let mut fx = MultibandCompressor::new(48_000.0, 2, &[200.0, 3_000.0], 2.0);
+    check(|n, [left, right]| {
+        fx.set_crossover(0, 100.0 + n as f32 * 10.0);
+        fx.set_solo(1, n % 4 == 0);
+        fx.bands_mut()[0].set_threshold_db(-(n as f32));
+        fx.process_stereo(left, right);
         if n == 30 {
             fx.reset();
         }

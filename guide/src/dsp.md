@@ -58,6 +58,8 @@ Every type follows the same scheme, so you can guess a method's name:
 
 - `Compressor` (peak or RMS detection) and a look-ahead `Limiter`,
   which can hold true peaks (between samples) as well.
+- `MultibandCompressor`: a compressor for each band of a `Crossover`, with solo,
+  so loud lows don't turn the highs down.
 - `Gate`: a noise gate with hysteresis and hold, so it doesn't chatter as a
   note dies away.
 - `Saturator`: soft, cubic and hard curves, for use with `Oversampler`.

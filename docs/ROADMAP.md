@@ -71,8 +71,9 @@ Features:
   limiter and compressor (`dynamics`), oversampling (linear- and minimum-phase half-band cascades to 16×) and zero-latency
   partitioned convolution (`Convolver`, `fx::ConvolutionReverb`, IRs loaded with
   `ichos_io::read_impulse_response`), a noise gate (`Gate`), a tuner's pitch detector
-  (`PitchDetector`), a stereo and ping-pong delay (`StereoDelay`) and a cabinet stage
-  (`CabinetStage`).
+  (`PitchDetector`), a stereo and ping-pong delay (`StereoDelay`), a cabinet stage
+  (`CabinetStage`), a flanger, a tremolo, a ring modulator, a bitcrusher, a
+  `Crossover` and a multiband compressor.
 - Done: API review and the docs site. Still to do: publish to crates.io.
 
 Out of scope for 1.0: iOS AUv3, Android, web, AAX (needs an Avid agreement and PACE signing).
