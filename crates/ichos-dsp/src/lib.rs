@@ -2,6 +2,7 @@
 //! and safe to use on the audio thread.
 
 pub mod convolution;
+mod crossover;
 pub mod dynamics;
 mod envelope;
 pub mod eq;
@@ -28,6 +29,7 @@ pub mod stereo;
 pub mod wavetable;
 
 pub use convolution::{Convolver, ConvolverError};
+pub use crossover::Crossover;
 pub use dynamics::{Compressor, Detector, Limiter};
 pub use envelope::{Adsr, AdsrSettings};
 pub use eq::{EqBand, EqShape};

@@ -50,6 +50,8 @@ Every type follows the same scheme, so you can guess a method's name:
 - `EqBand`: parametric EQ bands (bell, shelves, low- and high-pass).
 - `LinearPhaseEq`: the same bands without shifting phases, for mastering, at
   the price of latency.
+- `Crossover`: splits sound into bands at 24 dB per octave which add up to
+  the original's level again, with no latency.
 - `DcBlocker`.
 
 **Dynamics and saturation**
