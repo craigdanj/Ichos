@@ -4,7 +4,7 @@
 // a counting allocator needs `unsafe impl GlobalAlloc`
 #![allow(unsafe_code)]
 
-use ichos_dsp::Flanger;
+use ichos_dsp::{Flanger, Tremolo, TremoloShape};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
@@ -51,6 +51,22 @@ fn flanger() {
     check(|n, sound| {
         fx.set(1.0, n as f32 * 0.2, 0.5).unwrap();
         fx.set_through_zero(n > 20);
+        fx.process(sound);
+        if n == 30 {
+            fx.reset();
+        }
+    });
+}
+
+#[test]
+fn tremolo() {
+    let mut fx = Tremolo::default();
+    fx.prepare(48_000.0, 2);
+    check(|n, sound| {
+        fx.set(1.0 + n as f32 * 0.2, 0.7).unwrap();
+        fx.set_shape(TremoloShape::Square);
+        fx.set_harmonic(n > 20);
+        fx.set_position(n as f64 * 0.1);
         fx.process(sound);
         if n == 30 {
             fx.reset();

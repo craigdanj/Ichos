@@ -65,6 +65,9 @@ Every type follows the same scheme, so you can guess a method's name:
 - `DelayLine`, `Chorus`, `Phaser`, `Reverb`, `ConvolutionReverb`.
 - `Flanger`: a sweeping comb with feedback, and a through-zero mode that
   sounds like two tape machines passing each other (it adds 5 ms of latency).
+- `Tremolo`: sine, triangle or square, in time with the song if you like.
+  Spread the sides apart for an auto-pan, or set it to harmonic to dip lows and
+  highs in turn.
 - `StereoDelay`: an echo whose repeats darken as they fade, with ping-pong and
   a time that glides when it changes.
 - `CabinetStage`: a speaker cabinet. It holds several impulse responses

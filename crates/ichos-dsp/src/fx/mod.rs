@@ -1,5 +1,5 @@
 //! Modulation and space effects: [`Chorus`], [`Flanger`], [`Phaser`],
-//! [`StereoDelay`], [`Reverb`] and [`ConvolutionReverb`], a [`Vocoder`], and a
+//! [`Tremolo`], [`StereoDelay`], [`Reverb`] and [`ConvolutionReverb`], a [`Vocoder`], and a
 //! speaker cabinet ([`CabinetStage`]).
 //!
 //! Every effect:
@@ -21,6 +21,7 @@ mod flanger;
 mod phaser;
 mod reverb;
 mod stereo_delay;
+mod tremolo;
 mod vocoder;
 
 pub use cabinet::{CabinetIr, CabinetStage, IrLevel, IrOptions, ir_response};
@@ -31,6 +32,7 @@ pub use flanger::Flanger;
 pub use phaser::Phaser;
 pub use reverb::Reverb;
 pub use stereo_delay::{DelaySettings, StereoDelay};
+pub use tremolo::{Tremolo, TremoloShape};
 pub use vocoder::Vocoder;
 
 use std::fmt;
