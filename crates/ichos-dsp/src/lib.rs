@@ -20,6 +20,7 @@ mod multiband;
 pub mod noise;
 mod oscillator;
 pub mod oversample;
+pub mod physical;
 pub mod pitch;
 mod pitch_detector;
 mod rate;

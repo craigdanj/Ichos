@@ -18,6 +18,7 @@
     - [Tuning](tuning.md)
     - [Modulation](modulation.md)
     - [Sampled instruments](sampled-instruments.md)
+    - [Physical modelling](physical-modelling.md)
 - [MIDI effects and MIDI 2.0](midi-effects.md)
 - [MIDI learn](midi-learn.md)
 - [Loading files](loading-files.md)

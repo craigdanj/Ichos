@@ -102,6 +102,8 @@ mod guide {
     mod vello_editors {}
     #[doc = include_str!("../../../guide/src/instruments.md")]
     mod instruments {}
+    #[doc = include_str!("../../../guide/src/physical-modelling.md")]
+    mod physical_modelling {}
     #[cfg(feature = "host")]
     #[doc = include_str!("../../../guide/src/hosting.md")]
     mod hosting {}
