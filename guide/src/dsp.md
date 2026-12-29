@@ -68,6 +68,8 @@ Every type follows the same scheme, so you can guess a method's name:
   listen to another track, to make room for it.
 - `Gate`: a noise gate with hysteresis and hold, so it doesn't chatter as a
   note dies away.
+- `Expander`: makes quiet parts quieter, more gently than a gate, to sink the
+  noise between words or the bleed in a drum microphone.
 - `Saturator`: soft, cubic and hard curves, for use with `Oversampler`.
 
 **Effects**

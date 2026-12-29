@@ -7,6 +7,7 @@ mod dynamic_eq;
 pub mod dynamics;
 mod envelope;
 pub mod eq;
+mod expander;
 pub mod fft;
 mod filter;
 pub mod fx;
@@ -37,6 +38,7 @@ pub use dynamic_eq::{DynamicBand, DynamicEq, DynamicShape};
 pub use dynamics::{Compressor, Detector, Limiter};
 pub use envelope::{Adsr, AdsrSettings};
 pub use eq::{EqBand, EqShape};
+pub use expander::Expander;
 pub use fft::{Complex32, Fft, FftError};
 pub use filter::{DcBlocker, FilterMode, Slope, SteepFilter, Svf};
 pub use fx::{

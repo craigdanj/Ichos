@@ -20,26 +20,26 @@ use crate::loudness::TruePeak;
 
 /// One delay line per channel, for look-ahead.
 #[derive(Debug, Clone)]
-struct Lookahead {
+pub(crate) struct Lookahead {
     lines: Vec<Vec<f32>>,
     pos: usize,
 }
 
 impl Lookahead {
-    fn new(channels: usize, delay: usize) -> Self {
+    pub(crate) fn new(channels: usize, delay: usize) -> Self {
         Self {
             lines: vec![vec![0.0; delay + 1]; channels.max(1)],
             pos: 0,
         }
     }
 
-    fn delay(&self) -> usize {
+    pub(crate) fn delay(&self) -> usize {
         self.lines[0].len() - 1
     }
 
     /// Writes `frame` in and replaces it with the frame `delay` samples old.
     #[inline]
-    fn exchange(&mut self, frame: &mut [f32]) {
+    pub(crate) fn exchange(&mut self, frame: &mut [f32]) {
         let len = self.lines[0].len();
         let read = (self.pos + 1) % len;
         for (line, x) in self.lines.iter_mut().zip(frame.iter_mut()) {
@@ -49,7 +49,7 @@ impl Lookahead {
         self.pos = read;
     }
 
-    fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         self.lines.iter_mut().for_each(|l| l.fill(0.0));
     }
 }
