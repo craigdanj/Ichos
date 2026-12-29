@@ -10,6 +10,9 @@ to download, and the instrument can be one nobody has built.
 | Part | What it is | Good for |
 |---|---|---|
 | `ModelString` | a string to pluck, strike or feed | guitar, harp, bass, clavinet |
+| `Tube` | a column of air | the body of a wind instrument, a drain pipe |
+| `Reed` | what blows a tube shut at one end | clarinet |
+| `Jet` | what blows a tube open at both | flute, recorder, organ pipe |
 
 They're `f32` in and `f32` out, allocate only in `new`, and are light enough for
 one per voice. Each stays in tune over the whole keyboard by itself.
@@ -77,3 +80,42 @@ out += string.process(hum);
 ```
 
 Keep the amount small: the strings feed each other round and round.
+
+## A wind instrument
+
+A string is set going once and left to ring. A wind instrument is blown the whole
+time, so it takes two parts: a `Tube`, and what the player does at its end. Those
+two answer each other every sample. The tube hands over the wave that has just
+come back, and the reed or the jet returns the one that sets off again.
+
+```rust
+use ichos::dsp::physical::{Reed, Tube, TubeMouth, TubeSettings};
+
+let mut tube = Tube::new(48_000.0, TubeMouth::Closed, 100.0);
+let mut reed = Reed::new(48_000.0);
+tube.set(220.0, TubeSettings::default());
+tube.set_answer_delay(reed.delay()); // in tune with this reed
+
+let mut loudest = 0.0f32;
+for n in 0..24_000 {
+    let breath = 0.6 * (n as f32 / 960.0).min(1.0); // blown in over 20 ms
+    let x = tube.process(|back| reed.play(breath, back));
+    loudest = loudest.max(x.abs());
+}
+assert!(loudest > 0.05);
+```
+
+`breath` is the player: it's the envelope, the volume and the tone at once. Too
+little gives only air, more is louder and brighter, and too much chokes the reed.
+Drive it from an `Adsr`, the mod wheel or a breath controller, and don't multiply
+the result by an envelope as well.
+
+| To make | Use |
+|---|---|
+| a clarinet | `TubeMouth::Closed` and a `Reed` |
+| a flute | `TubeMouth::Open` and a `Jet`, with noise in the breath. Give the jet the note as well: `jet.set_frequency(hz)` |
+| a flute that overblows | a breath above 0.8: it jumps up an octave |
+| something nobody has built | put any sound of your own in the closure |
+
+The bell (`bell_hz`) decides which waves stay in and which get out. Notes near it
+hardly speak, so raise it to a few times the note for a high part.

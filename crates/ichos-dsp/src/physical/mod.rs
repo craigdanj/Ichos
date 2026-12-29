@@ -10,8 +10,11 @@
 //! | Part | What it is | Good for |
 //! |---|---|---|
 //! | [`ModelString`] | a string to pluck, strike or feed | guitar, harp, bass, clavinet |
+//! | [`Tube`] | a column of air | the body of a wind instrument, a drain pipe |
+//! | [`Reed`] | what blows a tube shut at one end | clarinet |
+//! | [`Jet`] | what blows a tube open at both | flute, recorder, organ pipe |
 //!
-//! How the string works: a wave runs along it, bounces off the end and
+//! How strings and tubes work: a wave runs along, bounces off the end and
 //! comes back. A delay line as long as the round trip does the same thing, and
 //! a small filter in the loop takes away what each trip loses. This is
 //! called a digital waveguide.
@@ -20,8 +23,10 @@
 //! hold the wave up a little, and that time is taken off the delay line.
 
 mod string;
+mod tube;
 
 pub use string::{ModelString, StringSettings};
+pub use tube::{Jet, Reed, Tube, TubeMouth, TubeSettings};
 
 use crate::DelayLine;
 use std::f64::consts::TAU;

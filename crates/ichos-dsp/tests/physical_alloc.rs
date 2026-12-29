@@ -4,7 +4,7 @@
 // a counting allocator needs `unsafe impl GlobalAlloc`
 #![allow(unsafe_code)]
 
-use ichos_dsp::physical::{ModelString, StringSettings};
+use ichos_dsp::physical::{Jet, ModelString, Reed, StringSettings, Tube, TubeMouth, TubeSettings};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
@@ -62,6 +62,37 @@ fn string() {
         }
         if n == 30 {
             string.reset();
+        }
+    });
+}
+
+#[test]
+fn tubes() {
+    let mut clarinet = Tube::new(48_000.0, TubeMouth::Closed, 40.0);
+    let mut flute = Tube::new(48_000.0, TubeMouth::Open, 40.0);
+    let mut reed = Reed::new(48_000.0);
+    let mut jet = Jet::new(48_000.0, 40.0);
+    check(|n| {
+        let hz = 41.0 * (n + 1) as f32;
+        let settings = TubeSettings {
+            bell_hz: 1_000.0 + 100.0 * n as f32,
+            ..Default::default()
+        };
+        reed.set_opening(n as f32 * 0.02);
+        clarinet.set(hz, settings);
+        clarinet.set_answer_delay(reed.delay());
+        flute.set(hz, settings);
+        jet.set_frequency(hz);
+        jet.set_aim(n as f32 * 0.02);
+        for _ in 0..500 {
+            clarinet.process(|back| reed.play(0.6, back));
+            flute.process(|back| jet.play(0.6, back));
+        }
+        if n == 30 {
+            clarinet.reset();
+            flute.reset();
+            reed.reset();
+            jet.reset();
         }
     });
 }
