@@ -5,8 +5,8 @@
 #![allow(unsafe_code)]
 
 use ichos_dsp::{
-    Bitcrusher, DynamicBand, DynamicEq, Expander, Flanger, MultibandCompressor, RingModulator,
-    TransientShaper, Tremolo, TremoloShape, Waveform,
+    Bitcrusher, DeEsser, DynamicBand, DynamicEq, Expander, Flanger, MultibandCompressor,
+    RingModulator, TransientShaper, Tremolo, TremoloShape, Waveform,
 };
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
@@ -157,6 +157,20 @@ fn transient_shaper() {
     check(|n, [left, right]| {
         fx.set_attack_db(n as f32 - 20.0);
         fx.set_sustain_db(20.0 - n as f32);
+        fx.process_stereo(left, right);
+        if n == 30 {
+            fx.reset();
+        }
+    });
+}
+
+#[test]
+fn deesser() {
+    let mut fx = DeEsser::new(48_000.0, 2);
+    check(|n, [left, right]| {
+        fx.set_frequency(2_000.0 + n as f32 * 200.0);
+        fx.set_range_db(n as f32);
+        fx.set_listen(n % 7 == 0);
         fx.process_stereo(left, right);
         if n == 30 {
             fx.reset();

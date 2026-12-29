@@ -66,6 +66,8 @@ Every type follows the same scheme, so you can guess a method's name:
 - `DynamicEq`: EQ bands that act only while their part of the sound is too loud,
   so a boomy note is tamed and the others are left alone. Each band can also
   listen to another track, to make room for it.
+- `DeEsser`: softens the sharp "s" of a voice. It compares the highs with the
+  rest, so it works alike on a whisper and a shout.
 - `Gate`: a noise gate with hysteresis and hold, so it doesn't chatter as a
   note dies away.
 - `Expander`: makes quiet parts quieter, more gently than a gate, to sink the
