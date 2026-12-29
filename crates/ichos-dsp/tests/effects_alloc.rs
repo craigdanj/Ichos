@@ -6,7 +6,7 @@
 
 use ichos_dsp::{
     Bitcrusher, DeEsser, DynamicBand, DynamicEq, Expander, Flanger, MultibandCompressor,
-    RingModulator, TransientShaper, Tremolo, TremoloShape, Waveform,
+    RingModulator, Tape, TapeSpeed, TransientShaper, Tremolo, TremoloShape, Waveform,
 };
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
@@ -172,6 +172,25 @@ fn deesser() {
         fx.set_range_db(n as f32);
         fx.set_listen(n % 7 == 0);
         fx.process_stereo(left, right);
+        if n == 30 {
+            fx.reset();
+        }
+    });
+}
+
+#[test]
+fn tape() {
+    let mut fx = Tape::default();
+    fx.prepare(48_000.0, 2);
+    check(|n, sound| {
+        let v = n as f32 / 40.0;
+        fx.set(v, 1.0 - v, v).unwrap();
+        fx.set_speed(if n % 2 == 0 {
+            TapeSpeed::Home
+        } else {
+            TapeSpeed::Cassette
+        });
+        fx.process(sound);
         if n == 30 {
             fx.reset();
         }

@@ -88,6 +88,8 @@ Every type follows the same scheme, so you can guess a method's name:
   folding high frequencies back.
 - `Bitcrusher`: fewer bits and a lower sample rate. The rate can be any
   frequency, so it glides smoothly and sounds the same in every project.
+- `Tape`: a tape machine's wobble, warmth and hiss, at four speeds from a studio
+  master to a cassette (it adds a few milliseconds of latency).
 - `StereoDelay`: an echo whose repeats darken as they fade, with ping-pong and
   a time that glides when it changes.
 - `CabinetStage`: a speaker cabinet. It holds several impulse responses
