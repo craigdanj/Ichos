@@ -146,6 +146,41 @@ fn coefficient(ms: f32, sample_rate: f64) -> f32 {
     }
 }
 
+/// How loud a wave is, bridging the gaps between its peaks: it jumps up to each
+/// new peak and falls slowly from there.
+#[derive(Debug, Clone)]
+pub(crate) struct LevelFollower {
+    level: f32,
+    fall: f32,
+}
+
+impl LevelFollower {
+    /// One that falls 63% of the way in `ms`.
+    pub(crate) fn new(ms: f32, sample_rate: f64) -> Self {
+        let mut follower = Self {
+            level: 0.0,
+            fall: 0.0,
+        };
+        follower.set_fall_ms(ms, sample_rate);
+        follower
+    }
+
+    pub(crate) fn set_fall_ms(&mut self, ms: f32, sample_rate: f64) {
+        self.fall = coefficient(ms, sample_rate);
+    }
+
+    /// The level now that a sample of `size` (0 or more) has come.
+    #[inline]
+    pub(crate) fn follow(&mut self, size: f32) -> f32 {
+        self.level = size.max(self.level * self.fall);
+        self.level
+    }
+
+    pub(crate) fn reset(&mut self) {
+        self.level = 0.0;
+    }
+}
+
 fn db_to_gain(db: f32) -> f32 {
     10f32.powf(db / 20.0)
 }

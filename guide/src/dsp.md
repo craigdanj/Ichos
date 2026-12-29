@@ -63,6 +63,9 @@ Every type follows the same scheme, so you can guess a method's name:
   which can hold true peaks (between samples) as well.
 - `MultibandCompressor`: a compressor for each band of a `Crossover`, with solo,
   so loud lows don't turn the highs down.
+- `DynamicEq`: EQ bands that act only while their part of the sound is too loud,
+  so a boomy note is tamed and the others are left alone. Each band can also
+  listen to another track, to make room for it.
 - `Gate`: a noise gate with hysteresis and hold, so it doesn't chatter as a
   note dies away.
 - `Saturator`: soft, cubic and hard curves, for use with `Oversampler`.

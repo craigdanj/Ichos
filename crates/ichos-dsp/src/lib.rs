@@ -3,6 +3,7 @@
 
 pub mod convolution;
 mod crossover;
+mod dynamic_eq;
 pub mod dynamics;
 mod envelope;
 pub mod eq;
@@ -32,6 +33,7 @@ pub mod wavetable;
 
 pub use convolution::{Convolver, ConvolverError};
 pub use crossover::Crossover;
+pub use dynamic_eq::{DynamicBand, DynamicEq, DynamicShape};
 pub use dynamics::{Compressor, Detector, Limiter};
 pub use envelope::{Adsr, AdsrSettings};
 pub use eq::{EqBand, EqShape};

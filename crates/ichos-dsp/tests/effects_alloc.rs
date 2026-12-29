@@ -5,7 +5,8 @@
 #![allow(unsafe_code)]
 
 use ichos_dsp::{
-    Bitcrusher, Flanger, MultibandCompressor, RingModulator, Tremolo, TremoloShape, Waveform,
+    Bitcrusher, DynamicBand, DynamicEq, Flanger, MultibandCompressor, RingModulator, Tremolo,
+    TremoloShape, Waveform,
 };
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
@@ -111,6 +112,25 @@ fn multiband_compressor() {
         fx.set_crossover(0, 100.0 + n as f32 * 10.0);
         fx.set_solo(1, n % 4 == 0);
         fx.bands_mut()[0].set_threshold_db(-(n as f32));
+        fx.process_stereo(left, right);
+        if n == 30 {
+            fx.reset();
+        }
+    });
+}
+
+#[test]
+fn dynamic_eq() {
+    let mut fx = DynamicEq::new(48_000.0, 2, 3);
+    check(|n, [left, right]| {
+        fx.set_band(
+            n % 3,
+            DynamicBand {
+                hz: 100.0 * (n + 1) as f32,
+                ..Default::default()
+            },
+        );
+        fx.set_listen((n % 7 == 0).then_some(1));
         fx.process_stereo(left, right);
         if n == 30 {
             fx.reset();
