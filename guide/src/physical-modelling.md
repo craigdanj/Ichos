@@ -13,6 +13,7 @@ to download, and the instrument can be one nobody has built.
 | `Tube` | a column of air | the body of a wind instrument, a drain pipe |
 | `Reed` | what blows a tube shut at one end | clarinet |
 | `Jet` | what blows a tube open at both | flute, recorder, organ pipe |
+| `ModalBody` | anything solid that rings | marimba, bells, drums, a guitar's body |
 
 They're `f32` in and `f32` out, allocate only in `new`, and are light enough for
 one per voice. Each stays in tune over the whole keyboard by itself.
@@ -119,3 +120,54 @@ the result by an envelope as well.
 
 The bell (`bell_hz`) decides which waves stay in and which get out. Notes near it
 hardly speak, so raise it to a few times the note for a high part.
+
+## Bars, bells and drums
+
+Solid things ring at a few pitches of their own, each fading in its own time.
+Which pitches depends on the shape, so `ModalBody` takes a `Shape` and a note, and
+you strike it:
+
+```rust
+use ichos::dsp::physical::{BodySettings, MAX_SHAPE_MODES, ModalBody, Shape};
+
+let mut bar = ModalBody::new(48_000.0, MAX_SHAPE_MODES);
+bar.set(Shape::MarimbaBar, 220.0, BodySettings::default());
+bar.strike(0.8, 0.3); // fairly loud, with a soft mallet
+let ringing: Vec<f32> = (0..4_800).map(|_| bar.process(0.0)).collect();
+assert!(ringing.iter().any(|s| s.abs() > 0.05));
+```
+
+| `Shape` | Sounds like | `decay` and `high_decay` to start from |
+|---|---|---|
+| `MarimbaBar` | marimba, vibraphone | 1.2 and 0.05; 6 and 1.5 in metal |
+| `XylophoneBar` | xylophone | 0.5 and 0.05 |
+| `FreeBar` | glockenspiel, chimes, tubular bells | 6 and 1.5 |
+| `Tongue` | kalimba, music box | 2 and 0.2 |
+| `Drumhead` | tom, timpani | 0.5 and 0.05 |
+| `Bell` | church bell | 12 and 1 |
+| `Bowl` | glass, singing bowl | 2 and 0.3 |
+
+`position` is where you strike it. A drum hit in the middle thumps, and near the
+rim it rings. For something of your own, list the pitches yourself with
+`set_modes`.
+
+## The body of an instrument
+
+A string alone sounds thin, because on a real instrument you mostly hear the wood.
+A `ModalBody` that is fed rather than struck does that job, and `guitar_body()` has
+the pitches a guitar's box rings at. One body serves all the strings:
+
+```rust
+use ichos::dsp::physical::{ModalBody, ModelString, StringSettings, guitar_body};
+
+let mut string = ModelString::new(48_000.0, 80.0);
+let mut body = ModalBody::new(48_000.0, 16);
+string.set(110.0, StringSettings::default());
+body.set_modes(&guitar_body());
+string.pluck(0.8, 0.5);
+for _ in 0..4_800 {
+    let strings = string.process(0.0); // add up all the voices here
+    let out = 0.5 * strings + 0.5 * body.process(strings);
+    assert!(out.abs() < 4.0);
+}
+```

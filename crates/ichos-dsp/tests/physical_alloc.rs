@@ -4,7 +4,10 @@
 // a counting allocator needs `unsafe impl GlobalAlloc`
 #![allow(unsafe_code)]
 
-use ichos_dsp::physical::{Jet, ModelString, Reed, StringSettings, Tube, TubeMouth, TubeSettings};
+use ichos_dsp::physical::{
+    BodySettings, Jet, ModalBody, ModelString, Reed, Shape, StringSettings, Tube, TubeMouth,
+    TubeSettings, guitar_body,
+};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
@@ -93,6 +96,27 @@ fn tubes() {
             flute.reset();
             reed.reset();
             jet.reset();
+        }
+    });
+}
+
+#[test]
+fn bodies() {
+    let mut body = ModalBody::new(48_000.0, 16);
+    check(|n| {
+        body.set(
+            Shape::Drumhead,
+            41.0 * (n + 1) as f32,
+            BodySettings::default(),
+        );
+        body.strike(0.8, n as f32 * 0.02);
+        for _ in 0..500 {
+            body.process(0.1);
+        }
+        body.damp(0.1);
+        body.set_modes(&guitar_body());
+        if n == 30 {
+            body.reset();
         }
     });
 }

@@ -13,18 +13,25 @@
 //! | [`Tube`] | a column of air | the body of a wind instrument, a drain pipe |
 //! | [`Reed`] | what blows a tube shut at one end | clarinet |
 //! | [`Jet`] | what blows a tube open at both | flute, recorder, organ pipe |
+//! | [`ModalBody`] | anything solid that rings, in one of seven [`Shape`]s or your own | marimba, bells, drums, a guitar's body |
 //!
 //! How strings and tubes work: a wave runs along, bounces off the end and
 //! comes back. A delay line as long as the round trip does the same thing, and
 //! a small filter in the loop takes away what each trip loses. This is
 //! called a digital waveguide.
 //!
+//! Solid things don't need that. A bar or a bell shakes in a few ways at once,
+//! each a pure tone that dies away by itself, so [`ModalBody`] simply adds up
+//! those tones. This is called modal synthesis.
+//!
 //! Every part allocates in `new` only, and stays in tune: the filters in a loop
 //! hold the wave up a little, and that time is taken off the delay line.
 
+mod modal;
 mod string;
 mod tube;
 
+pub use modal::{BodySettings, MAX_SHAPE_MODES, ModalBody, Mode, Shape, guitar_body};
 pub use string::{ModelString, StringSettings};
 pub use tube::{Jet, Reed, Tube, TubeMouth, TubeSettings};
 

@@ -33,8 +33,8 @@ Every type follows the same scheme, so you can guess a method's name:
 - `Noise`: white, pink and brown.
 - `Granular`: a granular engine, with each grain's position, pitch,
   direction and pan set per grain.
-- `physical`: parts for modelled instruments, with strings, tubes, a reed
-  and an air jet (see
+- `physical`: parts for modelled instruments, with strings, tubes, a reed,
+  an air jet, and bars, bells, drums and bodies that ring (see
   [Physical modelling](physical-modelling.md)).
 
 **Shaping**
