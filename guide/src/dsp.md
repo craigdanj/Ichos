@@ -70,6 +70,8 @@ Every type follows the same scheme, so you can guess a method's name:
   note dies away.
 - `Expander`: makes quiet parts quieter, more gently than a gate, to sink the
   noise between words or the bleed in a drum microphone.
+- `TransientShaper`: more or less punch at the start of each hit, and more or less
+  ring after it, however loud or soft it's played.
 - `Saturator`: soft, cubic and hard curves, for use with `Oversampler`.
 
 **Effects**

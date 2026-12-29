@@ -6,7 +6,7 @@
 
 use ichos_dsp::{
     Bitcrusher, DynamicBand, DynamicEq, Expander, Flanger, MultibandCompressor, RingModulator,
-    Tremolo, TremoloShape, Waveform,
+    TransientShaper, Tremolo, TremoloShape, Waveform,
 };
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
@@ -144,6 +144,19 @@ fn expander() {
     check(|n, [left, right]| {
         fx.set_threshold_db(-(n as f32));
         fx.set_release_ms(n as f32);
+        fx.process_stereo(left, right);
+        if n == 30 {
+            fx.reset();
+        }
+    });
+}
+
+#[test]
+fn transient_shaper() {
+    let mut fx = TransientShaper::new(48_000.0);
+    check(|n, [left, right]| {
+        fx.set_attack_db(n as f32 - 20.0);
+        fx.set_sustain_db(20.0 - n as f32);
         fx.process_stereo(left, right);
         if n == 30 {
             fx.reset();
